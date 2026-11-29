@@ -48,6 +48,7 @@ from of.field import (
     ROLES,
     set_field_home,
     argv_preview,
+    bounded_warning_message,
     die,
     dump_json,
     dump_text,
@@ -195,8 +196,6 @@ class CollectDiagnostic:
 COST_DISCLAIMER = (
     "harness paid usage is not measured; this is not a budget"
 )
-# Bounded warning line: secrets and home paths stripped; same cap as CLI errors.
-WARNING_MESSAGE_MAX_CHARS = 400
 _EXPECTED_SCRATCH_RMDIR = (errno.ENOTEMPTY, errno.ENOENT, errno.ENOTDIR)
 
 
@@ -411,23 +410,11 @@ class ChildClaim:
         )
 
 
-def _bounded_message(text: str) -> str:
-    """One line, no secrets, no home layout. JSON events stay parseable."""
-    message = " ".join(str(text).split())
-    home = str(Path.home())
-    if home and home != "/":
-        message = message.replace(home, "~")
-    message = redact_text(message)
-    if len(message) > WARNING_MESSAGE_MAX_CHARS:
-        message = message[: WARNING_MESSAGE_MAX_CHARS - 1] + "…"
-    return message
-
-
 def emit_wave_warning(
     kind: str, message: str, *, plain: str | None = None, **fields: Any
 ) -> None:
     """Stderr note: JSON `warning` event; plain keeps legacy prose."""
-    bounded = _bounded_message(message)
+    bounded = bounded_warning_message(message)
     if json_events_enabled():
         emit_event("warning", ok=True, kind=kind, message=bounded, **fields)
         return

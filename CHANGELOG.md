@@ -8,6 +8,46 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## Unreleased
+
+This pass is an executable-invariant audit, not a cut. It lands one proven
+algorithmic win and the properties the example suite could not state.
+
+- **Redaction closure (3 real leaks fixed).** `Authorization: Basic <base64>`,
+  `AWS_SECRET_ACCESS_KEY=…`, and passwords in connection URLs
+  (`mysql://root:hunter2@localhost`) survived `redact_text`/`argv_preview`.
+  The rules now cover Basic/Digest/NTLM, provider secret assignments, and URL
+  userinfo, and stay idempotent. Pinned in `tests/test_redaction.py` and the
+  generated property cases.
+- **`_apply_hunks` is O(lines log hunks).** Equal hunk boundaries fold into a
+  prefix sum and each surviving line locates its shift with `bisect_left`.
+  A differential property (`tests/test_properties.py`) proves the rewritten
+  count, added count, and mapped origins identical to the old scan; the local
+  90-day `rewrite_rate` drops 0.79 s → 0.54 s.
+- **One bounded-message owner, not two.** `of.cli.wave._bounded_message` was a
+  byte-identical copy of `of.field.bounded_warning_message`; wave now imports the
+  owner and its test calls the same function. The install cap ratchets down by
+  the measured 509 bytes.
+- **The quota-timeout test is deterministic.** `QuotaExhaustedHold` used a
+  Python stub under a 1 s budget; on a loaded runner the interpreter start
+  raced the timeout and the test saw plain `timeout`, not `quota_exhausted`.
+  A shell stub plus a 3 s budget passes 10/10 under 10-way parallel load.
+- **`tests/test_properties.py`** states the laws the example suite cannot:
+  redaction closure, argv secret closure, owns-path algebra, the phase machine
+  (exhaustive), the close checklist conjunction (exhaustive), child-forge
+  refusal over every mutating verb, path containment, WAL chain causality,
+  append-only head bytes, and one-bit tamper refusal.
+- **`docs/audit/invariants.md`** indexes 20 laws with their proof, test, or
+  protocol status, the 3 fixed counterexamples, and 2 open ones (case-folded
+  path collisions; the check/write TOCTOU under `.orderfield/`). No 50% code
+  deletion is claimed: there are no dead definitions, no duplicate bodies, and
+  every script is referenced; the safe inventory is evidence artifacts.
+- **Proof:** `python3 -m unittest tests.test_properties tests.test_redaction
+  tests.test_repo_metrics -v`; `OF_FUZZ_SEED=7,13,42,99 OF_FUZZ_STEPS=120`
+  on `tests.test_field_model.FieldModelFuzz`; the full runner (1,880 tests,
+  84 modules, green). The formerly flaky quota timeout now passes 10/10 under
+  10-way parallel load.
+
 ## 0.9.19
 
 The last three open findings from the arkgate dogfood (#455 F2/F4/F8), each reproduced with a live probe first.

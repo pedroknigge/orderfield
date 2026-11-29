@@ -42,6 +42,22 @@ _SECRET_ASSIGN_RE = re.compile(
     r"DASHSCOPE_API_KEY|OPENAI_API_KEY|QWEN_API_KEY)\s*[:=]\s*(\S+)"
 )
 _BEARER_RE = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-+/=]+")
+# Basic/Digest/NTLM hide the credential that follows the scheme, not just the
+# scheme word: ``Authorization: Basic dXNlcjpwYXNz`` is a user:password blob.
+_BASIC_AUTH_RE = re.compile(
+    r"(?i)\b((?:proxy-)?authorization)\s*[:=]\s*"
+    r"(?:basic|digest|ntlm|negotiate)\s+\S+"
+)
+# A password in a connection URL is a secret even when the host has no TLD
+# (``mysql://root:hunter2@localhost``), so the e-mail rule never sees it.
+_URL_PASSWORD_RE = re.compile(
+    r"(?i)\b([a-z][a-z0-9+.\-]*://[^/\s@]*:)([^/\s@]+)@"
+)
+# Provider assignments whose key does not end in api_key/token/secret/password/
+# authorization: AWS_SECRET_ACCESS_KEY, client_secret, generic secret keys.
+_PROVIDER_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)\b(aws_secret_access_key|client_secret|secret_access_key)\s*[:=]\s*\S+"
+)
 # Provider API keys: OpenAI sk-…/sk-proj-…, Anthropic sk-ant-… (hyphens allowed).
 # Real keys are 40+ chars; the 20-char floor keeps `sk-learn-pipeline` and
 # `wave/sk-runner-abcdefgh` (identifiers, not secrets) readable in logs.
@@ -111,6 +127,8 @@ def redact_text(text: str) -> str:
         return text
     out = _PEM_RE.sub(f"-----BEGIN PRIVATE KEY----- {REDACTED} -----END PRIVATE KEY-----", text)
     out = _BEARER_RE.sub(lambda m: f"{m.group(1)} {REDACTED}", out)
+    out = _BASIC_AUTH_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", out)
+    out = _URL_PASSWORD_RE.sub(lambda m: f"{m.group(1)}{REDACTED}@", out)
     out = _SK_RE.sub(REDACTED, out)
     out = _STRIPE_KEY_RE.sub(REDACTED, out)
     out = _XAI_KEY_RE.sub(REDACTED, out)
@@ -125,6 +143,7 @@ def redact_text(text: str) -> str:
     out = _PHONE_RE.sub(REDACTED, out)
     out = _IPV6_RE.sub(REDACTED, out)
     out = _IPV4_RE.sub(REDACTED, out)
+    out = _PROVIDER_SECRET_ASSIGN_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", out)
     out = _SECRET_ASSIGN_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", out)
     for token in sorted(APPROVAL_FLAG_NAMES, key=len, reverse=True):
         out = re.sub(rf"(?<!\S){re.escape(token)}(?!\S)", APPROVAL_REDACTED, out)

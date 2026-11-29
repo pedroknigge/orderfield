@@ -562,16 +562,16 @@ class WaveSwallowWarnings(unittest.TestCase):
         msg = str(hits[0].get("message") or "")
         self.assertIn("errno=", msg)
         self.assertNotIn(home, msg)
-        self.assertLessEqual(len(msg), wave_cli.WARNING_MESSAGE_MAX_CHARS)
+        self.assertLessEqual(len(msg), field.WARNING_MESSAGE_MAX_CHARS)
 
     def test_bounded_message_redacts_home_and_truncates(self) -> None:
         home = str(Path.home())
         if home and home != "/":
-            out = wave_cli._bounded_message(f"cannot open {home}/.cache/x")
+            out = wave_cli.bounded_warning_message(f"cannot open {home}/.cache/x")
             self.assertNotIn(home, out)
             self.assertIn("~", out)
-        long = wave_cli._bounded_message("x" * 1000)
-        self.assertLessEqual(len(long), wave_cli.WARNING_MESSAGE_MAX_CHARS)
+        long = wave_cli.bounded_warning_message("x" * 1000)
+        self.assertLessEqual(len(long), field.WARNING_MESSAGE_MAX_CHARS)
         self.assertTrue(long.endswith("…"))
 
 

@@ -7,6 +7,7 @@ status` plus `pr list`. Missing git or gh prints a skip line.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import datetime
 import json
 import os
@@ -301,16 +302,22 @@ def _apply_hunks(
             origin = src.get(line)
             if origin is not None and when - origin <= limit:
                 rewritten += 1
+    # Shift is a step function of the hunk boundary. Fold equal boundaries
+    # into one prefix sum, then locate each surviving line with bisect:
+    # O(lines * log hunks) instead of O(lines * hunks), same result.
+    steps: dict[int, int] = {}
+    for old_start, old_count, _new_start, new_count in hunks:
+        boundary = old_start if old_count == 0 else old_start + old_count - 1
+        steps[boundary] = steps.get(boundary, 0) + (new_count - old_count)
+    boundaries = sorted(steps)
+    prefix = [0]
+    for boundary in boundaries:
+        prefix.append(prefix[-1] + steps[boundary])
     mapped: dict[int, int] = {}
     for line, origin in src.items():
         if line in deleted:
             continue
-        shift = 0
-        for old_start, old_count, _new_start, new_count in hunks:
-            boundary = old_start if old_count == 0 else old_start + old_count - 1
-            if line > boundary:
-                shift += new_count - old_count
-        mapped[line + shift] = origin
+        mapped[line + prefix[bisect.bisect_left(boundaries, line)]] = origin
     for _old_start, _old_count, new_start, new_count in hunks:
         for offset in range(new_count):
             mapped[new_start + offset] = when

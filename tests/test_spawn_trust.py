@@ -1610,6 +1610,12 @@ class QuotaExhaustedHold(unittest.TestCase):
         )
         path.chmod(0o755)
 
+    def stub_shell(self, name: str, body: str) -> None:
+        """No interpreter startup between the 1 s budget and the phrase."""
+        path = self.bindir / name
+        path.write_text("#!/bin/sh\n" + textwrap.dedent(body), encoding="utf-8")
+        path.chmod(0o755)
+
     def spawn(
         self, packet: str, adapter: str
     ) -> subprocess.CompletedProcess[str]:
@@ -1759,15 +1765,15 @@ class QuotaExhaustedHold(unittest.TestCase):
         self.assertTrue(any("spawn" in (t.get("argv") or []) for t in doc["targets"]))
 
     def test_timeout_with_documented_phrase_is_quota(self) -> None:
-        self.stub(
+        # A shell stub prints immediately; 3 s leaves room for process start
+        # under a loaded parallel runner. A 1 s budget raced the print and
+        # sometimes produced plain `timeout`, not `quota_exhausted`.
+        self.stub_shell(
             "claude",
-            f"""\
-            import time
-            print({self.PHRASE!r}, flush=True)
-            time.sleep(30)
-            """,
+            f'printf "%s\\n" "{self.PHRASE}"\n'
+            "sleep 30\n",
         )
-        printed, _packet = self.pack("t1", "--seconds", "1")
+        printed, _packet = self.pack("t1", "--seconds", "3")
         proc = self.spawn(printed, "claude")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         meta = load_json(self.tmp / ".orderfield/waves/001/spawns/t1.json")

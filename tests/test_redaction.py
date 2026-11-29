@@ -106,6 +106,46 @@ class RedactTokenClasses(unittest.TestCase):
         self.assertIn(R, of.redact_text("OPENAI_API_KEY=sk-zzzzzzzzzzzzzzzz"))
         self.assertIn(R, of.redact_text("-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----"))
 
+    def test_basic_auth_and_connection_url_passwords_do_not_survive(self) -> None:
+        cases = {
+            # Basic credentials hide the base64 blob, not just the word "Basic".
+            "authorization-basic": (
+                "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+                "dXNlcjpwYXNzd29yZA==",
+            ),
+            "proxy-basic": (
+                "Proxy-Authorization: Basic cHJveHk6cGFzcw==",
+                "cHJveHk6cGFzcw==",
+            ),
+            # Provider secret assignments (AWS was invisible to *_key|token|secret).
+            "aws-secret": (
+                "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                "wJalrXUtnFEMI",
+            ),
+            "client-secret": ("client_secret: s3cr3t-value", "s3cr3t-value"),
+            # Userinfo passwords in connection URLs (localhost has no TLD, so the
+            # e-mail rule never sees it).
+            "postgres": ("postgres://user:hunter2@host/db", "hunter2"),
+            "mysql": ("mysql://root:hunter2@localhost/db", "hunter2"),
+            "redis-empty-user": ("redis://:hunter2@cache:6379/0", "hunter2"),
+        }
+        for name, (text, secret) in cases.items():
+            with self.subTest(name):
+                out = of.redact_text(text)
+                self.assertNotIn(secret, out, name)
+                self.assertIn(R, out, name)
+                self.assertEqual(of.redact_text(out), out, f"{name} not idempotent")
+
+    def test_url_without_a_password_and_basic_prose_survive(self) -> None:
+        for text in (
+            "mysql://localhost/db",
+            "postgres://host:5432/db",
+            "https://example.com/a/b",
+            "Basic training is not a credential",
+        ):
+            with self.subTest(text):
+                self.assertEqual(of.redact_text(text), text)
+
     def test_phone_ip_hf_glpat_classes(self) -> None:
         hf = SECRETS["hf"]
         glpat = SECRETS["glpat"]

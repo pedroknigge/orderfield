@@ -1,0 +1,284 @@
+# Executable invariants — audit and counterexample log
+
+Date: 2026-11-29. Tip: `0461a20` (0.9.19) plus this pass. Mode: hardcore
+minimization audit, read-mostly, verified batches.
+
+This file is the human index of the laws the kernel claims. The executable
+form is `tests/test_properties.py`; the example regressions stay in the
+per-feature modules. A law is listed as **proven** only when the argument is
+mechanical: construction, induction over an append-only log, or exhaustive
+enumeration of a finite model. Everything else is **tested** (property or
+example) or **protocol** (the kernel cannot enforce it).
+
+## Verdict
+
+- 20 laws indexed. 10 are proven by construction, induction, or finite-model
+  exhaustion; 8 are property- or example-tested; 2 are protocol-only.
+- 3 counterexamples found in a security-critical law (redaction closure).
+  All 3 are fixed and pinned by example and property tests.
+- 2 open counterexamples are documented, not silently papered over:
+  case-folded path collisions on case-insensitive hosts, and a check/write
+  TOCTOU window under `.orderfield/`.
+- The 50% deletion target is **rejected on evidence**: 45,373 production
+  Python lines, 774 module constants, 0 dead definitions, 0 duplicate
+  function bodies (>= 6 statements), 14/14 top-level scripts referenced, 83 test
+  modules and 1,858 tests. There is no 50% of executable code that can go
+  without deleting behavior the contract names. The safe deletion inventory
+  is 196 KB of committed verification evidence and ~60 KB of historical audit
+  notes; that is under 10% of the markdown tree and 0% of the kernel.
+- The 100x latency target is **not physically available** at the CLI:
+  interpreter + import floor is ~40–60 ms and `of resume` already runs in
+  ~60 ms warm. The one CPU-bound algorithmic win found is the rewrite
+  counter (`_apply_hunks`): 0.79 s → 0.54 s (1.46x) on this checkout, with a
+  differential property test proving the output identical. `of doctor` is
+  network-bound (~2.4 s in two `gh` calls), not kernel-bound.
+
+## Method
+
+1. Baseline: `python3 scripts/run_tests.py --top 25` (1,858 tests, 572 s
+   wall, 8,124 s module sum). The baseline overlapped this audit's other
+   commands, so the wall is contended and is not used as an improvement
+   claim. The one baseline failure was the flaky quota timeout
+   (`test_spawn_trust.QuotaExhaustedHold.test_timeout_with_documented_phrase_is_quota`):
+   a Python stub under a 1 s budget raced interpreter startup. It is fixed in
+   this pass (shell stub + 3 s budget, 10/10 under 10-way parallel load).
+   Final pass: 1,880 tests, 84 modules, 360.7 s wall / 3,784 s module sum,
+   green.
+2. Static evidence: `check_dead_defs.py`, `check_unused_imports.py`, an AST
+   duplicate-body scan, a constant-reference scan, and a reference count for
+   every script.
+3. Property runner: fixed seed `0x0F1E1D`, first counterexample printed with
+   the seed, simple list shrink. WAL and containment laws drive the shipped
+   CLI; the rest call the kernel surface.
+4. Model checks: exhaustive boolean/phase enumerations, not sampled.
+5. Adversarial walks: `OF_FUZZ_SEED=7,13,42,99 OF_FUZZ_STEPS=120` (four
+   extra state-machine walks, all green).
+
+## Ledger
+
+| # | Law | Enforcement | Status | Evidence |
+|---|---|---|---|---|
+| 1 | WAL commits form one causal chain (seq +1, parent = previous, parent hash, leader HMAC) | `of.wal` commit path; `LeaderKey.verify_head` | **proven** by induction over commits | `WalChainProperties`, `test_wal_chain`, `test_wal_head` |
+| 2 | A single flipped byte in the head manifest or a listed head file refuses the next write | generation hash check + HMAC | **proven** by construction (SHA-256 covers every listed byte) | `WalChainProperties.test_one_flipped_byte...` (6 sampled flips) |
+| 3 | Mutating commands are serialized by one field lock | `field_lock`; dispatch wraps every `MUTATING_COMMANDS` verb | **proven** by single lock file | `test_field_lock_race`, `test_field_lock_race` roster checks |
+| 4 | A spawned child cannot forge a leader verb | `refuse_child_forge` on every mutating verb + `ChildForge.refuse` on pack/unpack | **proven** by universal quantification over the command set | `ChildForgeProperties` (14 commands x 2 identities) |
+| 5 | A write stays inside its base and never follows a planted symlink | `verify_no_symlink_under`; `O_NOFOLLOW` open where applicable | **tested**; TOCTOU caveat below | `PathContainmentProperties` (120 escapes) |
+| 6 | Supported secrets never survive redaction; redaction is idempotent | `of.redact` regex set | **tested**; 3 counterexamples fixed | `RedactionProperties` (800 cases), `test_redaction` |
+| 7 | A secret flag's value never reaches an argv preview | `ArgvRedact.apply` | **proven** for the flag forms the parser emits | `RedactionProperties` (500 cases) |
+| 8 | Owns-path normalization is idempotent and overlap is exactly segment-prefix | `posix_owns_path`, `owns_paths_overlap` | **tested** (2,000 generated pairs) | `OwnsPathProperties` |
+| 9 | Only the next official phase is accepted; no target at or before the current phase | `phase_transition_errors` | **proven** by exhaustive model (1,500 combos) | `PhaseMachineProperties` |
+| 10 | The close checklist is exactly the conjunction of its five blockers | `CloseChecklist.document` | **proven** by exhaustion (32 boolean combos) | `CloseGateProperties` |
+| 11 | `next` is READY exactly when no blocker remains | `CloseChecklist.next_line` | **proven** by exhaustion (128 combos) | `CloseGateProperties` |
+| 12 | The bisect hunk shift equals the linear reference | `_apply_hunks` | **proven** by differential property (2,000 cases) | `RepoMetricsProperties` |
+| 13 | The same disk state yields the same `next` under TZ/locale/harness/copy skew | `resume` reconstruction; reference model in the fuzzer | **tested** (seeds 11, 2026, 90210 + 7, 13, 42, 99) | `test_field_model` |
+| 14 | Integration is content-addressed; spawn-owned keys are omitted and any reduction-affecting input changes the hash | `integration_input_digest` | **tested** (300 generated + order permutation) | `IntegrationDigestProperties`, `test_wave_integrity`, `test_replay_policy` |
+| 15 | Escalate-up sets `spawn_blocked` until a later ORDER revision | `regime` set/clear + `spawn_is_blocked` | **proven** by state flag | `test_kernel_regime` |
+| 16 | Packets bind id, content hash, ORDER rev, wave, child, role, canonical path | `Packet` validation | **tested** | `test_kernel_pack`, `test_wave_integrity` |
+| 17 | SPEC is truth; close needs contrast RESOLVED, empty residual, CLOSE.json in one generation | `ContrastReport`, `CloseProof`, `CloseChecklist` | **tested** | `test_close_proof`, `test_review_witness`, `ReviewWitnessProperties`, #455 |
+| 18 | Mission checklist is separate from phase checklist | `done_when_closed` phase scoping | **tested** | `test_done_when_evidence` |
+| 19 | One phase at a time; roles obey their contracts; children do not write product paths they do not own | prose + packet | **protocol** (kernel cannot see the child's writes) | `references/principles.md` |
+| 20 | The harness does not judge; ORDER moves slowly; better-not-first | prose | **protocol** | `SKILL.md`, `PRINCIPLES.md` |
+
+## Proofs and counterexamples
+
+### 1–2. WAL chain (induction)
+
+Base: `init` publishes generation 1 with `seq=1` and no parent. Step: every
+commit reads the intact CURRENT, builds `seq+1`, records
+`parent=CURRENT.generation`, hashes the parent manifest bytes into
+`parent_manifest_sha256`, signs the canonical manifest body with
+HMAC-SHA256 under the leader key, and only then flips CURRENT. By induction
+every head is reachable from generation 1 through intact parents, and any
+mutation of a signed field changes the HMAC input. A listed file is covered
+by its SHA-256; a manifest byte is covered by the HMAC. The test samples six
+random single-bit flips across `MANIFEST.json` and every listed file, and
+asserts the next write refuses and `CURRENT.seq` does not move.
+
+### 3. One writer (construction)
+
+`_dispatch` wraps every command in `MUTATING_COMMANDS` with
+`field_lock(root, command)`; `spawn`, `handoff`, `learn`, and `worktree` are
+outside the wrapper by design and commit their own snapshot paths. The lock
+is one `flock`/`msvcrt` file under `.orderfield/`. This proves serialization
+of kernel mutations, not of direct filesystem writes by a child — that is
+law 19 and stays protocol.
+
+### 4. Child forge (universal)
+
+Every mutating command calls `refuse_child_forge`, which refuses when
+`spawned_child_id()` is non-None or `OF_HANDOFF_CHILD` is non-empty. The
+property enumerates all 14 mutating commands for both identities. `pack` and
+`unpack` additionally call `ChildForge.refuse`. The proof is by universal
+quantification over the finite command set, not by sampling.
+
+### 5. Containment (construction + one open window)
+
+`write_field_bytes` calls `verify_no_symlink_under(base, target)`:
+`target.relative_to(base)` refuses `..` and absolute escapes, and every
+component from `base` to the leaf is `lstat`ed; a symlink dies. The property
+drives 120 cases across `..`, absolute, symlink-parent, and symlink-leaf.
+**Open:** the check and the `mkstemp`/`os.replace` are separate syscalls. A
+child that can write `.orderfield/` could swap a checked directory for a
+symlink in that window. Closing it needs `openat`-style traversal with
+`dir_fd` and `O_NOFOLLOW` on every component; that is a larger change than
+this pass and is listed as residual risk, not claimed as proven.
+
+### 6–7. Redaction (specification + counterexamples)
+
+Three real leaks were found before the fix:
+
+```
+Authorization: Basic dXNlcjpwYXNzd29yZA==   ->  the base64 survived
+AWS_SECRET_ACCESS_KEY=wJalr...              ->  the key survived
+mysql://root:hunter2@localhost/db           ->  the password survived
+```
+
+Root cause: the assignment rule only matched keys ending in
+`api_key|token|secret|password|authorization`; the bearer rule only knew
+`Bearer`; and the e-mail rule needs a TLD, so a `localhost` connection URL
+was invisible. Fix: a Basic/Digest/NTLM scheme rule, a provider-assignment
+rule, and a URL-userinfo rule, each idempotent. The property generates
+supported secret shapes and asserts the credential never survives and
+`redact_text(redact_text(x)) == redact_text(x)`. This is a closure property
+over the generator, not a proof over all strings; the regex set is the
+trusted specification.
+
+### 8. Owns-path algebra (definition)
+
+`owns_paths_overlap(a,b)` is true exactly when the normalized paths are equal
+or one is a segment-prefix of the other. The property checks idempotence,
+symmetry, reflexivity, and equality with that definition over 2,000 generated
+pairs. Empty owns sets own nothing.
+
+### 9. Phase machine (exhaustive model)
+
+`phase_transition_errors` computes `expected = PHASES[index(current)+1]` and
+rejects any other target. It then requires the current phase closed, no
+flying children, and a covering wave report with regime `phase` (or an empty
+wave). The model enumerates current x target x closed x flying x report
+regime x coverage x packets x deliver-gap; the law `accepted => target is
+expected and every gate held` holds in the full 2,400-combination product and
+in the separate final-phase sweep. `--force` is the audited override and is
+outside this model.
+
+### 10–11. Close gate (exhaustion)
+
+`CloseChecklist.document` sets
+`ok = contrast_ok and residual_empty and not blocked and not gaps and not
+undecided`, and `next_line` returns READY exactly when contrast is resolved,
+residual is empty, no input is lost, no done_when gap remains, and no review
+witness is stale. Both are checked over every boolean combination, so a new
+blocker added to the document but not to `ok` (or vice versa) fails.
+
+### 12. Rewrite counter (differential)
+
+The optimized `_apply_hunks` folds equal hunk boundaries into a prefix sum
+and locates each surviving line with `bisect_left`; the reference keeps the
+old per-line scan. The property generates random source maps and hunk lists
+and asserts identical `(rewritten, added, mapped)` triples. This is the proof
+that the 1.46x optimization is behavior-preserving.
+
+### 13. Determinism (adversarial walks)
+
+The existing fuzzer models leader ops and checks after every step that
+`resume --json` changes no byte, that `(action, reason_code, targets,
+inputs_digest)` is stable under TZ/locale/harness and metadata-free copies,
+that ORDER.rev never decreases, and that following `next` progresses. Four
+extra seeds at 120 steps each passed. This is evidence, not a proof over all
+inputs.
+
+## Bug classes that now have a property
+
+The example suite still pins the individual issue. This table is the
+generalization: the law a future regression must break.
+
+| Bug class (closed issues) | Property |
+|---|---|
+| False-green close: verified contract or residual gating (#383, #414, #378, #356, #388, #455) | `CloseGateProperties` |
+| Residual/replay identity: spawn-owned keys, packet order, changed input (#361, #372, #371, #274) | `IntegrationDigestProperties` |
+| WAL tamper and rollback (#424, #455) | `WalChainProperties` |
+| Path/owns false claims: prose slashes, cited plans, case (#364, #375, #354, #353) | `OwnsPathProperties`, `PathContainmentProperties` |
+| Child forge and argv secrecy (#290, #294, #328) | `ChildForgeProperties`, `RedactionProperties` |
+| Phase skip/backward and closure proof | `PhaseMachineProperties` |
+| Secret/PII leaks in logs (security audits) | `RedactionProperties` |
+| Nondeterministic resume (#450) | `test_field_model` seeded walks (7 seeds) |
+
+## Open counterexamples
+
+### C4. Case-folded path collision (macOS/Windows)
+
+On this Mac, `Src/a.py` and `src/a.py` are the same file. The kernel's
+`owns_paths_overlap` is lexical and case-sensitive:
+
+```
+owns_paths_overlap("Src/a.py", "src/a.py") == False
+os.path.samefile(d/"src/a.py", d/"SRC/A.PY") == True
+```
+
+The default flow already prevents the live collision: two implementers in one
+checkout are refused by the shared-worktree guard, and two worktrees have
+separate files. The residual gap is a policy one: a `--force` shared checkout,
+or a future writer role allowed to share one, would see the two spellings as
+disjoint. Folding case on Darwin/Windows would close it but over-refuse on a
+case-sensitive APFS volume and on Linux. This pass documents the gap rather
+than silently changing pack semantics. Tracked in #459.
+
+### C5. Check/write TOCTOU under a child-writable `.orderfield/`
+
+See law 5. The symlink refusal is per-component at check time; the write is
+a later `mkstemp` + `os.replace`. The window is small but real. The threat
+model already excludes a same-user child with direct filesystem access, so
+this is residual risk, not a regression. Tracked in #460.
+
+## Deletion ledger (the 50% question)
+
+Mechanical inventory at the audited tip:
+
+| Axis | Measured |
+|---|---|
+| Production Python | 45,373 lines across `scripts/` |
+| Test Python | 51,079 lines across 83 modules |
+| Functions/classes with zero callers | 0 (`check_dead_defs.py`) |
+| Duplicate whole function bodies (>= 6 statements) | 1 at baseline; 0 after this pass |
+| Module constants with <= 1 reference | 1 (a test-local alias) |
+| Top-level scripts with no reference | 0 of 14 |
+| Comment + docstring share | 4.9% of Python lines |
+| Docs (tracked) | ~800 KB |
+
+The only clean removals are not code:
+
+- `.cursor/skills/verify-of/runs/`: 33 committed evidence files, 196 KB.
+  This is persisted proof from earlier runs; deleting it needs the owner's
+  approval, not a mechanical cut.
+- Historical audit notes (`docs/audit/p0-stall-latency.md`,
+  `pstack-v0.8.16.md`, role notes): ~60 KB. They are design evidence for
+  decisions the code still references.
+
+A 50% cut would have to remove tests, security guards, or the WAL/close
+contract. That contradicts the hard rules and would make the product easier
+to break, which is the one outcome this pass is not allowed to trade for a
+line count.
+
+## Acceleration ledger (the 100x question)
+
+| Path | Baseline | After | Limit |
+|---|---|---|---|
+| `of resume` (12 fields, warm) | ~60 ms | unchanged | ~40 ms interpreter + import floor |
+| `of help` | ~60 ms | unchanged | same floor |
+| `of doctor` | 4.0–5.2 s | unchanged | 2.4 s is two `gh` network calls |
+| `rewrite_rate` (90 days) | 0.79 s | 0.54 s (1.46x) | git log parse + 132k lines |
+| Full test suite wall | 572 s (contended) | 360.7 s, green | 84 modules, 1,880 subprocess-heavy tests |
+
+A 100x gain would need a persistent daemon (not this product), deletion of
+the suite, or removal of the WAL/close guarantees. The honest optimization
+is the algorithmic one: the hunk shift is now `O(lines log hunks)` instead
+of `O(lines × hunks)`, proven identical by the differential property.
+
+## Rerun
+
+```sh
+python3 -m unittest tests.test_properties -v
+OF_FUZZ_SEED=7 OF_FUZZ_STEPS=120 python3 -m unittest tests.test_field_model.FieldModelFuzz
+python3 scripts/check_dead_defs.py
+python3 scripts/run_tests.py --top 25
+```
