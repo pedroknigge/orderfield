@@ -251,7 +251,9 @@ class BudgetSeconds:
         return (
             f"timeout child_id={child_id} after {timeout_s}s log={log_path}. "
             f"budget.seconds is the spawn wall-clock; of unpack "
-            f"--child-id {child_id} then of pack --seconds N to raise it"
+            f"--child-id {child_id} then of pack --seconds N to raise it. "
+            f"If the stream carried a session id, re-running the same packet "
+            f"continues that session instead of starting over"
         )
 
 
@@ -1465,20 +1467,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     sensor_writes = SensorTrust.write_globs(
         packet, physical_field_rel(root, ".orderfield/ORDER.json")[: -len("/ORDER.json")]
     )
-    argv = build_spawn_argv(
-        adapter,
-        prompt,
-        packet,
-        residual_abs,
-        dry_run=bool(args.dry_run),
-        codex_worktree=codex_worktree,
-        field_home=field_home(root),
-        sensor_writes=sensor_writes,
-    )
     meta_path = wdir / "spawns" / f"{child_id}.json"
     owned_baseline = OwnedWrite.snapshot(root, packet)
     initial_started = utc_now()
     prior_review = None
+    prior_session: dict[str, Any] | None = None
     if meta_path.is_file():
         try:
             prior_data = load_json(meta_path)
@@ -1488,8 +1481,24 @@ def cmd_spawn(args: argparse.Namespace) -> None:
                     owned_baseline = prior_data[OwnedWrite.DIGEST_KEY]
                 if prior_data.get("started_at"):
                     initial_started = prior_data["started_at"]
+                # A prior attempt of the SAME child may have minted a session
+                # the kernel harvested from its stdout (timeout kill). The
+                # adapter match is enforced in AdapterResume.argv_flags.
+                if str(prior_data.get("session_id") or "").strip():
+                    prior_session = prior_data
         except Exception:
             pass
+    argv = build_spawn_argv(
+        adapter,
+        prompt,
+        packet,
+        residual_abs,
+        dry_run=bool(args.dry_run),
+        codex_worktree=codex_worktree,
+        field_home=field_home(root),
+        sensor_writes=sensor_writes,
+        prior_meta=prior_session,
+    )
     meta: dict[str, Any] = {
         "child_id": child_id,
         "adapter": adapter,
@@ -1691,6 +1700,19 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         if residual_abs.is_file():
             # residual_present=True below requires a pin (collect fails closed).
             ResidualPin.pin(wdir, str(child_id), residual_abs, by="spawn")
+        # Keep the session the child minted, even when the ceiling killed it:
+        # a re-spawn of the same packet continues that session instead of
+        # starting over. Only when the residual did not land (its own
+        # session_id would take precedence at re-spawn).
+        reported_sid = last_session_id or AdapterResume.from_stdout(
+            exc.output or getattr(exc, "stdout", "") or ""
+        )
+        if reported_sid and not AdapterResume.session_id(
+            AdapterResume.load(residual_abs)
+        ):
+            meta["session_id"] = reported_sid
+            meta["session_adapter"] = adapter
+            dump_json(meta_path, meta, skip_dir_fsync=True)
         captured = (
             f"{exc.output or getattr(exc, 'stdout', None) or ''}\n{exc.stderr or ''}"
         )

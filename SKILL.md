@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v0.9.16. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v0.9.17. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "0.9.16"
+  version: "0.9.17"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -42,7 +42,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | `of collect` prints `MISSING` | pending/unavailable. Quote adapter / trust / outcome and actual `denied_actions`. Conservative “permissions may be involved” is a possibility, not proof; conservative children may still write scratch |
 | ScopeWrite | a sibling who ran in the window keeps its path; `.git/config` = non-benign repo keys. Worktree (field=leader); else field. `--revert-out-of-scope` names each skip |
 | agy residual schema / Claude `--json-schema` | `of spawn --adapter agy` `--json-schema` → `residual.codex.schema.json` (`usage` `[object,null]`). Codex-null omit. Invalid extract names `$.path`. Claude omit: inline-only (drops stream-json PULSE). Qwen omit |
-| adapter resume / continue | `of spawn` emits `--resume ID` only when `residual.session_id` is already set (claude/cursor). Cold residual (missing / blank id) is a fresh spawn. Do not invent. Never `--continue`. Not `ORDER.origin.session_id`. |
+| adapter resume / continue | `of spawn` emits documented resume tokens (`--resume` claude/cursor/grok/qwen, `--conversation` agy, `--session` opencode, `exec resume` codex) when `residual.session_id` is set, or when the prior spawn record of the same child holds a session id that adapter minted (timeout kill). Cold residual + no prior session = fresh spawn. Do not invent. Never `--continue`. Not `ORDER.origin.session_id`. |
 | status=done residual | `artifact_sha:` + `rollback:` (`CloseEvidence`). Implementer/`--owns-path` hashes owned product, not scratch. Empty `--owns-path` is `owned_write_missing`. Mtime-only is not a write (`OwnedWrite`). Do not trust status. Not `of prove` |
 | build/test log above floor | archive exact bytes; cite `evidence_receipt:` (hash/exit/quotes/paths/size/command_id). Cited receipt must ACCEPT (`EvidenceReceipt`). Tamper ≠ green. File read/search bypass. Wave-end verifier prefers receipts + published artifacts over narrative |
 | residuals landed / `in_flight=0` + printed `next` | execute that `next` (collect/integrate/next-wave/contrast/close). Stored yes + wave settled → pack both review roles first (appendix **Wave-end review scope**; scoped at N>4). collect+integrate → resume next `INTEGRATE` same turn. Do not ask ¿seguimos? / do not wait for ok/pulse. No poke. Report is not a stop. Not a consent ask |

@@ -8,6 +8,15 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.9.17
+
+Timeout keeps the session. Live probes against the installed CLIs (claude 2.1.332, codex 0.172.0, cursor 2026.11.22, grok 1.0.94, opencode 2.4.2) found every headless stream carrying a session id from its first events, so a `budget.seconds` expiry no longer discards the child's work.
+
+- **Timeout harvest.** On expiry the runner scans the captured stdout for the child's session id (`session_id` claude/cursor, `sessionID` opencode, `sessionId` grok, `thread_id` codex — one probe each, tiny prompt) and stamps `session_id` + `session_adapter` into the spawn record (`waves/<n>/spawns/<child>.json`) when the residual did not land. The kill itself is unchanged (SIGKILL group, honest `outcome=timeout`); what changes is that nothing mints a session the kernel then throws away.
+- **Resume wiring.** `AdapterResume.argv_flags` now emits documented resume tokens for codex (`exec resume <id>` spliced after `exec` — subcommand shape per its help), grok/qwen (`--resume`), agy (`--conversation`), opencode (`--session`, probe-verified headless continuation); claude/cursor keep their existing `--resume`. Sources in order: `residual.session_id`, then the prior spawn record of the same child when the SAME adapter minted it (the timeout harvest). Cross-adapter mint refuses; fake ids (`-1`/`0`) refuse; never `--continue`. orca/generic stay omitted.
+- ** Ceiling stays.** This is continuation, not ceiling removal: a hung child still cannot block the wave forever. `timeout_fail_message` names the continuation path ("re-running the same packet continues that session instead of starting over").
+- **Proof:** live probes (opencode `run --session <id>` continuation exit 0; stream event shapes captured per adapter); `tests/test_adapter_resume.py` (20 tests: per-adapter shapes, prior-record rules, E2E `test_timeout_session_is_kept_and_respawn_resumes` — 5s budget kill → meta stamped → dry-run re-spawn emits `--resume`); `docs/audit/check-claims.py` (182 claims, 97.5); `scripts/validate-skill.sh`; full `scripts/run_tests.py`.
+
 ## 0.9.16
 
 OpenCode 2 native support. Live probes against `opencode` 2.4.2 found the headless default silently serving the free endpoint (it trains on request data), a v1-era permission env that v2 ignores, and no model discovery. opencode children now default to the user's subscription models and never silently to free.

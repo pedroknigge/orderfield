@@ -61,7 +61,12 @@ class AdapterResumeGate(unittest.TestCase):
         else:
             os.environ["OF_TRUST"] = self._trust
 
-    def argv(self, adapter: str, residual: dict | None = None) -> list:
+    def argv(
+        self,
+        adapter: str,
+        residual: dict | None = None,
+        prior_meta: dict | None = None,
+    ) -> list:
         return of.build_spawn_argv(
             adapter,
             "PROMPT",
@@ -69,6 +74,7 @@ class AdapterResumeGate(unittest.TestCase):
             self.residual_path,
             dry_run=True,
             residual=residual,
+            prior_meta=prior_meta,
         )
 
     def test_session_id_reads_residual_only(self) -> None:
@@ -139,14 +145,51 @@ class AdapterResumeGate(unittest.TestCase):
         self.assertLess(cursor.index("--resume"), cursor.index("-p"))
         self.assertNotIn("--continue", cursor)
 
-    def test_session_id_omits_undocumented_resume(self) -> None:
+    def test_session_id_resume_shapes_per_adapter(self) -> None:
         residual = {"session_id": "sess_abc"}
-        for adapter in ("codex", "agy", "grok", "qwen", "opencode", "orca"):
+        codex = self.argv("codex", residual)
+        # codex resume is a subcommand: `codex exec resume <id> ...`
+        self.assertEqual(
+            codex[codex.index("exec"): codex.index("exec") + 3],
+            ["exec", "resume", "sess_abc"],
+        )
+        self.assertLess(codex.index("resume"), codex.index("PROMPT"))
+        grok = self.argv("grok", residual)
+        self.assertEqual(grok[grok.index("--resume") + 1], "sess_abc")
+        self.assertLess(grok.index("--resume"), grok.index("-p"))
+        agy = self.argv("agy", residual)
+        self.assertEqual(agy[agy.index("--conversation") + 1], "sess_abc")
+        self.assertLess(agy.index("--conversation"), agy.index("-p"))
+        qwen = self.argv("qwen", residual)
+        self.assertEqual(qwen[qwen.index("--resume") + 1], "sess_abc")
+        self.assertLess(qwen.index("--resume"), qwen.index("PROMPT"))
+        opencode = self.argv("opencode", residual)
+        self.assertEqual(opencode[opencode.index("--session") + 1], "sess_abc")
+        self.assertLess(opencode.index("--session"), opencode.index("PROMPT"))
+
+    def test_session_id_omits_unwired_resume(self) -> None:
+        residual = {"session_id": "sess_abc"}
+        for adapter in ("orca", "generic"):
             with self.subTest(adapter=adapter):
                 argv = self.argv(adapter, residual)
                 self.assertNotIn("--resume", argv)
                 self.assertNotIn("--continue", argv)
                 self.assertIn(adapter, of.AdapterResume.OMIT)
+
+    def test_prior_spawn_record_resumes_after_timeout(self) -> None:
+        """No residual, prior meta carries the id the same adapter minted."""
+        prior = {"session_id": "ses_deadbeef", "session_adapter": "opencode"}
+        argv = self.argv("opencode", None, prior_meta=prior)
+        self.assertEqual(argv[argv.index("--session") + 1], "ses_deadbeef")
+        self.assertLess(argv.index("--session"), argv.index("PROMPT"))
+
+    def test_prior_spawn_record_provenance_rules(self) -> None:
+        """Cross-adapter stamp refuses; unknown provenance keeps legacy resume."""
+        prior = {"session_id": "sess_abc", "session_adapter": "claude"}
+        argv = self.argv("codex", None, prior_meta=prior)
+        self.assertNotIn("resume", argv)
+        argv = self.argv("claude", None, prior_meta={"session_id": "sess_abc"})
+        self.assertIn("--resume", argv)
 
     def test_from_event_copies_reported_id_only(self) -> None:
         self.assertEqual(
@@ -324,6 +367,67 @@ class AdapterResumeSpawn(unittest.TestCase):
         self.assertEqual(landed["session_id"], "from-stream")
         collected = run_of(self.tmp, "collect")
         self.assertEqual(collected.returncode, 0, collected.stderr)
+
+    def test_timeout_session_is_kept_and_respawn_resumes(self) -> None:
+        """Ceiling kills the child; the minted session survives in the spawn
+        record; a re-run of the same packet continues that session."""
+        packed = run_of(
+            self.tmp,
+            "pack",
+            "--slice",
+            "gate timeout resume",
+            "--role",
+            "explorer",
+            "--child-id",
+            "r2",
+            "--seconds",
+            "5",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        packet_rel = ".orderfield/waves/001/packets/r2.json"
+        self._install(
+            "grok",
+            """
+            import json, sys, time
+            print(json.dumps({"type": "thread.started", "thread_id": "sess_time0ut"}))
+            sys.stdout.flush()
+            time.sleep(300)
+            """,
+        )
+        spawned = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "grok",
+            "--packet",
+            packet_rel,
+            extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
+        )
+        self.assertNotEqual(spawned.returncode, 0, spawned.stderr)
+        self.assertIn("timeout", spawned.stderr + spawned.stdout)
+        meta = json.loads(
+            (self.tmp / ".orderfield/waves/001/spawns/r2.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(meta["outcome"], "timeout")
+        self.assertEqual(meta["session_id"], "sess_time0ut")
+        self.assertEqual(meta["session_adapter"], "grok")
+        again = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "grok",
+            "--packet",
+            packet_rel,
+            "--dry-run",
+            extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
+        )
+        self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+        preview = again.stdout.split("dry-run argv:", 1)[1]
+        self.assertIn("--resume", preview)
+        self.assertIn("sess_time0ut", preview)
+        # flags stay before the positional prompt
+        argv = preview.strip().splitlines()
+        self.assertLess(preview.index("--resume"), preview.index("PROMPT") if "PROMPT" in preview else len(preview))
 
 
 class AdapterResumeSkill(unittest.TestCase):

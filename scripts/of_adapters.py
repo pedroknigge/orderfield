@@ -1755,29 +1755,31 @@ class OutputSchema:
 
 
 class AdapterResume:
-    """Resume/continue a harness session only when residual already has a session id.
+    """Resume/continue a harness session when a session id already exists.
 
     Do not invent ids. Do not emit ``--continue`` / ``-c`` (latest-session,
     no id). Cold residual (missing file / missing / blank ``session_id``)
-    is a no-op: spawn stays a fresh prompt. Not ``ORDER.origin.session_id``
-    (leader provenance). Not ``session.json``.
+    is a no-op: spawn stays a fresh prompt — unless the prior spawn record
+    of the SAME child carries a session id the SAME adapter minted
+    (harvested from that child's own stdout, e.g. after a timeout kill).
+    Not ``ORDER.origin.session_id`` (leader provenance). Not ``session.json``.
     """
 
     KEY = "session_id"
     ADAPTER_KEY = "session_adapter"
     # Documented resume-by-id only. --continue is id-less; never emit.
     ARGV = {
-        "claude": "--resume",
-        "cursor": "--resume",
+        "claude": ["--resume"],
+        "cursor": ["--resume"],
+        "grok": ["--resume"],
+        "agy": ["--conversation"],
+        "qwen": ["--resume"],
+        "opencode": ["--session"],
     }
-    # Honest omit: the flag exists upstream (CLI audit 0.9.16) but the
-    # kernel does not wire it yet; each needs its own argv shape + tests.
+    # codex resume is a subcommand: `codex exec resume <id> ...` (CLI audit
+    # 0.9.16). Tokens spliced right after `exec`.
+    # Honest omit: not wired on these adapters.
     OMIT = {
-        "codex": "resume exists (codex exec resume [SESSION_ID]); not wired",
-        "agy": "resume exists (--conversation id); not wired",
-        "grok": "resume exists (-r SESSION_ID_OR_TITLE); not wired",
-        "qwen": "resume exists (-r id); not wired",
-        "opencode": "resume exists (run --session id); not wired",
         "orca": "task-create has no resume id",
         "generic": "OF_AGENT owns flags",
     }
@@ -1834,27 +1836,48 @@ class AdapterResume:
         adapter: str,
         residual: dict[str, Any] | None,
         minted_by: str = "",
+        prior_meta: dict[str, Any] | None = None,
     ) -> list[str]:
-        """Resume only a session the same adapter minted (``session_adapter``,
-        else the prior spawn record). Unknown provenance keeps legacy resume."""
+        """Resume tokens for a session the SAME adapter minted.
+
+        Sources, in order: ``residual.session_id`` (the child's own file),
+        then the prior spawn record of the same child — a session id the
+        kernel harvested from that child's stdout (timeout kill). Unknown
+        provenance keeps legacy resume. Returns tokens to splice into the
+        adapter's argv; codex returns the ``resume`` subcommand pair.
+        """
         sid = AdapterResume.session_id(residual)
-        if not sid:
-            return []
-        flag = AdapterResume.ARGV.get(adapter)
-        if not flag:
-            return []
         minted = str(
             (residual or {}).get(AdapterResume.ADAPTER_KEY) or minted_by or ""
         ).strip()
+        if not sid and isinstance(prior_meta, dict):
+            sid = AdapterResume._clean_id(
+                str(prior_meta.get(AdapterResume.KEY) or "")
+            )
+            minted = str(
+                prior_meta.get(AdapterResume.ADAPTER_KEY)
+                or prior_meta.get("adapter")
+                or ""
+            ).strip()
+        if not sid:
+            return []
+        if adapter == "codex":
+            # resume is a subcommand: spliced right after `exec`.
+            if minted and minted != adapter:
+                return []
+            return ["resume", sid]
+        tokens = AdapterResume.ARGV.get(adapter)
+        if not tokens:
+            return []
         if minted and minted != adapter:
             return []
-        return [flag, sid]
+        return [*tokens, sid]
 
     @staticmethod
     def from_event(event: dict[str, Any] | None) -> str:
         if not isinstance(event, dict):
             return ""
-        for key in ("session_id", "sessionId", "chat_id"):
+        for key in ("session_id", "sessionId", "sessionID", "thread_id", "chat_id"):
             text = AdapterResume._clean_id(str(event.get(key) or ""))
             if text:
                 return text
@@ -2119,6 +2142,7 @@ def build_spawn_argv(
     codex_worktree: Path | None = None,
     field_home: Path | None = None,
     sensor_writes: list[str] | None = None,
+    prior_meta: dict[str, Any] | None = None,
 ) -> list[str]:
     profile = resolve_trust_profile()  # unknown OF_TRUST dies for every adapter
     sensor = SensorTrust.flags(adapter, profile, packet, sensor_writes)
@@ -2126,7 +2150,8 @@ def build_spawn_argv(
     model = AdapterHints.spawn_flags(adapter, packet)
     landed = residual if isinstance(residual, dict) else AdapterResume.load(residual_abs)
     resume = AdapterResume.argv_flags(
-        adapter, landed, minted_by=AdapterResume.prior_adapter(residual_abs, packet)
+        adapter, landed, minted_by=AdapterResume.prior_adapter(residual_abs, packet),
+        prior_meta=prior_meta,
     )
     env_agent = os.environ.get("OF_AGENT")
     stream = StreamJson.argv_flags(adapter)
@@ -2146,6 +2171,7 @@ def build_spawn_argv(
         argv = [
             bin_,
             "exec",
+            *resume,  # ["resume", <id>] when a minted session exists
             *model,
             *trust,
             *roots,
@@ -2168,7 +2194,7 @@ def build_spawn_argv(
         # (documented scripted-run flag).
         bin_ = which_bin(["opencode"]) or "opencode"
         return [
-            bin_, "run", "--standalone", "--archived", "--format", "json",
+            bin_, "run", "--standalone", "--archived", *resume, "--format", "json",
             *trust, *model, prompt,
         ]
     if adapter == "grok":
@@ -2177,7 +2203,7 @@ def build_spawn_argv(
         # --model NAME and --output-format streaming-json are grok CLI flags;
         # keep them before -p like trust flags. Residual extract reuses
         # StreamJson + stdout (same path as claude/cursor).
-        return [bin_, *trust, *model, *stream, "-p", prompt]
+        return [bin_, *trust, *resume, *model, *stream, "-p", prompt]
     if adapter == "agy":
         # agy -p consumes the next argv token as the prompt. Flags MUST precede -p.
         # One effort channel; --print-timeout follows budget.seconds (#249).
@@ -2191,6 +2217,7 @@ def build_spawn_argv(
             *trust,
             *model,
             *schema,
+            *resume,
             *print_timeout,
             "--output-format",
             "json",
@@ -2201,7 +2228,7 @@ def build_spawn_argv(
         # Qwen-owned headless: positional prompt (`-p` is deprecated).
         # Provider/model/credentials stay in the user's qwen CLI config.
         bin_ = which_bin(["qwen"]) or "qwen"
-        return [bin_, "--output-format", "json", *trust, prompt]
+        return [bin_, "--output-format", "json", *resume, *trust, prompt]
     if adapter == "orca":
         bin_ = which_bin(["orca"]) or "orca"
         # substrate only: create a one-shot worker on current worktree
