@@ -239,6 +239,14 @@ def _listed(text: str, adapter: str) -> list[dict]:
             if match:
                 items.append({"id": match[1], "displayName": match[2]})
             continue
+        if adapter == "opencode":
+            # `opencode models` prints bare provider/model rows, no header
+            # and no default marker (0.9.16 probes). Anything else on the
+            # page (banners, tips) is not a single id token and is dropped.
+            match = re.fullmatch(r"([\w./:-]+)", line.strip())
+            if match:
+                items.append({"id": match[1]})
+            continue
         if line.strip() in {"Available models", "Available models:"}:
             in_list = True
             continue
@@ -264,7 +272,7 @@ def discover(adapter: str, timeout: float = 15) -> dict:
     source = {"codex": "codex app-server: initialize → model/list",
               "claude": "claude stream-json: control_request initialize response.models",
               "grok": "grok models", "cursor": "agent models / cursor-agent models",
-              "agy": "agy models"}.get(adapter)
+              "agy": "agy models", "opencode": "opencode models"}.get(adapter)
     report = {"adapter": adapter, "source": source, "checked_at": None,
               "status": "unsupported", "error": "unsupported", "models": []}
     probe = None

@@ -759,9 +759,11 @@ class AdapterPin(unittest.TestCase):
         self.assertNotIn(".orderfield/**", allowed)
         nested = SensorTrust.write_globs(pkt, ".orderfield/fields/ord_0000abcd")
         self.assertEqual(nested[0], ".orderfield/fields/ord_0000abcd/work/scratch/c1/**")
-        perm = json.loads(SensorTrust.env("opencode", "auto-edit", pkt)["OPENCODE_PERMISSION"])
-        self.assertEqual(perm["edit"]["*"], "deny")
-        self.assertNotIn(".orderfield/**", perm["edit"])
+        # opencode v2: no enforceable per-spawn floor (headless run ignores
+        # env/file permissions and policies) — unconfined + WARN, no env.
+        self.assertEqual(SensorTrust.env("opencode", "auto-edit", pkt), {})
+        self.assertEqual(SensorTrust.mode("opencode", "auto-edit", pkt), "unconfined")
+        self.assertIn("unconfined", SensorTrust.speak_line("opencode", "auto-edit", pkt))
 
 
 if __name__ == "__main__":

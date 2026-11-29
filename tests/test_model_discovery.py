@@ -52,11 +52,13 @@ if mode == 'fail':
     print('account@example.com token=secret', file=sys.stderr)
     print('account@example.com token=secret')
     sys.exit(7)
-if name in ('grok', 'agent', 'cursor-agent', 'agy'):
+if name in ('grok', 'agent', 'cursor-agent', 'agy', 'opencode'):
     if mode == 'empty':
         print('No models available for this account.')
     elif name == 'agy':
         print('Available models:\nfuture-z\tFuture Z\nfuture-a\tFuture A\nTip: use --model <id>')
+    elif name == 'opencode':
+        print('opencode-go/glm-5.3-flash\nopenai/gpt-5.6-luna\nOpenCode v2.4.2 tips live here')
     elif name == 'grok':
         print('You are logged in with account@example.com.\nDefault model: tomorrow-z\nAvailable models:\n  * tomorrow-z (default)\n  - future-a')
     else:
@@ -107,7 +109,7 @@ class LiveModelDiscovery(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        for name in ('codex', 'claude', 'grok', 'agent', 'cursor-agent', 'agy'):
+        for name in ('codex', 'claude', 'grok', 'agent', 'cursor-agent', 'agy', 'opencode'):
             file = self.root / name
             file.write_text(f'#!{sys.executable}\n' + FIXTURE)
             file.chmod(0o755)
@@ -227,6 +229,18 @@ class LiveModelDiscovery(unittest.TestCase):
         self.assertTrue(all(r['is_default'] is None for r in report['models']))
         self.assert_stopped()
 
+    def test_opencode_headerless_rows_without_default_marker(self):
+        result, report = self.run_cli('opencode')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(report['source'], 'opencode models')
+        # Bare provider/model rows; banners/tips are not single tokens and drop.
+        self.assertEqual(
+            [r['model_id'] for r in report['models']],
+            ['opencode-go/glm-5.3-flash', 'openai/gpt-5.6-luna'],
+        )
+        self.assertTrue(all(r['is_default'] is None for r in report['models']))
+        self.assert_stopped()
+
     def test_timeout_kills_uncooperative_process_within_bound(self):
         start = time.monotonic()
         result, report = self.run_cli('codex','timeout','6', proc_timeout=20)
@@ -248,7 +262,7 @@ class LiveModelDiscovery(unittest.TestCase):
         result, report = self.run_cli(global_json=True)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(report['status'], 'missing')
-        result, report = self.run_cli('opencode')
+        result, report = self.run_cli('orca')
         self.assertEqual(result.returncode, 2)
         self.assertEqual(report['status'], 'unsupported')
 

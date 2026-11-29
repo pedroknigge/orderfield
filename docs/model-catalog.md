@@ -82,7 +82,7 @@ agy Gemini 4 rows cite those Antigravity pages. They publish CLI identifiers and
 | agy | gemini-4-hydrogen | cheap | unknown | CLI identifier `gemini-4-hydrogen`. Headless sample lists `gemini-4-hydrogen-xhigh`, `-high`, `-medium`, `-low`. Docs call it the fast executor and the default on Free, Plus, and standard Pro trials. The cheap hint is that split, not a price. No cheap alias. Public $/MTok unknown. | 2026-11-25 |
 | orca | (user-config) | unknown | unknown | Spawn no-op: `task-create` has no `--model`. Hint may sit on disk. Do not invent a price or alias. | 2026-09-07 |
 | qwen | (user-config) | unknown | unknown | Spawn no-op. Model stays in the user's Qwen config. Do not invent `-m` / `--model`. | 2026-09-07 |
-| opencode | (user-config) | unknown | unknown | Spawn no-op for `--model`. Provider price is whatever the user's OpenCode config already uses. | 2026-09-07 |
+| opencode | (user-config) | unknown | unknown | Named `--model` passes (0.9.16; propose `opencode-go/*` subscription ids, not the free `opencode/*` rows). Headless default is whatever the user's OpenCode config/service already has; children run `--standalone` with `OPENCODE_DISABLE_FREE_MODELS=1` default, so a free fallback dies loudly instead of silently training. Discovery via `opencode models` (no default marker; 90 ids live). No invented alias or price. | 2026-11-29 |
 | generic | (user-config) | unknown | unknown | `OF_AGENT` argv passthrough. No kernel model catalog and no fake token budget. | 2026-09-07 |
 
 ## How the leader uses this

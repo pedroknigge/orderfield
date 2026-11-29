@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.9.15. Output diet shipped: the resume roster prints open fields only and the doctor installs collapse to one all-match line; the import path loads doctor/models-only weight on demand. Deferred work is still deferred.
+The current line is 0.9.17. A timeout no longer discards the child's session: the kernel harvests the minted session id from the child's stdout and a re-spawn of the same packet continues it (codex/grok/agy/qwen/opencode now wire documented resume; claude/cursor kept theirs). Deferred work is still deferred.
 
 This page indexes what shipped and what must not be invented. Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md)
 
-**Status:** Shipped · **Current release line:** `0.9.15`
+**Status:** Shipped · **Current release line:** `0.9.17`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 
@@ -22,6 +22,16 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **W7b — deletions.** DONE in 0.9.12: `AdapterBalance`, `EfficiencySignal`, `UpdateAsk`; `contest.py` / `contend_cmd.py`; `scale_across` / `scale_up`, the across caps and counters, `budget.tokens`, `local_budget_pct`, and inherited depth, with an `of migrate` step. Deferred (moves, not deletions): `Plan*` extraction from `regime.py`; `host_ram.py` / `model_catalog.py` / `model_discovery.py` behind `doctor --advice`. Decision: `learn` and `issue` stay in the runtime.
 - **`OF_FIELD_STRICT` default-on.** Today strict field binding is opt-in (`OF_FIELD_STRICT=1`); default-on would make every mutation in a multi-field tree name its field.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
+
+## 0.9.17 — timeout keeps the session
+
+- A `budget.seconds` expiry kills the child and **keeps its session**: the runner harvests the first session id from the child's own stdout (claude/cursor `session_id`, opencode `sessionID`, grok `sessionId`, codex `thread_id` — probe-verified event shapes) and stamps `session_id` + `session_adapter` into the spawn record when the residual did not land. Re-running the same packet splices documented resume tokens and continues that session under the minting adapter: codex `exec resume <id>`, grok/qwen `--resume`, agy `--conversation`, opencode `--session` (probe-verified headless continuation). agy/qwen timeouts stay fresh (their JSON blob lands only at completion). Residual `session_id` still takes precedence; cross-adapter mint refuses; never `--continue`.
+- The ceiling stays. The cure for "kills and that's it" is continuation, not ceiling removal — a hung child must not block the wave forever. `timeout_fail_message` names the continuation path.
+- Deferred next cut: SIGTERM grace window before the group kill; claude `--max-budget-usd` / qwen `--max-wall-time` as budget channels; grok allowlist (`--allow`/`--deny`, rule syntax undocumented) and grok `--json-schema` wiring; agy/qwen `stream-json` event-shape probe.
+
+## 0.9.16 — opencode v2 native
+
+- Children run on the user's subscription models, never silently on the free endpoint: `--standalone --archived` per child (fresh server; the background service bakes env/config at start), `OPENCODE_DISABLE_FREE_MODELS=1` default (`OF_SPAWN_FREE_MODELS=1` opts in), and consented named `--model` passthrough (`MODEL_FLAG_ADAPTERS` adds opencode; tier-only no-op; flag before the positional prompt). `of models --adapter opencode` discovers via `opencode models`. Sensor packs on opencode record `unconfined` + WARN (v2 headless run ignores env/file permissions and policies); the v1 `OPENCODE_PERMISSION` injection is deleted as dead. CLI audit (0.9.16): zero broken emitted flags across all adapters; 7 stale claims fixed. Next cut candidates, each with its own probes/tests: wire resume-by-id (codex `exec resume`, grok `-r`, agy `--conversation`, qwen `-r`, opencode `--session`); wire grok sensor allowlist (`--allow`/`--deny` — rule syntax undocumented) and grok `--json-schema`; probe agy/qwen `stream-json` event shapes; claude `--max-budget-usd` / qwen `--max-wall-time` as budget channels.
 
 ## 0.9.14 — wave-memory cite advisory
 

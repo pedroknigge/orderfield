@@ -618,7 +618,10 @@ class SensorTrust:
     Per harness (argv/env only; host settings are never edited):
       claude   --permission-mode dontAsk + --allowedTools allowlist
       qwen     --approval-mode auto-edit + --allowed-tools=run_shell_command(...)
-      opencode OPENCODE_PERMISSION env (bash + edit pattern maps)
+      opencode unconfined: v2 headless ``run`` ignores env/file permissions
+               and policies (probes 0.9.16), so no floor argv/env exists —
+               the child runs with the harness default and collect
+               ScopeWrite is the backstop. Leader gets a WARN.
       codex    --sandbox workspace-write (commands run; writes not confined
                to the child's scratch — collect ScopeWrite is the backstop)
       cursor / grok / agy / orca: no allowlist argv → write-floor as before
@@ -653,22 +656,28 @@ class SensorTrust:
         "cursor": (
             "no allowlist argv; sensor keeps the write-floor (test/lint may "
             "be denied). next: leader re-runs the named sensor commands or "
-            "packs this role on claude/qwen/opencode/codex"
+            "packs this role on claude/qwen/codex"
         ),
         "grok": (
-            "no allowlist argv; sensor keeps the write-floor. next: leader "
+            "grok has --allow/--deny/--permission-mode (CLI audit 0.9.16) "
+            "but their rule syntax is undocumented; not wired. next: leader "
             "re-runs the named sensor commands or packs this role on "
-            "claude/qwen/opencode/codex"
+            "claude/qwen/codex"
         ),
         "agy": (
             "no allowlist argv (accept-edits only). next: leader re-runs the "
             "named sensor commands or packs this role on "
-            "claude/qwen/opencode/codex"
+            "claude/qwen/codex"
+        ),
+        "opencode": (
+            "v2 headless run has no enforceable per-spawn floor (env/file "
+            "permissions and policies are ignored); the child runs "
+            "unconfined — collect ScopeWrite is the backstop. next: pack "
+            "sensor roles on claude/qwen/codex for a real allowlist"
         ),
         "orca": "task-create has no trust argv; sensor perms stay on the Orca worker",
         "generic": "OF_TRUST is OF_AGENT's job; include read-only command approvals",
     }
-    SUPPORTED = ("claude", "qwen", "opencode", "codex")
 
     @staticmethod
     def applies(adapter: str, profile: str | None, packet: Any) -> bool:
@@ -710,21 +719,6 @@ class SensorTrust:
         return ",".join(rules)
 
     @staticmethod
-    def opencode_permission(writes: list[str]) -> str:
-        bash: dict[str, str] = {"*": "deny"}
-        for cmd in SensorTrust.COMMANDS:
-            bash[cmd] = "allow"
-            bash[f"{cmd} *"] = "allow"
-        edit = {"*": "deny"}
-        edit.update({glob: "allow" for glob in writes})
-        doc = {
-            "bash": bash,
-            "edit": edit,
-            "webfetch": "deny",
-        }
-        return json.dumps(doc, separators=(",", ":"))
-
-    @staticmethod
     def flags(
         adapter: str,
         profile: str | None,
@@ -757,25 +751,30 @@ class SensorTrust:
         packet: Any,
         writes: list[str] | None = None,
     ) -> dict[str, str]:
-        if adapter == "opencode" and SensorTrust.applies(adapter, profile, packet):
-            globs = SensorTrust.write_globs(packet) if writes is None else writes
-            return {"OPENCODE_PERMISSION": SensorTrust.opencode_permission(globs)}
         return {}
 
     @staticmethod
     def mode(adapter: str, profile: str | None, packet: Any) -> str | None:
-        """Meta label: allowlist / sandbox / unsupported / None (not a sensor)."""
+        """Meta label: allowlist / sandbox / unconfined / unsupported / None."""
         if not SensorTrust.applies(adapter, profile, packet):
             return None
-        if adapter in {"claude", "qwen", "opencode"}:
+        if adapter in {"claude", "qwen"}:
             return "allowlist"
         if adapter == "codex":
             return "sandbox-workspace-write"
+        if adapter == "opencode":
+            return "unconfined"
         return "unsupported"
 
     @staticmethod
     def speak_line(adapter: str, profile: str | None, packet: Any) -> str | None:
-        if SensorTrust.mode(adapter, profile, packet) != "unsupported":
+        label = SensorTrust.mode(adapter, profile, packet)
+        if label == "unconfined":
+            return (
+                f"sensor-trust unconfined for {adapter}: "
+                f"{SensorTrust.NEXT.get(adapter)}"
+            )
+        if label != "unsupported":
             return None
         nxt = SensorTrust.NEXT.get(adapter)
         return f"sensor-trust unsupported for {adapter}: {nxt}" if nxt else None
@@ -802,7 +801,19 @@ def spawn_env(adapter: str, parent: dict[str, str] | None = None) -> dict[str, s
     for key, value in src.items():
         if key in SPAWN_ENV_BASE_NAMES or key in extra or key.startswith(prefixes):
             out[key] = value
+    if adapter == "opencode" and src.get(SPAWN_FREE_MODELS_VAR) not in SPAWN_FREE_MODELS_ON:
+        # v2 native (probes 0.9.16): children run --standalone, so this env
+        # applies per spawn. Default keeps free endpoints (they train on
+        # request data) out of headless children — a loud billing/config
+        # error beats a silent free fallback. OF_SPAWN_FREE_MODELS=1 opts in.
+        out["OPENCODE_DISABLE_FREE_MODELS"] = "1"
     return out
+
+
+# Opt-in to let orderfield opencode children use free endpoints (they may
+# train on request data). Any other value keeps the default disable.
+SPAWN_FREE_MODELS_VAR = "OF_SPAWN_FREE_MODELS"
+SPAWN_FREE_MODELS_ON = ("1", "true", "yes")
 
 
 # agy/grok headless -p blocks on host global MCP (agy has no --no-mcp).
@@ -1171,17 +1182,17 @@ class AdapterHints:
 
     Not a model router, not a process supervisor, not a catalog of every
     provider id. Claude gets stable harness aliases for a tier. Codex,
-    Grok, and agy pass ``--model`` only when the packet names one
-    (tier-only is no-op). Cursor has no cheap/frontier alias (catalog
+    Grok, agy, and opencode pass ``--model`` only when the packet names
+    one (tier-only is no-op). Cursor has no cheap/frontier alias (catalog
     has no frontier row) — a consented tier without ``--model`` refuses
     so spawn cannot go QUIET with no log. Orca ``task-create`` has no
     model flag — hint stays on disk, spawn no-ops. No invented
-    cheap/frontier ids for cursor/grok/agy.
+    cheap/frontier ids for cursor/grok/agy/opencode.
     """
 
     TIERS = ("cheap", "frontier")
     CONSENTS = ("field", "wave")
-    MODEL_FLAG_ADAPTERS = frozenset({"claude", "codex", "cursor", "grok", "agy"})
+    MODEL_FLAG_ADAPTERS = frozenset({"claude", "codex", "cursor", "grok", "agy", "opencode"})
     TIER_ALIASES = {
         "claude": {"cheap": "haiku", "frontier": "opus"},
     }
@@ -1491,8 +1502,7 @@ class AdapterHints:
         passing = ",".join(sorted(AdapterHints.MODEL_FLAG_ADAPTERS))
         return [
             f"pass        {passing} (--model)",
-            "no-op       orca (task-create has no --model), "
-            "opencode, qwen, generic",
+            "no-op       orca (task-create has no --model), qwen, generic",
             "aliases     claude cheap=haiku frontier=opus",
             "refuse      cursor tier-only (no alias; pass --model)",
             "default     off (of patch --model-hints field|wave)",
@@ -1560,8 +1570,9 @@ class StreamJson:
     Reuses the one PULSE file (`PulseProgress`) and the existing stdout
     residual extract. stream-json / ``--json`` / grok ``streaming-json``
     is argv translation for harnesses that already document a live event
-    stream. Do not invent stream-json for agy / qwen / opencode (they
-    keep a JSON blob).
+    stream. agy and qwen document stream-json since their recent CLIs
+    (audit 0.9.16); the kernel keeps their JSON blobs until a probe
+    proves the event shape. opencode keeps its JSON blob.
     """
 
     STATUSES = frozenset({"done", "blocked", "threshold"})
@@ -1708,7 +1719,9 @@ class OutputSchema:
         "cursor": "no residual schema flag",
         "opencode": "no residual schema flag",
         "orca": "no residual schema flag",
-        "grok": "no residual schema flag",
+        # grok --json-schema exists (CLI audit 0.9.16); string/path support
+        # unverified, so the residual schema flag stays omitted until probed.
+        "grok": "--json-schema exists; not wired (input form unverified)",
         "generic": "OF_AGENT owns flags",
     }
 
@@ -1741,28 +1754,31 @@ class OutputSchema:
 
 
 class AdapterResume:
-    """Resume/continue a harness session only when residual already has a session id.
+    """Resume/continue a harness session when a session id already exists.
 
     Do not invent ids. Do not emit ``--continue`` / ``-c`` (latest-session,
     no id). Cold residual (missing file / missing / blank ``session_id``)
-    is a no-op: spawn stays a fresh prompt. Not ``ORDER.origin.session_id``
-    (leader provenance). Not ``session.json``.
+    is a no-op: spawn stays a fresh prompt — unless the prior spawn record
+    of the SAME child carries a session id the SAME adapter minted
+    (harvested from that child's own stdout, e.g. after a timeout kill).
+    Not ``ORDER.origin.session_id`` (leader provenance). Not ``session.json``.
     """
 
     KEY = "session_id"
     ADAPTER_KEY = "session_adapter"
     # Documented resume-by-id only. --continue is id-less; never emit.
     ARGV = {
-        "claude": "--resume",
-        "cursor": "--resume",
+        "claude": ["--resume"],
+        "cursor": ["--resume"],
+        "grok": ["--resume"],
+        "agy": ["--conversation"],
+        "qwen": ["--resume"],
+        "opencode": ["--session"],
     }
-    # Honest omit: no documented exec-resume-by-id on these adapters.
+    # codex resume is a subcommand: `codex exec resume <id> ...` (CLI audit
+    # 0.9.16). Tokens spliced right after `exec`.
+    # Honest omit: not wired on these adapters.
     OMIT = {
-        "codex": "codex resume is a different verb; exec has no --resume id",
-        "agy": "no documented -p --resume id",
-        "grok": "no documented -p --resume id",
-        "qwen": "no documented resume-by-id flag",
-        "opencode": "no documented resume-by-id flag",
         "orca": "task-create has no resume id",
         "generic": "OF_AGENT owns flags",
     }
@@ -1796,16 +1812,6 @@ class AdapterResume:
         return data if isinstance(data, dict) else None
 
     @staticmethod
-    def require(residual: dict[str, Any] | None) -> str:
-        sid = AdapterResume.session_id(residual)
-        if not sid:
-            die(
-                "adapter resume/continue requires residual.session_id "
-                "(do not invent; cold residual is a fresh spawn)"
-            )
-        return sid
-
-    @staticmethod
     def prior_adapter(residual_abs: Path, packet: dict[str, Any]) -> str:
         """Adapter of the last kernel spawn of this child (minted the session)."""
         child = str((packet or {}).get("child_id") or "")
@@ -1819,27 +1825,48 @@ class AdapterResume:
         adapter: str,
         residual: dict[str, Any] | None,
         minted_by: str = "",
+        prior_meta: dict[str, Any] | None = None,
     ) -> list[str]:
-        """Resume only a session the same adapter minted (``session_adapter``,
-        else the prior spawn record). Unknown provenance keeps legacy resume."""
+        """Resume tokens for a session the SAME adapter minted.
+
+        Sources, in order: ``residual.session_id`` (the child's own file),
+        then the prior spawn record of the same child — a session id the
+        kernel harvested from that child's stdout (timeout kill). Unknown
+        provenance keeps legacy resume. Returns tokens to splice into the
+        adapter's argv; codex returns the ``resume`` subcommand pair.
+        """
         sid = AdapterResume.session_id(residual)
-        if not sid:
-            return []
-        flag = AdapterResume.ARGV.get(adapter)
-        if not flag:
-            return []
         minted = str(
             (residual or {}).get(AdapterResume.ADAPTER_KEY) or minted_by or ""
         ).strip()
+        if not sid and isinstance(prior_meta, dict):
+            sid = AdapterResume._clean_id(
+                str(prior_meta.get(AdapterResume.KEY) or "")
+            )
+            minted = str(
+                prior_meta.get(AdapterResume.ADAPTER_KEY)
+                or prior_meta.get("adapter")
+                or ""
+            ).strip()
+        if not sid:
+            return []
+        if adapter == "codex":
+            # resume is a subcommand: spliced right after `exec`.
+            if minted and minted != adapter:
+                return []
+            return ["resume", sid]
+        tokens = AdapterResume.ARGV.get(adapter)
+        if not tokens:
+            return []
         if minted and minted != adapter:
             return []
-        return [flag, sid]
+        return [*tokens, sid]
 
     @staticmethod
     def from_event(event: dict[str, Any] | None) -> str:
         if not isinstance(event, dict):
             return ""
-        for key in ("session_id", "sessionId", "chat_id"):
+        for key in ("session_id", "sessionId", "sessionID", "thread_id", "chat_id"):
             text = AdapterResume._clean_id(str(event.get(key) or ""))
             if text:
                 return text
@@ -2104,6 +2131,7 @@ def build_spawn_argv(
     codex_worktree: Path | None = None,
     field_home: Path | None = None,
     sensor_writes: list[str] | None = None,
+    prior_meta: dict[str, Any] | None = None,
 ) -> list[str]:
     profile = resolve_trust_profile()  # unknown OF_TRUST dies for every adapter
     sensor = SensorTrust.flags(adapter, profile, packet, sensor_writes)
@@ -2111,7 +2139,8 @@ def build_spawn_argv(
     model = AdapterHints.spawn_flags(adapter, packet)
     landed = residual if isinstance(residual, dict) else AdapterResume.load(residual_abs)
     resume = AdapterResume.argv_flags(
-        adapter, landed, minted_by=AdapterResume.prior_adapter(residual_abs, packet)
+        adapter, landed, minted_by=AdapterResume.prior_adapter(residual_abs, packet),
+        prior_meta=prior_meta,
     )
     env_agent = os.environ.get("OF_AGENT")
     stream = StreamJson.argv_flags(adapter)
@@ -2131,6 +2160,7 @@ def build_spawn_argv(
         argv = [
             bin_,
             "exec",
+            *resume,  # ["resume", <id>] when a minted session exists
             *model,
             *trust,
             *roots,
@@ -2145,15 +2175,24 @@ def build_spawn_argv(
         bin_ = which_bin(["agent", "cursor-agent"]) or "agent"
         return [bin_, *model, *resume, "-p", *trust, *stream, prompt]
     if adapter == "opencode":
+        # v2 native: a fresh server per child (--standalone) so child env
+        # (OPENCODE_DISABLE_FREE_MODELS) and config files apply per spawn —
+        # the background service bakes both at start (probes 0.9.16). A
+        # consented named --model still wins; flags precede the positional
+        # prompt. --archived keeps one-shot children out of session lists
+        # (documented scripted-run flag).
         bin_ = which_bin(["opencode"]) or "opencode"
-        return [bin_, "run", "--format", "json", *trust, prompt]
+        return [
+            bin_, "run", "--standalone", "--archived", *resume, "--format", "json",
+            *trust, *model, prompt,
+        ]
     if adapter == "grok":
         bin_ = which_bin(["grok", "grok-cli"]) or "grok"
         # headless: bare `grok <prompt>` opens the TUI and dies on no tty.
         # --model NAME and --output-format streaming-json are grok CLI flags;
         # keep them before -p like trust flags. Residual extract reuses
         # StreamJson + stdout (same path as claude/cursor).
-        return [bin_, *trust, *model, *stream, "-p", prompt]
+        return [bin_, *trust, *resume, *model, *stream, "-p", prompt]
     if adapter == "agy":
         # agy -p consumes the next argv token as the prompt. Flags MUST precede -p.
         # One effort channel; --print-timeout follows budget.seconds (#249).
@@ -2167,6 +2206,7 @@ def build_spawn_argv(
             *trust,
             *model,
             *schema,
+            *resume,
             *print_timeout,
             "--output-format",
             "json",
@@ -2177,7 +2217,7 @@ def build_spawn_argv(
         # Qwen-owned headless: positional prompt (`-p` is deprecated).
         # Provider/model/credentials stay in the user's qwen CLI config.
         bin_ = which_bin(["qwen"]) or "qwen"
-        return [bin_, "--output-format", "json", *trust, prompt]
+        return [bin_, "--output-format", "json", *resume, *trust, prompt]
     if adapter == "orca":
         bin_ = which_bin(["orca"]) or "orca"
         # substrate only: create a one-shot worker on current worktree

@@ -123,8 +123,9 @@ packet even without a field write. No write → spawn argv is unchanged.
 | cursor | `--model NAME` when the packet names one; no cheap/frontier alias (catalog: no frontier row); tier-only **refuses** |
 | grok | `--model NAME` when the packet names one; before `-p`; tier-only is no-op |
 | agy | `--model NAME` when named; one effort channel — a trailing `low\|medium\|high\|xhigh\|max` owns it and `--effort` is omitted, otherwise `--effort` (hint or medium); a mismatch dies; `--print-timeout` from `budget.seconds`; flags before `-p`; tier-only is no-op |
+| opencode | `--model NAME` when the packet names one; before the positional prompt; tier-only is no-op. Propose subscription ids (`opencode-go/*`), never the free `opencode/*` rows. Children run `--standalone --archived` with `OPENCODE_DISABLE_FREE_MODELS=1` default (`OF_SPAWN_FREE_MODELS=1` opts in) |
 | orca | no-op (`task-create` has no `--model`; hint stays on disk) |
-| qwen, opencode, generic | no-op |
+| qwen, generic | no-op |
 
 `of doctor` prints that table plus one advisory `catalog` pointer.
 This is argv translation like `OF_TRUST`, not a silent router and not

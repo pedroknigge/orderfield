@@ -254,11 +254,11 @@ class AdapterHintsCli(unittest.TestCase):
             packet["adapter_hints"],
             {"tier": "frontier", "model": "gpt-5.4", "effort": "medium"},
         )
-        for adapter in ("claude", "codex", "cursor", "grok", "agy"):
+        for adapter in ("claude", "codex", "cursor", "grok", "agy", "opencode"):
             out = self._spawn_argv("named", adapter)
             self.assertIn("--model", out, adapter)
             self.assertIn("gpt-5.4", out, adapter)
-        for adapter in ("orca", "qwen", "opencode"):
+        for adapter in ("orca", "qwen"):
             out = self._spawn_argv("named", adapter)
             self.assertNotIn("--model", out, adapter)
         generic = run_of(
@@ -384,7 +384,7 @@ class AdapterHintsCli(unittest.TestCase):
         r = run_of(self.tmp, "doctor")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("model_hints", r.stdout)
-        self.assertIn("agy,claude,codex,cursor,grok", r.stdout)
+        self.assertIn("agy,claude,codex,cursor,grok,opencode", r.stdout)
         self.assertIn("task-create has no --model", r.stdout)
         self.assertIn("cheap=haiku", r.stdout)
         self.assertIn("refuse      cursor tier-only", r.stdout)
@@ -480,6 +480,39 @@ class AdapterHintsArgv(unittest.TestCase):
             self.argv("cursor", hinted)
         argv = self.argv("cursor", named)
         self.assertEqual(argv[argv.index("--model") + 1], "grok-4.6")
+
+    def test_opencode_named_model_precedes_prompt_and_runs_standalone(self) -> None:
+        packet = {
+            "child_id": "c1",
+            "budget": {"seconds": 60},
+            "adapter_hints": {"model": "opencode-go/glm-5.3-flash"},
+        }
+        argv = self.argv("opencode", packet)
+        self.assertIn("--standalone", argv)
+        self.assertIn("--archived", argv)
+        self.assertEqual(argv[argv.index("--model") + 1], "opencode-go/glm-5.3-flash")
+        self.assertLess(argv.index("--model"), argv.index("PROMPT"))
+
+    def test_opencode_tier_only_stays_noop(self) -> None:
+        packet = {
+            "child_id": "c1",
+            "budget": {"seconds": 60},
+            "adapter_hints": {"tier": "cheap"},
+        }
+        argv = self.argv("opencode", packet)
+        self.assertNotIn("--model", argv)
+        self.assertNotIn("-m", argv)
+
+    def test_opencode_children_disable_free_endpoints_by_default(self) -> None:
+        from of_adapters import spawn_env
+
+        env = spawn_env("opencode", parent={})
+        self.assertEqual(env.get("OPENCODE_DISABLE_FREE_MODELS"), "1")
+        optin = spawn_env("opencode", parent={"OF_SPAWN_FREE_MODELS": "1"})
+        self.assertNotIn("OPENCODE_DISABLE_FREE_MODELS", optin)
+        other = spawn_env("claude", parent={})
+        self.assertNotIn("OPENCODE_DISABLE_FREE_MODELS", other)
+
 
 class AgyEffortArgv(unittest.TestCase):
     """agy emits one effort channel. A suffix on the model id owns it."""

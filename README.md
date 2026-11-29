@@ -13,19 +13,19 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v0.9.15</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v0.9.17</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.9.15-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.9.17-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v0.9.15**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v0.9.17**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v0.9.15 bash install.sh --global --from-release
+ORDERFIELD_REF=v0.9.17 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
@@ -80,7 +80,7 @@ Orderfield auto-reports defects in itself to `pedroknigge/orderfield` after HITL
 
 **InitAskSkip** Large (multi-slice / multi-role; once per field at init / first wave):
 
-- Query `of models --adapter HARNESS --json` before any model recommendation. Codex and Claude expose protocol metadata; Grok, Cursor and agy use CLI list commands. Missing/unsupported/error stays explicit. Consult the [model catalog](docs/model-catalog.md) for supplemental prices with `last_checked` (new prices unknown), then propose a cheap vs frontier split in chat. You confirm. Then it writes hints. It does not switch a model on its own. Before fan-out on a big task, read `headroom` and `roster` on `of models --headroom --json` (opt-in: a probe may spend a turn; smallest-window margin, then earliest reset). `sin dato` never blocks. The leader reads it; the user does not run it.
+- Query `of models --adapter HARNESS --json` before any model recommendation. Codex and Claude expose protocol metadata; Grok, Cursor, agy and opencode use CLI list commands. Missing/unsupported/error stays explicit. Consult the [model catalog](docs/model-catalog.md) for supplemental prices with `last_checked` (new prices unknown), then propose a cheap vs frontier split in chat. You confirm. Then it writes hints. It does not switch a model on its own. Before fan-out on a big task, read `headroom` and `roster` on `of models --headroom --json` (opt-in: a probe may spend a turn; smallest-window margin, then earliest reset). `sin dato` never blocks. The leader reads it; the user does not run it.
 - Ask same-harness vs multi-harness mix. You confirm. Same-harness roles stay on `of patch --harness`. Mix uses `of doctor` + `of detect` (present / missing / PATH≠auth), then `of pack` / `of spawn`. It does not invent a mix or a login.
 - **Must ask** once: "At the end, run fresh-context adversary + verifier (both)?" Default both. Store `of patch --evaluator-consent yes|no` (`ORDER.evaluator_consent`). Do not pack/spawn. Stored yes → after each wave settle pack+spawn both `--role adversary` and `--role verifier` on that wave residual before next-wave (fresh-context review packet; two packs / two children; neither wrote the slice). Never silent. Stored no → skip review; contrast → `of close --checklist`. Missing key → evaluator unset on Small. A ContractSurface field (Large) with missing consent HOLDs next-wave for the review pack. After close, ask `of learn` (project + OF), not the review-role ask. Self-praise is not review. Not a new close gate.
 - Same beat: **must ask** once for agent-band `1-4` / `5-10` / `10-50` + optional multi-model; store `of patch --agent-band` / `--multi-model`. Children default medium. Do not re-ask each wave. Host RAM suggests a band (`of doctor` `ram_total_gb`) — wave budget, not a spawn cap.
@@ -129,7 +129,7 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v0.9.15 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v0.9.17 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project
@@ -159,7 +159,7 @@ Where it lands:
 | Claude Code | `~/.claude/skills/orderfield` |
 | Codex | `~/.agents/skills/orderfield` + pointer in `~/.codex/AGENTS.md` |
 | Cursor | `~/.cursor/skills/orderfield` |
-| OpenCode | `~/.opencode/skills/orderfield` |
+| OpenCode 2 | `~/.agents/skills/orderfield` (v2 global compatibility source; `~/.config/opencode/skills` also works). The `~/.opencode/skills` copy serves v1 |
 | Orca | `~/.orca/skills/orderfield` |
 | Grok | `~/.grok/skills/orderfield` |
 | Qwen | `~/.qwen/skills/orderfield` |
@@ -294,7 +294,7 @@ of spawn --adapter generic --packet PACKET.json
 
 If `of detect` finds nothing (`present: none`), implicit spawn **refuses** and a second pack WARNs (`SpawnAdapterMissing` / HOLD). Explicit `--adapter generic` without `OF_AGENT` stays the paste-handoff path. That is same-session, not a spawned child wave. Cloud hosts with no CLI are single-session only.
 
-Every adapter (generic included) honours `OF_TRUST` — residual packs default to the write-floor (`auto-edit`). Explicit `OF_TRUST=conservative` is the opt-out. `yolo` is the only bypass and is never implied. `OF_TRUST=yolo` and `OF_SPAWN_ENV=inherit` are audited operator actions (`OperatorAction`), not silent defaults. Spawned children get an environment allowlist, not the parent environment. agy/grok spawn isolate host global MCP by default (`HostMcp`); `OF_SPAWN_MCP=inherit` opts in (ask). Every kernel failure is one line — `of: error: <kind>: <message>`, exit 1; `OF_DEBUG=1` shows the traceback, Ctrl-C exits 130.
+Every adapter (generic included) honours `OF_TRUST` — residual packs default to the write-floor (`auto-edit`). Explicit `OF_TRUST=conservative` is the opt-out. `yolo` is the only bypass and is never implied. `OF_TRUST=yolo` and `OF_SPAWN_ENV=inherit` are audited operator actions (`OperatorAction`), not silent defaults. Spawned children get an environment allowlist, not the parent environment. agy/grok spawn isolate host global MCP by default (`HostMcp`); `OF_SPAWN_MCP=inherit` opts in (ask). opencode children run `--standalone --archived` (fresh server per child, out of session lists) and default to `OPENCODE_DISABLE_FREE_MODELS=1` — free endpoints may train on request data, so an unconsented spawn fails loudly instead of silently training on your repo; `OF_SPAWN_FREE_MODELS=1` opts in. Every kernel failure is one line — `of: error: <kind>: <message>`, exit 1; `OF_DEBUG=1` shows the traceback, Ctrl-C exits 130.
 
 ---
 
