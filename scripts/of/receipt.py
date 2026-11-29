@@ -1103,6 +1103,45 @@ class KernelVerify:
         )
         return KernelVerify._explain_failure(line, exit_code, receipt, receipt_rel)
 
+    SHELL = "/bin/sh"
+    SHELL_META = frozenset("|&;<>()$`\n")
+
+    @staticmethod
+    def wants_shell(command: str) -> bool:
+        """The command composes with shell syntax instead of a bare argv.
+
+        Pipes, redirects, lists and substitutions are shell grammar; a bare
+        shlex.split handed ``|`` to the program itself (dogfood #455 F3:
+        ``find ... | xargs wc -w`` failed with ``find: |: unknown primary``).
+        Only unquoted metacharacters count: code inside ``-c '<script>'`` is
+        data for the program, and shell mode would bypass the argv0 shim
+        protection (#424).
+        """
+        text = str(command or "")
+        quote = ""
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            if quote:
+                if ch == "\\" and quote == '"':
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = ""
+                i += 1
+                continue
+            if ch in "'\"":
+                quote = ch
+                i += 1
+                continue
+            if ch == "\\":
+                i += 2
+                continue
+            if ch in KernelVerify.SHELL_META:
+                return True
+            i += 1
+        return False
+
     @staticmethod
     def execute(
         root: Path,
@@ -1119,10 +1158,14 @@ class KernelVerify:
         from of.field import die
 
         raw_cmd = str(command or "").strip()
-        try:
-            argv = shlex.split(raw_cmd)
-        except ValueError as exc:
-            die(f"invalid verification command {raw_cmd!r}: {exc}")
+        shell_mode = KernelVerify.wants_shell(raw_cmd)
+        if shell_mode:
+            argv = [KernelVerify.SHELL, "-c", raw_cmd]
+        else:
+            try:
+                argv = shlex.split(raw_cmd)
+            except ValueError as exc:
+                die(f"invalid verification command {raw_cmd!r}: {exc}")
         if not argv:
             die("verification command must not be empty")
         # Hash and run in the child's checkout. The receipt and HMAC stay on root.
@@ -1145,6 +1188,7 @@ class KernelVerify:
                 inputs=inputs,
                 bind=resolved,
             )
+            receipt["shell"] = shell_mode
             return receipt, receipt_rel, KernelVerify.REFUSED_EXIT
         executable = resolved["argv0"]
         if executable:
@@ -1165,6 +1209,8 @@ class KernelVerify:
             inputs=inputs,
             bind=resolved,
         )
+        # Honest marker: the argv0 attestation is /bin/sh for composed commands.
+        receipt["shell"] = shell_mode
         KernelVerify._sign_file(scratch, receipt, rpath, root)
         return receipt, receipt_rel, exit_code
 

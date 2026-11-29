@@ -8,6 +8,15 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.9.18
+
+Dogfood #455 loop fixes, verified against the live arkgate field home (archived `ord_9786285d`, WAL generation rev 20) and its kernel-verify receipts. Three defects reproduced deterministically, then fixed.
+
+- **F1 — the close checklist now carries the review witness (#455).** Reproduced: `of close --checklist` printed `ok:true`, `next: of close`, while `of close` refused with `review-undecided: ... stale` (exit 3) and the contrast next still said "done belongs to the slice; closed belongs to the SPEC (of close)" — a loop with no legal continuation. Now the checklist's `ok` includes `ReviewWitness.undecided`, the stale children are named in `next` with the legal path (re-run each packet — it continues its session — then collect, then close), and the stale case keeps the `review-undecided` exit contract in the checklist too. Verified on the real field: `ok:false`, next names `adversary_9c506f verifier_286cc5`, exit 3. A stale witness is now refreshed only by a NEW spawn attempt whose launch snapshot proves the bytes moved (`_new_attempt` + `_rec_stale`); bare recollect/stamp still keeps it (anti-laundering, existing gate green).
+- **F3 — verify commands compose with the shell (#455).** Reproduced from the receipt: `kernel-verify-4.receipt.json` recorded `exit:1` with output `find: |: unknown primary or operator` — `--verify-cmd` was shlex-split with no shell, so `|` reached `find` as a literal argument. `KernelVerify.wants_shell` now scans unquoted shell grammar (pipes, lists, redirects, substitutions; quoted `-c '…'` code stays data) and composed commands run through `/bin/sh -c` with `argv0=/bin/sh` attested and `shell: true` recorded; plain commands keep the hardened direct-argv path (#424 shim protection intact).
+- **F7 — root-stub migrate hint names only real fields (#455).** Reproduced shape from the field: `fields/ord_09f0e43f/` with no `ORDER.json` made the hint name an id `of migrate --field` refuses. `RootStub.migrate_hint` now skips partial homes (no ORDER) and prefers an open field.
+- **Proof:** real-field replay (`/tmp` copy of WAL gen 126, rev 20): checklist `ok:false` + next names the stale children + exit 3 matching `of close`; `tests/test_review_witness.py` (checklist next + new-attempt refresh), `tests/test_kernel_verify_argv0.py` (composed command via attested `/bin/sh`, plain stays direct), `tests/test_kernel_fields.py` (partial home skipped), `docs/audit/check-claims.py`, `scripts/validate-skill.sh`, full `scripts/run_tests.py`. F2 remains open (kernel has no SIGTERM path; field artifacts requested) and is now escapable via the 0.9.17 session resume on the stale review packets.
+
 ## 0.9.17
 
 Timeout keeps the session. Live probes against the installed CLIs (claude 2.1.332, codex 0.172.0, cursor 2026.11.22, grok 1.0.94, opencode 2.4.2) found every headless stream carrying a session id from its first events, so a `budget.seconds` expiry no longer discards the child's work.

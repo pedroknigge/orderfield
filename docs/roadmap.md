@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.9.17. A timeout no longer discards the child's session: the kernel harvests the minted session id from the child's stdout and a re-spawn of the same packet continues it (codex/grok/agy/qwen/opencode now wire documented resume; claude/cursor kept theirs). Deferred work is still deferred.
+The current line is 0.9.18. The arkgate dogfood findings #455 F1/F3/F7 are fixed from real artifacts: the close checklist carries the review witness (no more `ok:true` loops), verify commands compose with the shell through an attested `/bin/sh`, and the root-stub hint skips partial homes. Deferred work is still deferred.
 
 This page indexes what shipped and what must not be invented. Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md)
 
-**Status:** Shipped · **Current release line:** `0.9.17`
+**Status:** Shipped · **Current release line:** `0.9.18`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 
@@ -22,6 +22,12 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **W7b — deletions.** DONE in 0.9.12: `AdapterBalance`, `EfficiencySignal`, `UpdateAsk`; `contest.py` / `contend_cmd.py`; `scale_across` / `scale_up`, the across caps and counters, `budget.tokens`, `local_budget_pct`, and inherited depth, with an `of migrate` step. Deferred (moves, not deletions): `Plan*` extraction from `regime.py`; `host_ram.py` / `model_catalog.py` / `model_discovery.py` behind `doctor --advice`. Decision: `learn` and `issue` stay in the runtime.
 - **`OF_FIELD_STRICT` default-on.** Today strict field binding is opt-in (`OF_FIELD_STRICT=1`); default-on would make every mutation in a multi-field tree name its field.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
+
+## 0.9.18 — dogfood #455 loop fixes
+
+- Close checklist carries the review witness: `ok` includes `ReviewWitness.undecided`, stale ids land in `next` with the legal re-run path, and the checklist keeps the `review-undecided` exit contract. A stale witness refreshes only on a NEW spawn attempt (`_new_attempt` + `_rec_stale`); bare stamp/recollect still keeps it. Verified on the archived arkgate field (WAL gen rev 20).
+- `--verify-cmd` composes with the shell: unquoted pipes/lists/redirects run via `/bin/sh -c` with `argv0=/bin/sh` attested and `shell: true`; quoted `-c '…'` code keeps the direct-argv path (#424 shim protection). Fixes the deterministic `find: |: unknown primary` failure from `kernel-verify-4.receipt.json`.
+- `RootStub.migrate_hint` skips partial homes without `ORDER.json` (the hint `of migrate --field` used to refuse). Next candidates stay: #455 F2 (SIGTERM source needs field artifacts; re-runs now continue sessions), F4 (auto-sync ignore list = product decision), F8 (`worktree remove --prune-record`).
 
 ## 0.9.17 — timeout keeps the session
 
