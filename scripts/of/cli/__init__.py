@@ -36,7 +36,14 @@ from of.field import (
 )
 from of_adapters import ADAPTER_ORDER, KNOWN_TOOLS
 from of.host_ram import AgentBand
-from of.model_discovery import cmd_models
+
+
+def _cmd_models_lazy(args: "argparse.Namespace") -> None:
+    """models-only weight (model_discovery + model_enrich) stays off the
+    every-invocation import path."""
+    from of.model_discovery import cmd_models
+
+    cmd_models(args)
 
 from of.cli.init_cmd import cmd_init, cmd_new
 # Names below that dispatch does not call are re-exported for of/__init__.py.
@@ -311,7 +318,7 @@ _COMMANDS: dict[str, dict] = {
         args=[],
     ),
     "models": dict(
-        func=cmd_models,
+        func=_cmd_models_lazy,
         help="query live harness model metadata (no inference or routing)",
         args=[
             A("--adapter", choices=ADAPTER_ORDER, help="omit to inventory every adapter"),

@@ -81,7 +81,11 @@ def _is_loader_shim(mod: str) -> bool:
 
 
 def run_module(mod: str, timeout: float) -> dict:
-    env = {**os.environ, "OF_NO_UPDATE_CHECK": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    # Bytecode stays writable: each test module is a fresh subprocess, so a
+    # read-only cache would recompile the whole kernel ~83× per run (CI has
+    # no warm __pycache__). Python writes .pyc atomically; the repo
+    # .gitignore already excludes __pycache__.
+    env = {**os.environ, "OF_NO_UPDATE_CHECK": "1"}
     start = time.monotonic()
     proc = subprocess.Popen(
         [sys.executable, "-m", "unittest", "-v", f"tests.{mod}"],
