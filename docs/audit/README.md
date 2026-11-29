@@ -12,6 +12,7 @@ A cut, a resume, a different model — code still wins. The results do not have 
 |-----|------|
 | [claims-matrix.md](claims-matrix.md) | Docs vs code claims |
 | [out-of-scope.md](out-of-scope.md) | Auditor items that are not this product (do not re-score) |
+| [invariants.md](invariants.md) | Executable invariant ledger: proofs, properties, counterexamples (2026-11-29) |
 | [recovery-test-a-quarry.md](recovery-test-a-quarry.md) | Test A — dirty wave (0.5.3) → minor friction |
 | [recovery-test-b-beacon.md](recovery-test-b-beacon.md) | Test B — leader amnesia sim (0.5.4) → clean |
 | [recovery-test-c-harness-kill.md](recovery-test-c-harness-kill.md) | Test C — real process kill (optional harness QA) |
