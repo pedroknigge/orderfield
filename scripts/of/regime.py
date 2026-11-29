@@ -2014,11 +2014,18 @@ class PlanIngress:
             return []
         allowed = PlanIngress.allowed_rels(order)
         baseline = PlanIngress.baseline_rels(root)
-        return [
-            rel
-            for rel in PlanIngress.plan_tree_rels(root)
-            if rel not in baseline and rel not in allowed
-        ]
+        out = []
+        for rel in PlanIngress.plan_tree_rels(root):
+            if rel in baseline or rel in allowed:
+                continue
+            # SourcesList (#391/#455 F6): the design's Large-init flow writes
+            # docs/plans/<owner>/sources.md AFTER the pin, and the explorer
+            # reads it. A sources inventory is not a plan MD, so it is not
+            # "invent" drift; real plan files stay guarded.
+            if rel.rsplit("/", 1)[-1] == "sources.md":
+                continue
+            out.append(rel)
+        return out
 
     @staticmethod
     def missing_needles(

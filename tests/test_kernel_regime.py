@@ -2144,6 +2144,22 @@ class PlanIngressUnit(unittest.TestCase):
         self.assertIsNotNone(hold)
         self.assertIn("plan_fidelity invent", hold or "")
 
+    def test_sources_list_after_pin_is_not_invent(self) -> None:
+        """#455 F6: the Large-init SourcesList is written after the pin."""
+        root = Path(tempfile.mkdtemp(prefix="of-ingress-sources-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        of.PlanIngressEval.setup_promote(root)
+        sources = root / "docs" / "plans" / "active" / "sources.md"
+        sources.parent.mkdir(parents=True, exist_ok=True)
+        sources.write_text("# Sources\n\n- gh: `gh run list`\n", encoding="utf-8")
+        self.assertEqual(of.PlanIngress.invented(root), [])
+        self.assertIsNone(of.PlanIngress.hold_pack(root))
+        # A real new plan MD in the same tree still HOLDs.
+        fake = root / "docs" / "plans" / "active" / "new-plan.md"
+        fake.write_text("# New plan\n", encoding="utf-8")
+        self.assertIn("docs/plans/active/new-plan.md", of.PlanIngress.invented(root))
+        self.assertIn("plan_fidelity invent", of.PlanIngress.hold_pack(root) or "")
+
     def test_shared_tree_preexisting_not_invent(self) -> None:
         root = Path(tempfile.mkdtemp(prefix="of-ingress-shared-"))
         self.addCleanup(shutil.rmtree, root, True)
