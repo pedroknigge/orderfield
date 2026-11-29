@@ -2470,6 +2470,91 @@ class ArtifactMigrations(unittest.TestCase):
         self.assertEqual(of.artifact_generation("packet", packet), "pre-0.4.2")
 
 
+class Dogfood455LoopFixes(unittest.TestCase):
+    """#455 F2 (lying stale note, signal exits) and F4 (harness auto-sync)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-dogfood455-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        subprocess.run(["git", "init", "-q", str(self.tmp)], check=True)
+        r = run_of(self.tmp, "init", "--mission", "m", "--phase", "build")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = run_of(
+            self.tmp,
+            "pack",
+            "--slice",
+            "write out",
+            "--role",
+            "implementer",
+            "--child-id",
+            "c1",
+            "--owns-path",
+            "out.txt",
+            "--seconds",
+            "30",
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.packet_rel = ".orderfield/waves/001/packets/c1.json"
+
+    def test_patch_note_counts_only_actually_staled_packets(self) -> None:
+        notes = run_of(self.tmp, "patch", "--notes", "mid-flight note")
+        self.assertEqual(notes.returncode, 0, notes.stderr)
+        # Notes live outside order_bind_digest: nothing staled, no note.
+        self.assertNotIn("stales", notes.stdout + notes.stderr)
+        changed = run_of(
+            self.tmp, "patch", "--done-when", "of contrast RESOLVED then of close"
+        )
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        self.assertIn("stales 1 packet", changed.stderr)
+
+    def test_signal_exit_is_annotated_as_external(self) -> None:
+        agent = self.tmp / "kill.sh"
+        agent.write_text("#!/bin/sh\nkill -TERM $$\n", encoding="utf-8")
+        agent.chmod(0o755)
+        spawned = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "generic",
+            "--packet",
+            self.packet_rel,
+            extra_env={"OF_AGENT": str(agent)},
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr)
+        self.assertIn("exited by signal 15", spawned.stderr)
+        self.assertIn("does not signal children", spawned.stderr)
+        meta = json.loads(
+            (self.tmp / ".orderfield/waves/001/spawns/c1.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(meta.get("signal"), 15)
+        self.assertEqual(meta.get("outcome"), "nonzero_exit")
+
+    def test_harness_skill_sync_dirs_never_enter_scope(self) -> None:
+        (self.tmp / "README").write_text("x\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-C", str(self.tmp), "add", "README"], check=True
+        )
+        subprocess.run(
+            [
+                "git", "-C", str(self.tmp), "-c", "user.email=a@b", "-c",
+                "user.name=t", "commit", "-q", "-m", "i",
+            ],
+            check=True,
+        )
+        sync = self.tmp / ".agents" / "skills" / "documentation-manager"
+        sync.mkdir(parents=True)
+        (sync / "SKILL.md").write_text("synced\n", encoding="utf-8")
+        (self.tmp / "real.txt").write_text("product\n", encoding="utf-8")
+        from of.pack import ScopeWrite
+
+        snap = ScopeWrite.snapshot(self.tmp)
+        assert snap is not None
+        self.assertNotIn(".agents/skills/documentation-manager/SKILL.md", snap["dirty"])
+        self.assertIn("real.txt", snap["dirty"])
+
+
 class WorktreeHelper(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="of-worktree-"))
@@ -2560,6 +2645,34 @@ class WorktreeHelper(unittest.TestCase):
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertIn("did not kill a process", removed.stdout)
         self.assertFalse(dest.exists())
+
+    def test_externally_pruned_worktree_record_needs_prune_record(self) -> None:
+        """#455 F8: a record whose path an external actor pruned is not
+        WARN-forever; --prune-record is the named path out."""
+        self._git_init()
+        added = run_of(self.tmp, "worktree", "add", "--child-id", "c9")
+        self.assertEqual(added.returncode, 0, added.stderr)
+        line = [ln for ln in added.stdout.splitlines() if ln.startswith("worktree")][0]
+        dest = Path(line.split(None, 1)[1])
+        subprocess.run(
+            ["git", "-C", str(self.tmp), "worktree", "remove", "--force", str(dest)],
+            capture_output=True,
+        )
+        shutil.rmtree(dest, True)
+        listed = run_of(self.tmp, "worktree", "list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn("stale", listed.stdout)
+        self.assertIn("--prune-record", listed.stdout)
+        plain = run_of(self.tmp, "worktree", "remove", "--child-id", "c9")
+        self.assertNotEqual(plain.returncode, 0)
+        self.assertIn("--prune-record", plain.stderr)
+        pruned = run_of(
+            self.tmp, "worktree", "remove", "--child-id", "c9", "--prune-record"
+        )
+        self.assertEqual(pruned.returncode, 0, pruned.stderr)
+        self.assertIn("pruned", pruned.stdout)
+        gone = run_of(self.tmp, "worktree", "list")
+        self.assertNotIn("c9", gone.stdout)
 
     def test_worktree_without_git_dies_in_english(self) -> None:
         empty = self.tmp / "empty-bin"

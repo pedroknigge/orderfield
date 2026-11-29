@@ -8,6 +8,15 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.9.19
+
+The last three open findings from the arkgate dogfood (#455 F2/F4/F8), each reproduced with a live probe first.
+
+- **F2 — the mid-flight stale note lied; signal deaths are now named.** Probed: `of patch --notes` mid-flight was allowed (notes live outside `order_bind_digest`, so nothing stales — by design) but still printed "this bumps ORDER.rev and stales 1 packet(s)"; a bind-changing patch (`--done-when`) mid-flight was refused (`patch_rev_stale_flying`) — the refusal works. The note now counts only packets the patch actually stales (`PacketRevStale.would_stale`, identity comparison), so a notes patch prints no stale note. And a child that dies by signal (negative returncode or 128+n, e.g. the reported exit 143) is annotated honestly: `meta.signal` + a speak line saying the kernel never signals children and the launching terminal/session likely killed it, with the re-run continuation. The kernel still has no SIGTERM path to children.
+- **F4 — harness skill sync no longer looks like a child write.** ScopeWrite snapshots skip the host/agent skill homes inside the repo (`.agents/skills/`, `.claude/skills/`, `.codex/skills/`, `.cursor/skills/`, `.gemini/skills/`, `.gemini/config/skills/`, `.grok/skills/`, `.qwen/skills/`, `.opencode/skills/`, `.orca/skills/`): the skills CLI rewrites them during a child's window and randomly INVALIDed healthy children. Product paths still gate normally; `--revert-out-of-scope` stays for real noise.
+- **F8 — externally pruned worktrees are escapable.** `of worktree list` marks a record whose path is gone `stale (path gone; remove --prune-record)`; `of worktree remove --child-id <id>` names the flag when the path is gone, and `--prune-record` drops only the ledger record (never files).
+- **Proof:** probes (`patch --notes` mid-flight allowed + 0-stale note; `--done-when` mid-flight refused); `tests/test_kernel_field.py` (`Dogfood455LoopFixes`: would-stale count, signal annotation via a self-SIGTERM child, harness-sync snapshot filter; `WorktreeHelper.test_externally_pruned_worktree_record_needs_prune_record`); full `scripts/run_tests.py`; `docs/audit/check-claims.py`; `scripts/validate-skill.sh`.
+
 ## 0.9.18
 
 Dogfood #455 loop fixes, verified against the live arkgate field home (archived `ord_9786285d`, WAL generation rev 20) and its kernel-verify receipts. Three defects reproduced deterministically, then fixed.

@@ -195,6 +195,12 @@ def _register_worktree(s: argparse.ArgumentParser) -> None:
         action="store_true",
         help="force remove even if worktree has unlanded changes",
     )
+    wrm.add_argument(
+        "--prune-record",
+        action="store_true",
+        help="drop the ledger record when the worktree path is already gone "
+        "(externally pruned); never deletes files",
+    )
     _list_options(wt.add_parser("list", help="list recorded worktrees"), "worktrees")
 
 
