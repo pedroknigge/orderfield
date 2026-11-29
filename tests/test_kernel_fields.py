@@ -973,6 +973,17 @@ class RootStubAmbiguous(unittest.TestCase):
         self.assertIn("root-stub-archive", follow.stdout)
         self.assertFalse((self.tmp / ".orderfield" / "ORDER.json").exists())
 
+    def test_migrate_hint_skips_a_partial_home_without_order(self) -> None:
+        # #455 F7: a dir without ORDER.json is not a field; naming it makes
+        # `of migrate --field <id>` die "unknown field".
+        self._nested_plus_stub()
+        partial = self.tmp / ".orderfield" / "fields" / "ord_0f0f0f0f"
+        partial.mkdir(parents=True, exist_ok=True)
+        (partial / "notes.txt").write_text("partial home\n", encoding="utf-8")
+        hint = of.RootStub.migrate_hint(self.tmp)
+        self.assertNotIn("ord_0f0f0f0f", hint)
+        self.assertRegex(hint, r"of migrate --field ord_[0-9a-f]{8}")
+
     def test_patch_writes_nested_not_stub(self) -> None:
         self._nested_plus_stub()
         r = run_of(

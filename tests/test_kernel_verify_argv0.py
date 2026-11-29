@@ -137,6 +137,25 @@ class KernelVerifyArgv0(unittest.TestCase):
         self.assertEqual(receipt["env_delta"], {"PATH": "trusted"})
         self.assertIs(receipt["kernel_attested"], True)
 
+    def test_composed_verify_command_runs_through_attested_shell(self) -> None:
+        """#455 F3: pipes/lists are shell grammar, not argv tokens.
+
+        Before 0.9.18 a piped verify_cmd handed ``|`` to the program itself
+        (``find: |: unknown primary``) and always exited non-zero.
+        """
+        (self.tmp / "notes").mkdir()
+        (self.tmp / "notes" / "a.md").write_text("one two\n", encoding="utf-8")
+        piped = "cat notes/a.md | wc -w"
+        receipt, _, code = self.execute(piped)
+        self.assertEqual(code, 0, receipt)
+        self.assertIs(receipt.get("shell"), True)
+        self.assertEqual(Path(receipt["argv0"]), Path("/bin/sh"))
+        plain = "cat notes/a.md"
+        receipt, _, code = self.execute(plain)
+        self.assertEqual(code, 0)
+        self.assertIs(receipt.get("shell"), False)
+        self.assertNotEqual(Path(receipt["argv0"]), Path("/bin/sh"))
+
     def test_scratch_script_shim_is_not_attested(self) -> None:
         self.init_field()
         kid = self.tmp / ".orderfield" / "work" / "scratch" / "kid"

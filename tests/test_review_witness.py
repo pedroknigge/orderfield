@@ -696,6 +696,13 @@ class ReviewWitnessClose(unittest.TestCase):
         self.assertIn("review-undecided", listed.stderr)
         self.assertIn("ver1", listed.stderr)
         self.assertFalse((self.tmp / ".orderfield" / "CLOSE.json").exists())
+        # #455 F1: the checklist ok must be false and its next must name the
+        # legal continuation instead of "of close".
+        doc = json.loads(listed.stdout[listed.stdout.index("{"):])
+        self.assertFalse(doc["ok"])
+        self.assertIn("review witness stale", doc["next"])
+        self.assertIn("of spawn", doc["next"])
+        self.assertIn("ver1", doc["next"])
         refused = run_of(self.tmp, "close")
         self.assertEqual(refused.returncode, of.ReviewWitness.UNDECIDED_EXIT)
         self.assertNotEqual(refused.returncode, 2)
@@ -707,6 +714,48 @@ class ReviewWitnessClose(unittest.TestCase):
         self.assertEqual(missing.returncode, of.ReviewWitness.UNDECIDED_EXIT)
         self.assertIn("ver1", missing.stderr)
         self.assertFalse((self.tmp / ".orderfield" / "CLOSE.json").exists())
+
+    def test_new_review_attempt_refreshes_a_stale_witness(self) -> None:
+        """#455 F1 loop-closer: a NEW spawn attempt at current bytes heals the
+        stale witness; a bare recollect/stamp never does."""
+        from datetime import datetime, timezone
+
+        self._stamp()
+        self.app.write_text("changed\n", encoding="utf-8")
+        stale = of.ReviewWitness.document(self.tmp)
+        ver = next(row for row in stale["witness"] if row["child_id"] == "ver1")
+        self.assertTrue(ver["stale"])
+        packet = load_json(packet_path(self.tmp, "ver1"))
+        # Bare stamp/recollect keeps the bound witness (anti-laundering).
+        of.ReviewWitness.stamp(self.tmp, packet)
+        kept = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertTrue(kept["stale"])
+        # A new attempt: the spawn record starts after the witness and carries
+        # the launch snapshot of the CURRENT bytes.
+        meta_path = self.tmp / ".orderfield/waves/001/spawns/ver1.json"
+        meta_path.parent.mkdir(parents=True, exist_ok=True)
+        meta = {
+            "child_id": "ver1",
+            "adapter": "generic",
+            "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "ended_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "outcome": "ok",
+            "ok": True,
+            "review_start": of.ReviewWitness.snapshot(self.tmp, packet, self.tmp),
+        }
+        meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        of.ReviewWitness.stamp(self.tmp, packet)
+        healed = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertFalse(healed["stale"], healed)
+        rec = load_json(witness_path(self.tmp, "ver1"))
+        cited = {row["path"]: row["sha256"] for row in rec["paths"]}
+        self.assertNotEqual(cited.get("app.py"), self.reviewed_sha)
 
     def test_close_surfaces_open_and_records_the_claim(self) -> None:
         self._stamp()

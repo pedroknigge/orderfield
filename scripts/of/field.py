@@ -445,8 +445,16 @@ class RootStub:
             homes = list_field_homes(root)
         except Exception:
             homes = []
+        # A partial home (dir without ORDER.json) is not a live field; naming
+        # it in the hint makes `of migrate --field <id>` die "unknown field"
+        # (dogfood #455 F7). Only homes with an ORDER qualify.
+        valid = [
+            (fid, order)
+            for fid, _home, order in homes
+            if isinstance(order, dict) and order.get("id")
+        ]
         pick = ""
-        for fid, _home, order in homes:
+        for fid, order in valid:
             try:
                 is_open = field_is_open(order)
             except Exception:
@@ -454,8 +462,8 @@ class RootStub:
             if is_open:
                 pick = str(fid)
                 break
-        if not pick and homes:
-            pick = str(homes[0][0])
+        if not pick and valid:
+            pick = str(valid[0][0])
         if pick:
             return f"of migrate --field {pick}"
         return "of migrate"

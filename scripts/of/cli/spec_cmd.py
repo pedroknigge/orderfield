@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1370,12 +1371,16 @@ class ReviewWitness:
     def undecided(review: dict[str, Any] | None) -> list[str]:
         """Review children whose witness is missing or stale.
 
-        No review children → empty. Open findings are not this list.
+        No review children → empty. A child with no residual yet (``pending``,
+        in flight or never run) is the residual gate's business, not this
+        list. Open findings are not this list.
         """
         body = review if isinstance(review, dict) else {}
         names: list[str] = []
         for row in body.get("witness") or []:
-            if not isinstance(row, dict) or not row.get("stale"):
+            if not isinstance(row, dict) or row.get("pending"):
+                continue
+            if not row.get("stale"):
                 continue
             child = str(row.get("child_id") or "")
             if child:
@@ -1436,13 +1441,61 @@ class ReviewWitness:
         return doc if isinstance(doc, dict) else None
 
     @staticmethod
+    def _rec_stale(root: Path, packet: dict[str, Any], rec: dict[str, Any]) -> bool:
+        """The witness' cited bytes no longer match the current files."""
+        published = ReviewScope.publication_paths(root, packet.get("review_scope") or {})
+        for cite in rec.get("paths") or []:
+            if not isinstance(cite, dict):
+                continue
+            rel = str(cite.get("path") or "")
+            if not rel:
+                continue
+            source = published.get(rel, rel)
+            current = ReviewWitness._sha(root, source)
+            if cite.get("sha256") == current:
+                continue
+            if ("checkout" not in rec and cite.get("sha256") == ""
+                    and source != rel and current):
+                # Older nested witnesses read the absent logical path.
+                continue
+            return True
+        return False
+
+    @staticmethod
+    def _new_attempt(root: Path, packet: dict[str, Any], path: Path) -> bool:
+        """A spawn of this packet began after the witness was written.
+
+        Only a real new review attempt may refresh a stale witness; a bare
+        ``stamp``/recollect call keeps it (leaders cannot silently launder a
+        stale witness).
+        """
+        spawn = SpawnRecord.load(root, packet) or {}
+        started = str(spawn.get("started_at") or "").strip()
+        if not started:
+            return False
+        try:
+            began = datetime.fromisoformat(started.replace("Z", "+00:00"))
+            written = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+        except (OSError, ValueError):
+            return False
+        return began > written
+
+    @staticmethod
     def stamp(root: Path, packet: dict[str, Any]) -> None:
         role = str(packet.get("role") or "")
         if role not in ReviewAttackers.REVIEW:
             return
         path = ReviewWitness.path(root, packet)
         if path.is_file():
-            return
+            rec = _read_json_object(path)
+            if not (
+                isinstance(rec, dict)
+                and ReviewWitness._new_attempt(root, packet, path)
+                and ReviewWitness._rec_stale(root, packet, rec)
+            ):
+                # Keep the bound witness: a stale one is refreshed only by a
+                # NEW review attempt whose echo proves the bytes moved.
+                return
         spawn = SpawnRecord.load(root, packet) or {}
         if SpawnRecord.review_pending(spawn):
             # Collect can race the launcher's exit. Stamp on the settled collect.
@@ -1532,6 +1585,9 @@ class ReviewWitness:
                 except SystemExit:
                     path = None
                 if path is None or path.with_suffix(path.suffix + ".invalid.txt").is_file():
+                    # No residual yet: in flight or never run. The residual /
+                    # in-flight gate owns it; not an undecided witness.
+                    row["pending"] = True
                     row["reason"] = ReviewWitness.NO_WITNESS
                     continue
                 data = _read_json_object(path)
@@ -2061,12 +2117,21 @@ class CloseChecklist:
         contrast_next: str,
         lost: list[str] | None = None,
         gaps: list[str] | None = None,
+        review_stale: list[str] | None = None,
     ) -> str:
         parts: list[str] = []
         if not residual_empty:
             parts.append(
                 f"residual MISSING — of collect --wave {live} "
                 "after the child writes; flying is not closed"
+            )
+        if review_stale:
+            parts.append(
+                "review witness stale "
+                + " ".join(review_stale)
+                + " — re-run each packet (of spawn --adapter <harness> "
+                "--packet waves/<n>/packets/<id>.json; it continues its "
+                "session), then of collect, then of close"
             )
         if not contrast_ok:
             parts.append(contrast_next or ContrastReport.NEXT_BLOCKED)
@@ -2108,10 +2173,12 @@ class CloseChecklist:
         evaluator = EvaluatorPacket.document(root, state, order)
         named, blocked = CloseChecklist._lost_inputs(root)
         review = ReviewWitness.document(root)
+        undecided = ReviewWitness.undecided(review)
         gaps = DoneWhenEvidence.gaps(order)
         return {
             "v": 1,
-            "ok": contrast_ok and residual_empty and not blocked and not gaps,
+            "ok": contrast_ok and residual_empty and not blocked and not gaps
+            and not undecided,
             "lost_inputs": named,
             "kind": CloseChecklist.KIND,
             "contrast": gate,
@@ -2145,6 +2212,7 @@ class CloseChecklist:
                 contrast_next=str(contrast.get("next") or ""),
                 lost=blocked,
                 gaps=gaps,
+                review_stale=undecided,
             ),
         }
 
@@ -2839,11 +2907,13 @@ def cmd_close(args: argparse.Namespace) -> None:
             written=False,
             **CloseChecklist.event_fields(checklist),
         )
-        if blocked:
-            raise SystemExit(2)
+        # A stale witness is its own exit contract (review-undecided), not the
+        # generic blocked=2: the checklist now names it in `next` too (#455 F1).
         ReviewWitness.refuse(
             checklist.get("review") if isinstance(checklist.get("review"), dict) else {}
         )
+        if blocked:
+            raise SystemExit(2)
         return
     if print_contrast_report(root, order):
         doc = ContrastReport.document(root, order)
