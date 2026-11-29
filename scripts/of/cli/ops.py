@@ -904,7 +904,24 @@ def cmd_worktree_remove(args: argparse.Namespace) -> None:
     child_id = require_child_id(args.child_id)
     records = load_worktrees(root)
     recorded = records["trees"].get(child_id)
+    prune_record = bool(getattr(args, "prune_record", False))
     if isinstance(recorded, dict) and recorded.get("path"):
+        recorded_path = Path(str(recorded["path"])).expanduser()
+        if not recorded_path.exists():
+            # Externally pruned (git worktree prune / manual rm): no linked
+            # worktree left to verify. Only the ledger record remains
+            # (dogfood #455 F8: WARN-forever with no path out).
+            if not prune_record:
+                die(
+                    f"recorded worktree path is gone: {recorded_path}. "
+                    f"Nothing to remove. next: of worktree remove "
+                    f"--child-id {child_id} --prune-record (drops the record)"
+                )
+            records["trees"].pop(child_id, None)
+            save_worktrees(root, records)
+            print(f"pruned       record {child_id} (path gone: {recorded_path})")
+            print("note         opt-in helper; did not delete files")
+            return
         dest = _verified_worktree_dest(root, child_id, recorded)
     else:
         dest = default_worktree_path(root, child_id)
@@ -969,7 +986,13 @@ def cmd_worktree_list(args: argparse.Namespace) -> None:
         print("worktrees    none")
     for child_id, meta in page:
         path = meta.get("path") if isinstance(meta, dict) else meta
-        print(f"{child_id:16} {path}")
+        stale = ""
+        if path:
+            try:
+                stale = "" if Path(str(path)).expanduser().exists() else "  stale (path gone; remove --prune-record)"
+            except OSError:
+                stale = ""
+        print(f"{child_id:16} {path}{stale}")
     cont = format_list_continuation(next_cursor, remaining)
     if cont:
         print(cont)

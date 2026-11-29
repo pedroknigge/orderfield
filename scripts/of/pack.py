@@ -2380,6 +2380,30 @@ class ScopeWrite:
         """
         return proof_checkout(root, str(packet.get("child_id") or ""))
 
+    HARNESS_SYNC = (
+        ".agents/skills/",
+        ".claude/skills/",
+        ".codex/skills/",
+        ".cursor/skills/",
+        ".gemini/skills/",
+        ".gemini/config/skills/",
+        ".grok/skills/",
+        ".qwen/skills/",
+        ".opencode/skills/",
+        ".orca/skills/",
+    )
+
+    @staticmethod
+    def _harness_sync(rel: str) -> bool:
+        """A host/agent tool synced its own skill home inside the repo.
+
+        The skills CLI rewrites these during a child's window (dogfood #455
+        F4: the documentation-manager auto-sync INVALIDed a healthy child).
+        Not product output; excluded from the scope snapshot so it can never
+        look like the child's write.
+        """
+        return str(rel).startswith(ScopeWrite.HARNESS_SYNC)
+
     @staticmethod
     def snapshot(root: Path) -> dict[str, Any] | None:
         """{head, dirty: {path: blob id}} for the product tree, or None (no git)."""
@@ -2407,7 +2431,7 @@ class ScopeWrite:
             if not full or not full.startswith(prefix):
                 continue
             rel = full[len(prefix) :]
-            if ScopeWrite._os_junk(rel):
+            if ScopeWrite._os_junk(rel) or ScopeWrite._harness_sync(rel):
                 continue
             dirty[rel] = ScopeWrite._blob_id(root / rel)
         capped = ScopeWrite._unseen(root, dirty)
@@ -3329,6 +3353,22 @@ class PacketRevStale:
             f"this bumps ORDER.rev and stales {n} packet(s) in wave {w}; "
             "a child without a residual can no longer be re-spawned"
         )
+
+    @staticmethod
+    def would_stale(
+        root: Path, wave: int, order: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Packed children this patch actually staled (bind/identity, not rev).
+
+        The note used to count every packed child, so a notes/backlog patch
+        claimed victims it never had (dogfood #455 F2). Notes/hints/backlog
+        are outside ``order_bind_digest``; only a bind change stales.
+        """
+        return [
+            pkt
+            for pkt in packed_children(root, wave)
+            if packet_is_stale(pkt, order)
+        ]
 
     @staticmethod
     def emit_note(count: int, wave: int) -> None:

@@ -632,13 +632,14 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             sync_order_spec_fields(order, root)
             state = load_state(root)
             wave = int(state.get("wave") or 1)
-            live_n = len(packed_children(root, wave))
             order["rev"] = int(order["rev"]) + 1
             PlanIngress.apply(root, order, source_file=ingest_source)
             PlanCoverage.ingest(root, order)
             save_order(order, root)
             print(f"rev={order['rev']}")
-            PacketRevStale.emit_note(live_n, wave)
+            PacketRevStale.emit_note(
+                len(PacketRevStale.would_stale(root, wave, order)), wave
+            )
         snapshot_session(root, "spec")
         discard_disposable_ingest(root, ingest_source, order=order if identity else None)
         if identity:

@@ -1774,6 +1774,29 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             plain=f"spawn exit={proc.returncode} log={log_path}",
             exit=proc.returncode,
         )
+        if proc.returncode is not None and (
+            proc.returncode < 0 or proc.returncode >= 128
+        ):
+            # The kernel never SIGTERMs a child (only its own budget kill,
+            # recorded as outcome=timeout). A signal exit means the launching
+            # terminal/session took it down (dogfood #455 F2: exit 143 twice
+            # at patch moments with no kernel kill path). Python reports the
+            # signal as a negative returncode (-15); wrappers may report 128+n.
+            signum = (
+                -proc.returncode if proc.returncode < 0 else proc.returncode - 128
+            )
+            try:
+                signame = signal.Signals(signum).name
+            except ValueError:
+                signame = str(signum)
+            meta["signal"] = signum
+            speak_warning(
+                "spawn_signal",
+                f"child {child_id} exited by signal {signum} ({signame}); "
+                f"the kernel does not signal children — a launching "
+                f"terminal/session likely killed it. re-run the packet: "
+                f"it continues its session",
+            )
     # The child's file is the channel; harness output is a named fallback.
     ResidualLanding.settle(
         packet, root, residual_abs, residual_rel,

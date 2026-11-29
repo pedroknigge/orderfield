@@ -648,7 +648,6 @@ def cmd_patch(args: argparse.Namespace) -> None:
     state = load_state(root)
     wave = int(state.get("wave") or 1)
     PacketRevStale.refuse_patch(root, wave, order)
-    live_n = len(packed_children(root, wave))
     order["rev"] = int(order["rev"]) + 1
     save_order(order, root)
     write_phase_md(root, order)
@@ -682,7 +681,9 @@ def cmd_patch(args: argparse.Namespace) -> None:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
     # last line, so `... | tail -1` always answers "did it land, at what rev"
     print(f"rev={order['rev']}")
-    PacketRevStale.emit_note(live_n, wave)
+    PacketRevStale.emit_note(
+        len(PacketRevStale.would_stale(root, wave, order)), wave
+    )
 
 
 def cmd_next_wave(args: argparse.Namespace) -> None:
