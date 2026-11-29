@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.9.19. The arkgate dogfood findings #455 F1/F3/F7 are fixed from real artifacts: the close checklist carries the review witness (no more `ok:true` loops), verify commands compose with the shell through an attested `/bin/sh`, and the root-stub hint skips partial homes. Deferred work is still deferred.
+The current line is 0.9.20. This cut turns the audit into executable law: 20 property tests for redaction, paths, phases, close, WAL, and integration, three real redaction leaks fixed, and an `O(lines log hunks)` rewrite counter. Deferred work is still deferred.
 
 This page indexes what shipped and what must not be invented. Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md)
 
-**Status:** Shipped · **Current release line:** `0.9.19`
+**Status:** Shipped · **Current release line:** `0.9.20`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 
@@ -22,6 +22,15 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **W7b — deletions.** DONE in 0.9.12: `AdapterBalance`, `EfficiencySignal`, `UpdateAsk`; `contest.py` / `contend_cmd.py`; `scale_across` / `scale_up`, the across caps and counters, `budget.tokens`, `local_budget_pct`, and inherited depth, with an `of migrate` step. Deferred (moves, not deletions): `Plan*` extraction from `regime.py`; `host_ram.py` / `model_catalog.py` / `model_discovery.py` behind `doctor --advice`. Decision: `learn` and `issue` stay in the runtime.
 - **`OF_FIELD_STRICT` default-on.** Today strict field binding is opt-in (`OF_FIELD_STRICT=1`); default-on would make every mutation in a multi-field tree name its field.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
+
+## 0.9.20 — executable invariants
+
+- Redaction closure: `Authorization: Basic/Digest/NTLM`, provider secret assignments (`AWS_SECRET_ACCESS_KEY`, `client_secret`, `secret_access_key`), and connection-URL userinfo passwords no longer survive `redact_text` / `argv_preview`; all rules stay idempotent. Three real leaks were found first.
+- `tests/test_properties.py`: 20 laws over ~11k generated cases plus exhaustive phase (2,400) and close-gate (32 + 128) models; WAL one-bit tamper refusal; integration-digest omission and order; child-forge refusal over every mutating verb.
+- `_apply_hunks` is now `O(lines log hunks)` (boundary prefix sum + `bisect_left`); a differential property proves identical `(rewritten, added, mapped)` results. Local 90-day `rewrite_rate`: 0.79 s → 0.54 s.
+- `of.cli.wave._bounded_message` was a byte-identical copy of `of.field.bounded_warning_message`; wave imports the owner. Install cap re-measured at 1,733,063 bytes.
+- The quota-timeout test is deterministic (shell stub + 3 s budget; 10/10 under 10-way parallel load).
+- `docs/audit/invariants.md`: 20-law ledger, 10 proven, 8 tested, 2 protocol; 3 fixed and 2 open counterexamples (#459 case-folded paths, #460 check/write TOCTOU).
 
 ## 0.9.19 — dogfood #455 F2/F4/F8
 

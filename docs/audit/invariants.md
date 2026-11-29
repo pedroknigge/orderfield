@@ -1,6 +1,6 @@
 # Executable invariants — audit and counterexample log
 
-Date: 2026-11-29. Tip: `0461a20` (0.9.19) plus this pass. Mode: hardcore
+Date: 2026-11-29. Tip: 0.9.20 release. Mode: hardcore
 minimization audit, read-mostly, verified batches.
 
 This file is the human index of the laws the kernel claims. The executable

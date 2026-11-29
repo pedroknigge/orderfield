@@ -8,10 +8,10 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
-## Unreleased
+## 0.9.20
 
-This pass is an executable-invariant audit, not a cut. It lands one proven
-algorithmic win and the properties the example suite could not state.
+This cut is an executable-invariant audit. It lands one proven algorithmic
+win and the properties the example suite could not state.
 
 - **Redaction closure (3 real leaks fixed).** `Authorization: Basic <base64>`,
   `AWS_SECRET_ACCESS_KEY=…`, and passwords in connection URLs
@@ -28,10 +28,17 @@ algorithmic win and the properties the example suite could not state.
   byte-identical copy of `of.field.bounded_warning_message`; wave now imports the
   owner and its test calls the same function. The install cap ratchets down by
   the measured 509 bytes.
-- **The quota-timeout test is deterministic.** `QuotaExhaustedHold` used a
-  Python stub under a 1 s budget; on a loaded runner the interpreter start
-  raced the timeout and the test saw plain `timeout`, not `quota_exhausted`.
-  A shell stub plus a 3 s budget passes 10/10 under 10-way parallel load.
+- **Two timing tests are deterministic.** `QuotaExhaustedHold` used a Python
+  stub under a 1 s budget; on a loaded runner the interpreter start raced the
+  timeout and the test saw plain `timeout`, not `quota_exhausted`. A shell stub
+  plus a 3 s budget passes 10/10 under 10-way parallel load.
+  `test_timeout_kills_the_whole_process_group` now uses a 5 s packet budget so
+  shell startup cannot race the pidfile write (6/6 under parallel load).
+- **`test_review_fixes` isolates the spawn registry.** It now sets
+  `OF_SPAWN_REGISTRY` inside the test field. The real `~/.cache` registry is
+  shared by parallel test processes; a stale pid for the same `child_id`
+  could make `--force-spawn` refuse at random. 10/10 under 10-way parallel
+  load.
 - **`tests/test_properties.py`** states the laws the example suite cannot:
   redaction closure, argv secret closure, owns-path algebra, the phase machine
   (exhaustive), the close checklist conjunction (exhaustive), child-forge
@@ -46,7 +53,11 @@ algorithmic win and the properties the example suite could not state.
   tests.test_repo_metrics -v`; `OF_FUZZ_SEED=7,13,42,99 OF_FUZZ_STEPS=120`
   on `tests.test_field_model.FieldModelFuzz`; the full runner (1,880 tests,
   84 modules, green). The formerly flaky quota timeout now passes 10/10 under
-  10-way parallel load.
+  10-way parallel load; the process-group test passes 6/6 under parallel load.
+- Packaging: VERSION `0.9.20`; `SKILL.md` + `of/SKILL.md`; `install.sh`
+  (`DEFAULT_VERSION="0.9.20"`); `README.md`; `docs/architecture.md`;
+  `docs/features/adapters/README.md`; `docs/features/kernel/README.md`;
+  `docs/roadmap.md`; `docs/audit/claims-matrix.md`; `docs/audit/invariants.md`.
 
 ## 0.9.19
 
