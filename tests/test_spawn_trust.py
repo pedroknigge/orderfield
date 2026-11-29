@@ -1546,15 +1546,12 @@ class SensorTrustProfile(unittest.TestCase):
         qwen = SensorTrust.flags("qwen", "auto-edit", pkt)
         self.assertIn("--allowed-tools=run_shell_command(npm test)", qwen)
         self.assertEqual(qwen[:2], ["--approval-mode", "auto-edit"])
-        env = SensorTrust.env("opencode", "auto-edit", pkt)
-        perm = json.loads(env["OPENCODE_PERMISSION"])
-        self.assertEqual(next(iter(perm["bash"])), "*")
-        self.assertEqual(perm["bash"]["*"], "deny")
-        self.assertEqual(perm["bash"]["npm test *"], "allow")
-        self.assertEqual(perm["edit"][".orderfield/work/scratch/v1/**"], "allow")
-        self.assertEqual(perm["edit"][".orderfield/waves/001/residuals/v1.json"], "allow")
-        self.assertNotIn(".orderfield/**", perm["edit"])
+        # opencode v2: no enforceable per-spawn floor (headless run ignores
+        # env/file permissions and policies) — unconfined + WARN, no env.
+        self.assertEqual(SensorTrust.env("opencode", "auto-edit", pkt), {})
         self.assertEqual(SensorTrust.env("opencode", "conservative", pkt), {})
+        self.assertEqual(SensorTrust.mode("opencode", "auto-edit", pkt), "unconfined")
+        self.assertIn("unconfined", SensorTrust.speak_line("opencode", "auto-edit", pkt))
         self.assertEqual(SensorTrust.mode("codex", "auto-edit", pkt), "sandbox-workspace-write")
         for gap in ("cursor", "grok", "agy"):
             self.assertEqual(SensorTrust.mode(gap, "auto-edit", pkt), "unsupported")

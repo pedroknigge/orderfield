@@ -8,6 +8,15 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.9.16
+
+OpenCode 2 native support. Live probes against `opencode` 2.4.2 found the headless default silently serving the free endpoint (it trains on request data), a v1-era permission env that v2 ignores, and no model discovery. opencode children now default to the user's subscription models and never silently to free.
+
+- **Children never silently train.** Spawn runs `opencode run --standalone --archived`: a fresh server per child so child env and config apply per spawn (the background service bakes both at start), archived so one-shot children stay out of session lists, plus `OPENCODE_DISABLE_FREE_MODELS=1` by default — a free endpoint cannot serve a child; without a configured model the child fails loudly (billing/config error recorded as `MISSING`), never a quiet training fallback. `OF_SPAWN_FREE_MODELS=1` opts in. Probe evidence: service mode ignores the env; standalone honors it; `run` also ignores env/file `permissions` and `policies`, so sensor packs on opencode now record `unconfined` with a WARN and the dead v1 `OPENCODE_PERMISSION` env injection is deleted.
+- **Consented named `--model` passthrough.** `AdapterHints.MODEL_FLAG_ADAPTERS` adds opencode (named only, tier-only no-op, flag before the positional prompt); `of doctor` lists it on pass. `of models --adapter opencode` discovers via `opencode models` (headerless `provider/model` rows, 90 live ids, no invented default marker). The `/of` skill flow proposes **subscription ids (`opencode-go/*`)**, never the free `opencode/*` rows; one field consent pins every child (`of patch --model-hints field --model opencode-go/glm-5.3-flash`).
+- **CLI audit across all adapters (latest installed versions: claude 2.1.332, codex 0.172.0, cursor 2026.11.22, grok 1.0.94, agy 1.5.19, qwen 0.27.0, orca 1.4.281, opencode 2.4.2).** Zero broken emitted flags. Seven stale claims fixed: resume-by-id now exists upstream on codex (`exec resume`), grok (`-r`), agy (`--conversation`), qwen (`-r`), opencode (`--session`) — `AdapterResume.OMIT` reasons name them and stay unwired; grok now documents `--allow/--deny/--permission-mode` and `--json-schema` (`SensorTrust.NEXT` / `OutputSchema.OMIT` say so); agy/qwen document `stream-json` (kernel keeps their JSON blobs pending a probe).
+- **Proof:** probes against opencode 2.4.2 (free-fall 400 privacy error → disable-free loud error; `-m opencode-go/glm-5.3-flash` accepted headless; standalone honors config model); `python3 scripts/of.py models --adapter opencode --json` (90 ids); `tests/test_adapter_hints.py` + `tests/test_spawn_trust.py` + `tests/test_model_discovery.py`; `docs/audit/check-claims.py` (181 claims, 97.5); `scripts/check_agent_lessons.py`; `scripts/validate-skill.sh`; full `scripts/run_tests.py`.
+
 ## 0.9.15
 
 Output diet and a faster loop. `of resume` / `of doctor` print less by default (open-fields-only roster, collapsed all-match installs), doctor/models-only imports leave the eager startup path, and the CI test matrix runs size-balanced shards.
