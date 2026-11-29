@@ -30,10 +30,6 @@ from of_adapters import (
     pick_adapter,
 )
 
-from of.model_catalog import ModelCatalog
-from of.host_ram import AgentBand, HostRam
-from of.repo_metrics import repo_report
-
 from of.field import (
     CHECKPOINT_MAX_CHARS,
     CHECKPOINT_MAX_LINES,
@@ -418,6 +414,12 @@ def _skill_surface_doctor(root: Path) -> tuple[list[str], bool]:
 
 def cmd_doctor(args: argparse.Namespace) -> None:
     """Local prereqs. PATH presence is not auth, credentials, session authority, or readiness."""
+    # Doctor-only weight stays off the every-invocation import path
+    # (repo_metrics pulls asyncio; model_catalog pulls its sheet).
+    from of.host_ram import AgentBand, HostRam
+    from of.model_catalog import ModelCatalog
+    from of.repo_metrics import repo_report
+
     failed = False
     py = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     py_ok = sys.version_info[:2] >= PYTHON_FLOOR
@@ -1504,6 +1506,7 @@ class StatusReport:
         now: float | None = None,
     ) -> dict[str, Any]:
         from of.field import ActiveField
+        from of.host_ram import AgentBand
 
         stored = str(order.get("spec_hash") or "")
         live = spec_bytes_hash(root)
@@ -1989,6 +1992,7 @@ class HandoffReport:
 def cmd_status(args: argparse.Namespace) -> None:
     machine = bool(getattr(args, "status_json", False))
     root = find_root()
+    from of.host_ram import AgentBand
     from of.field import (
         ActiveField,
         ROSTER_EXIT,
@@ -3000,10 +3004,16 @@ def cmd_resume(args: argparse.Namespace) -> None:
         print("no ORDER. of init --mission '...'")
         return
     if bound is None and len(homes) > 1:
-        print_field_roster(homes)
+        # Roster diet: rows name open fields only — closed fields are history
+        # and the header line counts them. `of fields` prints every home.
+        open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
+        print_field_roster(homes, open_only=True)
         print("auto_continue no — multiple fields; this session matches none")
-        print("next          PICK --field <id> | of new")
-        emit_event("resume", field="roster", ok=False, next="PICK")
+        if open_n:
+            print("next          PICK --field <id> | of new")
+        else:
+            print("next          of new — no open fields")
+        emit_event("resume", field="roster", ok=False, next="PICK" if open_n else "NEW")
         raise SystemExit(ROSTER_EXIT)
     if not order_path(root).exists():
         print("no ORDER. of init --mission '...'")

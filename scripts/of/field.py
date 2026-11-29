@@ -2973,11 +2973,16 @@ class SkillVersionSkew:
         if not rows:
             lines.append("  installs     none  (missing dests are silent)")
             return lines, False
-        skewed = False
+        skewed = any(row["skew"] for row in rows)
+        if not skewed:
+            # All installs match: one count line instead of one row per dest.
+            # Skewed rows keep their per-dest detail (path + version + fix).
+            lines.append(
+                f"  installs     {len(rows)}/{len(rows)} ok  v{shown}"
+            )
+            return lines, False
         for row in rows:
             mark = "SKEW" if row["skew"] else "ok"
-            if row["skew"]:
-                skewed = True
             lines.append(
                 f"  {str(row['label']):12} {row['version']}  {mark}  {row['display']}"
             )

@@ -1452,7 +1452,7 @@ class DoctorSkillVersionSkew(unittest.TestCase):
         self.assertFalse(skewed)
         joined = "\n".join(lines)
         self.assertIn("ok", joined)
-        self.assertIn("~/.agents/skills/orderfield", joined)
+        self.assertIn("1/1 ok", joined)
         self.assertNotIn("SKEW", joined)
 
     def test_skill_md_version_and_mismatch_is_advisory(self) -> None:

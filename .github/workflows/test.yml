@@ -11,13 +11,18 @@ on:
 permissions:
   contents: read
 
+# One head-of-branch push at a time: a newer commit cancels the stale run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # Actions are pinned to full commit SHAs (mutable tags can be moved). The
 # trailing comment is the tag the SHA was resolved from; Dependabot
 # (.github/dependabot.yml) proposes bumps weekly.
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -25,22 +30,26 @@ jobs:
         # 3.11 is the compatibility floor declared in SKILL.md (3.9/3.10 are EOL);
         # 3.13 is current. scripts/of.py refuses anything below the floor.
         python-version: ["3.11", "3.13"]
+        # Size-balanced shards of the 83-module suite (run_tests.py --shard):
+        # the 5 kernel modules are ~40% of the serial sum, so wall clock is
+        # the heaviest shard, not the sum. 3 shards put a macOS job near
+        # ~10 minutes instead of the 25 the whole suite took on one runner.
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       # One subprocess per tests/test_*.py, os.cpu_count() at a time.
-      # Default per-module timeout is 900s. test_kernel_cli is floored at
-      # 1800s: ~302s alone (131 tests), and it exceeded 900s under load
-      # (2026-11-16). 1800s is 2× that cap and ~6× standalone, inside this
-      # 45-minute job. A slow macOS 3.13 runner spent 25 minutes on the
-      # suite and was cancelled during evals at 30. Prints the 20 slowest modules.
+      # Default per-module timeout is 900s; test_kernel_cli keeps an 1800s
+      # floor (2026-11-16 audit). Prints the slowest modules in this shard.
       - name: Unit tests (parallel runner; kernel + packaging + README quickstart)
-        run: python3 scripts/run_tests.py --top 20
+        run: python3 scripts/run_tests.py --shard ${{ matrix.shard }} --top 20
       # Also proves every EVAL_UNITTEST_MODULES name still resolves in
-      # tests.test_kernel (the runner alone does not).
+      # tests.test_kernel (the runner alone does not). Once per os/py combo:
+      # the proof is the same on every shard.
       - name: Recovery evals (of eval --strict --kernel)
+        if: matrix.shard == '1/3'
         env:
           OF_NO_UPDATE_CHECK: "1"
         run: python3 scripts/of.py eval --strict --kernel

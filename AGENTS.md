@@ -24,45 +24,8 @@ Living map: checklist → of contrast / of close / residual (`LivingMapGate`). N
 
 ## Docs
 
-| Doc | Role |
-|-----|------|
-| [README.md](README.md) | Product surface / install |
-| [docs/feature-map.md](docs/feature-map.md) | One row per user-facing feature, the `of` command, and the proof |
-| [SKILL.md](SKILL.md) | Leader procedure — always-loaded short core |
-| [of/SKILL.md](of/SKILL.md) | `/of` alias skill (not a second contract) |
-| [references/skill-appendix.md](references/skill-appendix.md) | Leader appendix (hosts do not auto-load; load by verb) |
-| [CHILD.md](CHILD.md) | Child contract |
-| [PRINCIPLES.md](PRINCIPLES.md) | Short-form pointer to invariants |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to change / release / debt |
-| [DEPENDENCIES.md](DEPENDENCIES.md) | Stdlib-only inventory |
-| [PUBLISH.md](PUBLISH.md) | Publish gate |
-| [SECURITY.md](SECURITY.md) | Scope + how to report a vulnerability |
-| [references/principles.md](references/principles.md) | Haken invariants |
-| [references/adapters.md](references/adapters.md) | Headless argv per harness |
-| [docs/architecture.md](docs/architecture.md) | Kernel shape |
-| [docs/design/evidence-receipt.md](docs/design/evidence-receipt.md) | #284 receipt schema + deterministic gate |
-| [docs/design/sources-list.md](docs/design/sources-list.md) | SourcesList (#391): one sources file; wave-0 explorer proposes packs |
-| [docs/glossary.md](docs/glossary.md) | Contract vocabulary |
-| [docs/context-control.md](docs/context-control.md) | Where brief / ORDER / packet / origin live |
-| [docs/events.md](docs/events.md) | `of --json` / `OF_JSON` events |
-| [docs/roadmap.md](docs/roadmap.md) | Canonical deferred work / current release line |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | Field failure recovery |
-| [docs/performance.md](docs/performance.md) | Wave wall-clock probe (`PackCollectWallClock`; no 30s soft warn) |
-| [docs/demo/README.md](docs/demo/README.md) | 90-second amnesia + threshold demo |
-| [docs/demo/mortal-install.md](docs/demo/mortal-install.md) | One-sitting mortal install (`install.sh` + `of doctor`) |
-| [docs/agent-discovery.md](docs/agent-discovery.md) | Agent discovery index |
-| [docs/external-brief.md](docs/external-brief.md) | External reader brief + threat model + proof suite |
-| [docs/close-honesty.md](docs/close-honesty.md) | Dual-truth close: BLOCKED / RESOLVED / soft+reason; `CLOSE.json` |
-| [docs/close-is-proof.md](docs/close-is-proof.md) | RFC: close-is-proof + residual empty; `CLOSE.json` |
-| [docs/model-catalog.md](docs/model-catalog.md) | Living intelligence×cost sheet per harness (advisory; not a budget) |
-| [docs/nested-fields.md](docs/nested-fields.md) | `of new` vs patch; ACTIVE; root-stub trap |
-| [docs/long-mission.md](docs/long-mission.md) | Epic → waves → mid-flight amend → close is proof |
-| [evals/README.md](evals/README.md) | `of eval` recovery fixtures |
-| [docs/audit/claims-matrix.md](docs/audit/claims-matrix.md) | Docs vs code audit |
-| [docs/audit/](docs/audit/) | Claims matrix + recovery test reports (A/B/C) |
-| [docs/features/kernel/](docs/features/kernel/) | Kernel feature pack |
-| [docs/features/kernel/residual-handles.md](docs/features/kernel/residual-handles.md) | ObservationPack residual speak handles (`#283`) |
-| [docs/features/adapters/](docs/features/adapters/) | Adapters feature pack |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+Load-bearing: [README.md](README.md) (product surface) · [SKILL.md](SKILL.md) (leader core) · [of/SKILL.md](of/SKILL.md) (`/of` alias) · [references/skill-appendix.md](references/skill-appendix.md) (leader appendix; load by verb) · [CHILD.md](CHILD.md) (child contract) · [PRINCIPLES.md](PRINCIPLES.md) → [references/principles.md](references/principles.md) (invariants) · [CONTRIBUTING.md](CONTRIBUTING.md) (change/release/debt) · [DEPENDENCIES.md](DEPENDENCIES.md) (stdlib-only) · [SECURITY.md](SECURITY.md) (scope + vuln reports) · [docs/feature-map.md](docs/feature-map.md) (feature→command→proof) · [docs/troubleshooting.md](docs/troubleshooting.md) (field failure recovery) · [docs/roadmap.md](docs/roadmap.md) (deferred work) · [CHANGELOG.md](CHANGELOG.md) (releases).
+
+Full index: `docs/` (architecture, design notes, audits — `docs/audit/claims-matrix.md` is the claims gate), `evals/` (recovery fixtures).
 
 Skill: `/of` aliases `/orderfield`. Native adapter is `agy`. Destinations are the harness skill dirs plus `~/.agents/skills/orderfield/` (generic), `~/.gemini/antigravity-cli/skills/orderfield/` (agy Global), `~/.gemini/skills/orderfield/` (agy Shared), and `~/.gemini/config/skills/orderfield/` (optional legacy). Unknown harnesses use `of spawn --adapter generic`.
