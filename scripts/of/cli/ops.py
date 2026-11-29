@@ -3000,10 +3000,16 @@ def cmd_resume(args: argparse.Namespace) -> None:
         print("no ORDER. of init --mission '...'")
         return
     if bound is None and len(homes) > 1:
-        print_field_roster(homes)
+        # Roster diet: rows name open fields only — closed fields are history
+        # and the header line counts them. `of fields` prints every home.
+        open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
+        print_field_roster(homes, open_only=True)
         print("auto_continue no — multiple fields; this session matches none")
-        print("next          PICK --field <id> | of new")
-        emit_event("resume", field="roster", ok=False, next="PICK")
+        if open_n:
+            print("next          PICK --field <id> | of new")
+        else:
+            print("next          of new — no open fields")
+        emit_event("resume", field="roster", ok=False, next="PICK" if open_n else "NEW")
         raise SystemExit(ROSTER_EXIT)
     if not order_path(root).exists():
         print("no ORDER. of init --mission '...'")

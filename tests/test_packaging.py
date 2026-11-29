@@ -240,8 +240,8 @@ class InstallScript(unittest.TestCase):
         files = [p for p in dest.rglob("*") if p.is_file()]
         self.assertLessEqual(len(files), 80, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 1715555
-        self.assertLessEqual(size, 1_715_755, size)
+        # measured_dest: 1716209
+        self.assertLessEqual(size, 1_716_409, size)
 
     def test_generic_only_flag(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-install-g-"))
