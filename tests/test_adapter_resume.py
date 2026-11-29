@@ -92,34 +92,6 @@ class AdapterResumeGate(unittest.TestCase):
             "",
         )
 
-    def test_require_dies_on_cold_residual(self) -> None:
-        from contextlib import redirect_stderr
-        from io import StringIO
-
-        err = StringIO()
-        with redirect_stderr(err), self.assertRaises(SystemExit) as caught:
-            of.AdapterResume.require({"status": "done"})
-        self.assertEqual(caught.exception.code, 1)
-        self.assertIn("residual.session_id", err.getvalue())
-        self.assertIn("do not invent", err.getvalue())
-
-    def test_require_error_names_session_id(self) -> None:
-        from contextlib import redirect_stderr
-        from io import StringIO
-
-        err = StringIO()
-        with redirect_stderr(err), self.assertRaises(SystemExit) as caught:
-            of.AdapterResume.require({"session_id": ""})
-        self.assertEqual(caught.exception.code, 1)
-        self.assertIn("residual.session_id", err.getvalue())
-        self.assertIn("cold residual", err.getvalue())
-
-    def test_require_returns_real_id(self) -> None:
-        self.assertEqual(
-            of.AdapterResume.require({"session_id": "chat-1"}),
-            "chat-1",
-        )
-
     def test_cold_residual_is_fresh_spawn(self) -> None:
         for adapter in ("claude", "cursor", "codex", "agy", "grok"):
             with self.subTest(adapter=adapter, residual=None):

@@ -678,7 +678,6 @@ class SensorTrust:
         "orca": "task-create has no trust argv; sensor perms stay on the Orca worker",
         "generic": "OF_TRUST is OF_AGENT's job; include read-only command approvals",
     }
-    SUPPORTED = ("claude", "qwen", "opencode", "codex")
 
     @staticmethod
     def applies(adapter: str, profile: str | None, packet: Any) -> bool:
@@ -1811,16 +1810,6 @@ class AdapterResume:
         except (OSError, UnicodeError, json.JSONDecodeError):
             return None
         return data if isinstance(data, dict) else None
-
-    @staticmethod
-    def require(residual: dict[str, Any] | None) -> str:
-        sid = AdapterResume.session_id(residual)
-        if not sid:
-            die(
-                "adapter resume/continue requires residual.session_id "
-                "(do not invent; cold residual is a fresh spawn)"
-            )
-        return sid
 
     @staticmethod
     def prior_adapter(residual_abs: Path, packet: dict[str, Any]) -> str:
