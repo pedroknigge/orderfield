@@ -51,6 +51,30 @@ def discover(names: list[str]) -> list[str]:
     return sorted(mods, key=lambda m: -(TESTS / f"{m}.py").stat().st_size)
 
 
+def shard_mods(mods: list[str], spec: str) -> list[str]:
+    """Size-balanced subset for ``--shard I/N`` (1-based).
+
+    ``discover`` hands mods over biggest-first; each lands in the currently
+    lightest bucket. Wall clock tracks the heaviest shard, so weight balance
+    beats round-robin on a long-pole suite (5 kernel modules are ~40% of the
+    serial sum).
+    """
+    try:
+        raw_i, raw_n = spec.split("/", 1)
+        i, n = int(raw_i), int(raw_n)
+    except ValueError:
+        raise SystemExit(f"run_tests: --shard wants I/N, got {spec!r}")
+    if n < 2 or not 1 <= i <= n:
+        raise SystemExit(f"run_tests: --shard wants 1<=I<=N, N>=2, got {spec!r}")
+    shards: list[list[str]] = [[] for _ in range(n)]
+    weights = [0] * n
+    for mod in mods:
+        lightest = weights.index(min(weights))
+        shards[lightest].append(mod)
+        weights[lightest] += (TESTS / f"{mod}.py").stat().st_size
+    return shards[i - 1]
+
+
 def _is_loader_shim(mod: str) -> bool:
     """A module whose load_tests deliberately runs nothing (name loader only)."""
     return "\ndef load_tests(" in (TESTS / f"{mod}.py").read_text(encoding="utf-8")
@@ -93,11 +117,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("modules", nargs="*", help="limit to these modules (test_x or tests.test_x)")
     ap.add_argument("--jobs", "-j", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--timeout", type=float, default=900.0, help="per-module seconds (default 900)")
+    ap.add_argument("--shard", metavar="I/N", default=None,
+                    help="run size-balanced subset I of N (1-based); CI splits the matrix")
     ap.add_argument("--top", type=int, default=20, help="slowest modules to print (default 20)")
     ap.add_argument("--verbose", "-v", action="store_true", help="print every module's output")
     args = ap.parse_args(argv)
 
     mods = discover(args.modules)
+    if args.shard:
+        mods = shard_mods(mods, args.shard)
+        print(f"run_tests: shard {args.shard}: {len(mods)} modules", flush=True)
     floors = ", ".join(
         f"{name}={module_timeout(name, args.timeout):.0f}s"
         for name in MODULE_TIMEOUT_FLOOR
