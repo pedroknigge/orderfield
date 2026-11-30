@@ -28,6 +28,9 @@ def run_of(cwd: Path, *args: str, env: dict[str, str] | None = None) -> subproce
     base = {k: v for k, v in os.environ.items() if not k.startswith("OF_")}
     base["OF_NO_UPDATE_CHECK"] = "1"
     base["OF_LEARNINGS"] = str(cwd / "learnings-cache.json")
+    # The real ~/.cache registry is shared by parallel test processes; a
+    # stale pid for the same child_id makes force-spawn refuse at random.
+    base["OF_SPAWN_REGISTRY"] = str(cwd / "spawn-registry.json")
     if env:
         base.update(env)
     return subprocess.run(
@@ -156,8 +159,8 @@ class ApprovedDesignFixes(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         _field(self.tmp)
 
-    def _pack(self, child: str, req: str | None = "CLI-001") -> str:
-        args = ["pack", "--role", "implementer", "--child-id", child, "--slice", "s", "--seconds", "2",
+    def _pack(self, child: str, req: str | None = "CLI-001", *, seconds: str = "2") -> str:
+        args = ["pack", "--role", "implementer", "--child-id", child, "--slice", "s", "--seconds", seconds,
                 "--owns-path", f"src/{child}.py", "--force"]  # same-wave implementers need disjoint write sets
         if req:
             args += ["--owns-requirement", req]
@@ -166,7 +169,8 @@ class ApprovedDesignFixes(unittest.TestCase):
         return r.stdout.splitlines()[0].strip()
 
     def test_same_packet_spawn_is_refused_while_in_flight(self) -> None:
-        pkt = self._pack("c")
+        # 5 s leaves room for process start under a loaded parallel runner.
+        pkt = self._pack("c", seconds="5")
         spawns = self.tmp / ".orderfield" / "waves" / "001" / "spawns"
         spawns.mkdir(parents=True, exist_ok=True)
         (spawns / "c.json").write_text(json.dumps({"child_id": "c", "started_at": "t"}), encoding="utf-8")
@@ -185,7 +189,9 @@ class ApprovedDesignFixes(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "process groups")
     def test_timeout_kills_the_whole_process_group(self) -> None:
-        pkt = self._pack("t")
+        # 5 s leaves room for shell startup under a loaded parallel runner;
+        # 2 s raced the pidfile write and the test saw no grandchild.
+        pkt = self._pack("t", seconds="5")
         pidfile = self.tmp / "grandchild.pid"
         agent = self.tmp / "slow.sh"
         agent.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {pidfile}\nwait\n")
@@ -235,7 +241,7 @@ class ApprovedDesignFixes(unittest.TestCase):
         self.assertEqual(json.loads(lines[-1])["kind"], "refused")
 
     def test_of_trust_is_not_forwarded_to_children(self) -> None:
-        pkt = self._pack("e")
+        pkt = self._pack("e", seconds="5")
         agent = self.tmp / "env.sh"; agent.write_text("#!/bin/sh\nenv > env.txt\n"); agent.chmod(0o755)
         r = run_of(self.tmp, "spawn", "--adapter", "generic", "--packet", pkt, env={"OF_AGENT": str(agent), "OF_TRUST": "yolo", "OF_DEBUG": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
