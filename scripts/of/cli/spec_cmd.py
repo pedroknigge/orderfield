@@ -208,51 +208,18 @@ def refuse_one_sided_pair(
             )
 
 
-def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
-    order = load_order(root)
-    data = load_requirements(root)
+def _spec_amend_revise(
+    args: argparse.Namespace,
+    root: Path,
+    order: dict[str, Any],
+    data: dict[str, Any],
+    amend_file: Any,
+    amend_text: Any,
+    revise_file: Any,
+    revise_text: Any,
+) -> tuple[dict[str, Any], dict[str, Any], bool, Path | None]:
     changed = False
-    # ORDER deltas produced by this command; applied to a fresh ORDER read
-    # right before the revision bump, never to the copy loaded above.
     spec_updates: dict[str, Any] = {}
-    amend_file = getattr(args, "amend_file", None)
-    amend_text = getattr(args, "amend", None)
-    revise_file = getattr(args, "revise_file", None)
-    revise_text = getattr(args, "revise", None)
-    modes = [bool(amend_file), bool(amend_text), bool(revise_file), bool(revise_text)]
-    if sum(modes) > 1:
-        die("pass only one of --amend / --amend-file / --revise / --revise-file")
-    ledger_edits = [
-        flag
-        for flag, present in (
-            ("--from-file", getattr(args, "from_file", None)),
-            ("--extract", getattr(args, "extract", False)),
-            ("--add", getattr(args, "add", None)),
-            ("--supersede", getattr(args, "supersede", None)),
-        )
-        if present
-    ]
-    if sum(modes) == 1 and ledger_edits:
-        # SPEC.md is written first; a later ledger failure would leave ORDER
-        # behind the spec hash. Two commands keep SPEC and ORDER moving together.
-        die(
-            "--amend/--revise cannot be combined with "
-            + "/".join(ledger_edits)
-            + "; amend or revise first, then edit requirements in a second command"
-        )
-    surface_arg = RequirementSurface.parse(getattr(args, "surface", None))
-    req_ids = [
-        str(x).strip()
-        for x in (getattr(args, "req_ids", None) or [])
-        if str(x).strip()
-    ]
-    add_id_early = getattr(args, "add", None)
-    if req_ids and not surface_arg:
-        die(RequirementSurface.IDS_ONLY)
-    if surface_arg and add_id_early and req_ids:
-        die(RequirementSurface.ADD_NO_IDS)
-    if surface_arg and not add_id_early and not req_ids:
-        die(RequirementSurface.NEED_ID)
     ingest_source: Path | None = None
     if amend_file or amend_text:
         if amend_file:
@@ -331,6 +298,53 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             )
     else:
         require_spec_intact(root, order)
+    return data, spec_updates, changed, ingest_source
+
+
+def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
+    order = load_order(root)
+    data = load_requirements(root)
+    amend_file = getattr(args, "amend_file", None)
+    amend_text = getattr(args, "amend", None)
+    revise_file = getattr(args, "revise_file", None)
+    revise_text = getattr(args, "revise", None)
+    modes = [bool(amend_file), bool(amend_text), bool(revise_file), bool(revise_text)]
+    if sum(modes) > 1:
+        die("pass only one of --amend / --amend-file / --revise / --revise-file")
+    ledger_edits = [
+        flag
+        for flag, present in (
+            ("--from-file", getattr(args, "from_file", None)),
+            ("--extract", getattr(args, "extract", False)),
+            ("--add", getattr(args, "add", None)),
+            ("--supersede", getattr(args, "supersede", None)),
+        )
+        if present
+    ]
+    if sum(modes) == 1 and ledger_edits:
+        # SPEC.md is written first; a later ledger failure would leave ORDER
+        # behind the spec hash. Two commands keep SPEC and ORDER moving together.
+        die(
+            "--amend/--revise cannot be combined with "
+            + "/".join(ledger_edits)
+            + "; amend or revise first, then edit requirements in a second command"
+        )
+    surface_arg = RequirementSurface.parse(getattr(args, "surface", None))
+    req_ids = [
+        str(x).strip()
+        for x in (getattr(args, "req_ids", None) or [])
+        if str(x).strip()
+    ]
+    add_id_early = getattr(args, "add", None)
+    if req_ids and not surface_arg:
+        die(RequirementSurface.IDS_ONLY)
+    if surface_arg and add_id_early and req_ids:
+        die(RequirementSurface.ADD_NO_IDS)
+    if surface_arg and not add_id_early and not req_ids:
+        die(RequirementSurface.NEED_ID)
+    data, spec_updates, changed, ingest_source = _spec_amend_revise(
+        args, root, order, data, amend_file, amend_text, revise_file, revise_text
+    )
     if getattr(args, "extract", False):
         spec = spec_path(root)
         if not spec.is_file():

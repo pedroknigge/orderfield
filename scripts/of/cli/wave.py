@@ -39,6 +39,8 @@ from of_adapters import (
     SensorTrust,
     WriteFloor,
 )
+from types import SimpleNamespace
+
 from of.host_ram import AgentBand
 
 from of.field import (
@@ -793,7 +795,7 @@ def run_child(
     )
 
 
-def cmd_pack(args: argparse.Namespace) -> None:
+def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
     root = find_root()
     ChildForge.refuse(root, "of pack")
     order = load_order(root)
@@ -1004,6 +1006,51 @@ def cmd_pack(args: argparse.Namespace) -> None:
                 SharedWorktree.note(missing)
                 + " of pack --force to share one worktree anyway."
             )
+    return SimpleNamespace(
+        root=root,
+        order=order,
+        state=state,
+        slice_text=slice_text,
+        slice_note=slice_note,
+        requires_tool=requires_tool,
+        seconds=seconds,
+        wave=wave,
+        child_id=child_id,
+        wdir=wdir,
+        residual_path=residual_path,
+        scratch=scratch,
+        owns_paths=owns_paths,
+        owns=owns,
+        reqs=reqs,
+        review_scope=review_scope,
+        order_view=order_view,
+        pinned_list=pinned_list,
+    )
+
+
+def cmd_pack(args: argparse.Namespace) -> None:
+    ctx = _pack_preflight(args)
+    if ctx is None:
+        return
+    root = ctx.root
+    order = ctx.order
+    state = ctx.state
+    slice_text = ctx.slice_text
+    slice_note = ctx.slice_note
+    requires_tool = ctx.requires_tool
+    seconds = ctx.seconds
+    wave = ctx.wave
+    child_id = ctx.child_id
+    wdir = ctx.wdir
+    residual_path = ctx.residual_path
+    scratch = ctx.scratch
+    owns_paths = ctx.owns_paths
+    owns = ctx.owns
+    reqs = ctx.reqs
+    review_scope = ctx.review_scope
+    order_view = ctx.order_view
+    pinned_list = ctx.pinned_list
+
     packet = {
         "v": 1,
         "packet_id": f"pkt_{uuid.uuid4().hex}",
@@ -1330,7 +1377,7 @@ def cmd_handoff(args: argparse.Namespace) -> None:
 
 
 
-def cmd_spawn(args: argparse.Namespace) -> None:
+def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     root = find_root()
     ChildForge.refuse(root, "of spawn")
     order = load_order(root)
@@ -1417,6 +1464,53 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     pasted = adapter == "generic" and not os.environ.get("OF_AGENT")
     # Snapshot paths (SLAVE.md, the prompt, session.json) land only in a
     # WAL generation under the lock, so LIVE == CURRENT after spawn.
+    return SimpleNamespace(
+        root=root,
+        order=order,
+        state=state,
+        packet=packet,
+        adapter=adapter,
+        child_id=child_id,
+        wave=wave,
+        profile=profile,
+        already=already,
+        wdir=wdir,
+        residual_rel=residual_rel,
+        residual_abs=residual_abs,
+        timeout_s=timeout_s,
+        force_reason=force_reason,
+        env_mode=env_mode,
+        operator_actions=operator_actions,
+        mcp_mode=mcp_mode,
+        prompt=prompt,
+        prompt_path=prompt_path,
+        pasted=pasted,
+    )
+
+
+def cmd_spawn(args: argparse.Namespace) -> None:
+    ctx = _spawn_preflight(args)
+    root = ctx.root
+    order = ctx.order
+    state = ctx.state
+    packet = ctx.packet
+    adapter = ctx.adapter
+    child_id = ctx.child_id
+    wave = ctx.wave
+    profile = ctx.profile
+    already = ctx.already
+    wdir = ctx.wdir
+    residual_rel = ctx.residual_rel
+    residual_abs = ctx.residual_abs
+    timeout_s = ctx.timeout_s
+    force_reason = ctx.force_reason
+    env_mode = ctx.env_mode
+    operator_actions = ctx.operator_actions
+    mcp_mode = ctx.mcp_mode
+    prompt = ctx.prompt
+    prompt_path = ctx.prompt_path
+    pasted = ctx.pasted
+
     with field_lock(root, "spawn"):
         ensure_field_slave_md(root)
         dump_text(prompt_path, prompt)

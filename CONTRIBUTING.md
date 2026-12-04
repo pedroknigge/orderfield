@@ -33,7 +33,7 @@ Vulnerability reports: [SECURITY.md](SECURITY.md). Public `of issue` is not that
 
 ## How to release
 
-Follow [PUBLISH.md](PUBLISH.md). One VERSION per real cut. One VERSION and one GitHub release tag per proven user-facing or kernel invariant. The gate is `scripts/check_packaging_bump.py` (`PackagingBumpDiscipline`). Lockstep surfaces are `VersionSync`. Anti-pattern: 10 tags/day.
+Follow [PUBLISH.md](PUBLISH.md). One VERSION per real cut. One VERSION and one GitHub release tag per proven user-facing or kernel invariant. The gate is `scripts/check_packaging_bump.py` (`PackagingBumpDiscipline`). Lockstep surfaces are `VersionSync`. Stamp the current surfaces with `python3 scripts/set_version.py <X.Y.Z>`; `validate-skill.sh` rejects drift. Anti-pattern: 10 tags/day.
 
 ## Branch protection
 

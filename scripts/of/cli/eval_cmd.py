@@ -34,7 +34,7 @@ class EvalStream:
     macOS mkdtemp can embed ``80000`` in ``/var/folders/.../wsm_g8s980000gn/T``
     (same collision CostDisclaimer already strips). ``of status`` prints
     ``root {cwd}``. Theater needles such as reserved ``80000`` must not fail
-    on that path. Update notices are a separate leak: ``eval_run_of`` sets
+    on that path. Update notices are a separate leak: ``_eval_run_of`` sets
     ``OF_NO_UPDATE_CHECK=1``.
     """
 
@@ -69,7 +69,9 @@ class EvalFileAssert:
         return None
 
 
-def eval_run_of(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _eval_run_of(
+    cwd: Path, *args: str, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
     # Recovery contain-checks must not see the operator's installed skill
     # copies (checkout VERSION vs ~/.*/skills).
     home = cwd / ".eval-home"
@@ -81,6 +83,7 @@ def eval_run_of(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         env=env,
+        timeout=timeout,
     )
 
 
@@ -97,7 +100,9 @@ def discover_recovery_eval_specs() -> list[Path]:
     return sorted(base.glob("*.eval.json"))
 
 
-def run_recovery_eval_spec(spec_path: Path, *, strict: bool) -> dict[str, Any]:
+def run_recovery_eval_spec(
+    spec_path: Path, *, strict: bool, step_timeout: float | None = 120.0
+) -> dict[str, Any]:
     spec = load_json(spec_path)
     eval_id = str(spec.get("id") or spec_path.stem)
     fixture = str(spec.get("fixture") or "")
@@ -123,7 +128,17 @@ def run_recovery_eval_spec(spec_path: Path, *, strict: bool) -> dict[str, Any]:
             extra = step.get("args") or []
             if extra:
                 argv.extend(str(a) for a in extra)
-            proc = eval_run_of(tmp, *argv)
+            try:
+                proc = _eval_run_of(tmp, *argv, timeout=step_timeout)
+            except subprocess.TimeoutExpired:
+                return {
+                    "id": eval_id,
+                    "status": "failed",
+                    "error": (
+                        f"step {idx} {argv[0]} timed out after "
+                        f"{step_timeout:g}s"
+                    ),
+                }
             want_exit = step.get("exit", 0)
             if proc.returncode != want_exit:
                 return {
@@ -327,8 +342,22 @@ EVAL_UNITTEST_MODULES = (
 )
 
 
+def kernel_manifest_count() -> int:
+    """Resolve every EVAL_UNITTEST_MODULES name without re-running its tests.
+
+    The split test modules already execute these classes in the main suite.
+    This check keeps the manifest honest when a class is renamed or removed.
+    """
+    import unittest
+
+    repo = str(kernel_repo_root())
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    suite = unittest.TestLoader().loadTestsFromNames(EVAL_UNITTEST_MODULES)
+    return suite.countTestCases()
+
+
 def cmd_eval(args: argparse.Namespace) -> None:
-    repo = kernel_repo_root()
     specs = discover_recovery_eval_specs()
     if args.list:
         for path in specs:
@@ -350,10 +379,24 @@ def cmd_eval(args: argparse.Namespace) -> None:
         if not selected:
             die(f"no recovery eval matches {args.eval_id!r}")
     strict = bool(args.strict)
+    jobs = max(1, int(getattr(args, "jobs", 1) or 1))
+    step_timeout = getattr(args, "step_timeout", 120.0)
     passed = 0
     failed = 0
-    for path in selected:
-        result = run_recovery_eval_spec(path, strict=strict)
+
+    def one(path: Path) -> dict[str, Any]:
+        return run_recovery_eval_spec(
+            path, strict=strict, step_timeout=step_timeout
+        )
+
+    if selected:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(one, selected))
+    else:
+        results = []
+    for path, result in zip(selected, results):
         status = result.get("status")
         label = result.get("id") or path.stem
         if status == "passed":
@@ -371,19 +414,39 @@ def cmd_eval(args: argparse.Namespace) -> None:
                 error=str(result.get("error") or ""),
             )
     if args.kernel:
-        proc = subprocess.run(
-            [sys.executable, "-m", "unittest", *EVAL_UNITTEST_MODULES],
-            cwd=str(repo),
-            env={**os.environ, "OF_NO_UPDATE_CHECK": "1"},
-        )
-        if proc.returncode != 0:
+        try:
+            count = kernel_manifest_count()
+        except Exception as exc:  # a renamed/removed class must fail the gate
             failed += 1
-            print("FAIL kernel unittest eval modules")
-            emit_event("eval.completed", id="kernel-unittests", status="failed", ok=False)
+            print(f"FAIL kernel unittest eval manifest: {exc}")
+            emit_event(
+                "eval.completed",
+                id="kernel-unittests",
+                status="failed",
+                ok=False,
+                error=str(exc),
+            )
         else:
-            passed += 1
-            print("PASS kernel unittest eval modules")
-            emit_event("eval.completed", id="kernel-unittests", status="passed", ok=True)
+            if count <= 0:
+                failed += 1
+                print("FAIL kernel unittest eval manifest: 0 tests resolved")
+                emit_event(
+                    "eval.completed",
+                    id="kernel-unittests",
+                    status="failed",
+                    ok=False,
+                    error="0 tests resolved",
+                )
+            else:
+                passed += 1
+                print("PASS kernel unittest eval modules")
+                print(f"manifest resolved: {count} tests")
+                emit_event(
+                    "eval.completed",
+                    id="kernel-unittests",
+                    status="passed",
+                    ok=True,
+                )
     print(f"evals passed={passed} failed={failed}")
     if failed:
         raise SystemExit(1)

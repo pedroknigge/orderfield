@@ -6,7 +6,7 @@ set -euo pipefail
 NAME="orderfield"
 REPO_URL="${ORDERFIELD_REPO:-https://github.com/pedroknigge/orderfield.git}"
 # INSTALL-001: remote fetch pins this release; keep in lockstep with VERSION.
-DEFAULT_VERSION="0.9.20"
+DEFAULT_VERSION="0.9.21"
 # Same names as ADAPTER_ORDER minus agy (gemini dests) and generic (no HOME tree).
 KNOWN_HARNESSES=(claude codex cursor opencode orca grok qwen)
 # agy is not a KNOWN_HARNESSES entry; dests are under .gemini/ (see agy_dests).
@@ -17,6 +17,7 @@ MODE="auto"
 UNINSTALL=0
 GENERIC_ONLY=0
 FROM_RELEASE=0
+LINK=0
 base=""
 
 while [[ $# -gt 0 ]]; do
@@ -25,6 +26,7 @@ while [[ $# -gt 0 ]]; do
     --project) MODE="project"; shift ;;
     --generic) GENERIC_ONLY=1; shift ;;
     --from-release) FROM_RELEASE=1; shift ;;
+    --link) LINK=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --root)
       MODE="project"
@@ -33,12 +35,13 @@ while [[ $# -gt 0 ]]; do
       ;;
     -h|--help)
       cat <<'EOF'
-Usage: install.sh [--global|--project|--generic] [--from-release] [--uninstall] [--root PATH]
+Usage: install.sh [--global|--project|--generic] [--from-release] [--link] [--uninstall] [--root PATH]
 
   --global        install under $HOME (default when no path is given)
   --project       install under the current directory
   --generic       only the portable path: .agents/skills/orderfield
   --from-release  ignore a local checkout; fetch tag-pinned archive + SHA-256
+  --link          symlink harness copies to the generic copy (one source)
   --root PATH     project-style install under PATH
   --uninstall     remove copies this script manages
 
@@ -331,6 +334,25 @@ copy_one() {
   fi
 }
 
+link_one() {
+  local dest="$1" target="$base/.agents/skills/$NAME"
+  mkdir -p "$(dirname "$dest")"
+  rm -rf "$dest"
+  ln -s "$target" "$dest"
+  echo "linked $dest -> $target"
+  if [[ "$(basename "$dest")" == "$NAME" ]]; then
+    write_alias_for "$dest"
+  fi
+}
+
+install_one() {
+  if [[ "$LINK" -eq 1 ]]; then
+    link_one "$1"
+  else
+    copy_one "$1"
+  fi
+}
+
 remove_one() {
   local dest="$1" alias_dest hit=1
   if [[ -d "$dest" ]]; then
@@ -488,13 +510,13 @@ install_agy_dests() {
     # config/skills is optional legacy: only when that home already exists.
     if [[ "$dest" == *".gemini/config/skills/"* ]]; then
       if [[ -d "$parent" ]]; then
-        copy_one "$dest"
+        install_one "$dest"
         copied=$((copied + 1))
       fi
       continue
     fi
     if [[ "$agy_bin" -eq 1 || -d "$parent" ]]; then
-      copy_one "$dest"
+      install_one "$dest"
       copied=$((copied + 1))
     fi
   done <<EOF
@@ -538,12 +560,12 @@ if [[ "$GENERIC_ONLY" -eq 0 ]]; then
   for h in "${KNOWN_HARNESSES[@]}"; do
     if [[ "$MODE" == "project" ]]; then
       if [[ -d "$base/.$h" ]]; then
-        copy_one "$base/.$h/skills/$NAME"
+        install_one "$base/.$h/skills/$NAME"
         copied=$((copied + 1))
       fi
     else
       if harness_present "$h"; then
-        copy_one "$base/.$h/skills/$NAME"
+        install_one "$base/.$h/skills/$NAME"
         copied=$((copied + 1))
       fi
     fi

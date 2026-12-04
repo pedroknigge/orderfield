@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402  — shipped kernel, not a copy
+from tests._fixtures import (
+    packet_path,
+)
+
 
 OF_PY = SCRIPTS / "of.py"
 
@@ -47,15 +51,6 @@ def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def packet_path(root: Path, child_id: str, wave: int = 1) -> Path:
-    return (
-        root
-        / ".orderfield"
-        / "waves"
-        / f"{wave:03d}"
-        / "packets"
-        / f"{child_id}.json"
-    )
 
 
 class AdapterHintsUnit(unittest.TestCase):

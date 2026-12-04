@@ -45,11 +45,12 @@ jobs:
       # floor (2026-11-16 audit). Prints the slowest modules in this shard.
       - name: Unit tests (parallel runner; kernel + packaging + README quickstart)
         run: python3 scripts/run_tests.py --shard ${{ matrix.shard }} --top 20
-      # Also proves every EVAL_UNITTEST_MODULES name still resolves in
-      # tests.test_kernel (the runner alone does not). Once per os/py combo:
-      # the proof is the same on every shard.
+      # Also proves every EVAL_UNITTEST_MODULES name still resolves (the
+      # runner alone does not). The manifest check does not run the classes a
+      # second time. One leg per OS is enough; Python version has no unique
+      # proof here, and the suite already covers both versions.
       - name: Recovery evals (of eval --strict --kernel)
-        if: matrix.shard == '1/3'
+        if: matrix.shard == '1/3' && matrix.python-version == '3.11'
         env:
           OF_NO_UPDATE_CHECK: "1"
         run: python3 scripts/of.py eval --strict --kernel

@@ -17,7 +17,8 @@ Review the worktree before release. Unrelated user files may exist, but every tr
 ```bash
 git status --short
 git diff --check
-python3 -m unittest discover -s tests -v
+python3 scripts/run_tests.py --top 20
+python3 scripts/set_version.py --check
 ./scripts/validate-skill.sh
 npx --yes skills add . --list --full-depth
 ```

@@ -720,14 +720,18 @@ _COMMANDS: dict[str, dict] = {
     ),
     "eval": dict(
         func=cmd_eval,
-        help="run recovery eval fixtures (and optional kernel unittest evals)",
+        help="run recovery eval fixtures; verify the kernel manifest",
         args=[
             A("eval_id", nargs="?",
               help="optional eval id or substring filter (default: all recovery evals)"),
             A("--list", action="store_true", help="list discovered recovery evals"),
             A("--strict", action="store_true", help="exit non-zero when any eval fails"),
+            A("--jobs", type=int, default=os.cpu_count() or 2,
+              help="parallel recovery evals (default: CPU count)"),
+            A("--step-timeout", type=float, default=120.0,
+              help="seconds per eval step (default: 120)"),
             A("--kernel", action="store_true",
-              help="also run kernel unittest eval modules (CliFieldResidual, StalePackets, ResumeRecoveryBrief, DurableMultiDayResume, ResumeAfterProcessDeath)"),
+              help="also verify the kernel unittest eval manifest resolves (the split test modules already run the behavior)"),
         ],
     ),
 }

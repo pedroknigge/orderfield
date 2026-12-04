@@ -23,6 +23,8 @@ from of.repo_metrics import (  # noqa: E402
     REVERT_DETAIL,
     _CapturedOutput,
     _bounded_run,
+    _cache_read,
+    _cache_write,
     _OutputLimit,
     repo_report,
     rewrite_rate,
@@ -384,6 +386,19 @@ def _doctor_event(stderr: str) -> dict:
             continue
         return json.loads(line)
     raise AssertionError(stderr)
+
+
+class RepoCache(unittest.TestCase):
+    def test_roundtrip_is_keyed_and_scoped_to_xdg(self) -> None:
+        cache = Path(tempfile.mkdtemp(prefix="of-doctor-cache-"))
+        self.addCleanup(shutil.rmtree, cache, True)
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache)}):
+            _cache_write("head-a", ["repo", "  revert 0/1"], {"repo": "measured"})
+            self.assertEqual(
+                _cache_read("head-a"),
+                (["repo", "  revert 0/1"], {"repo": "measured"}),
+            )
+            self.assertIsNone(_cache_read("head-b"))
 
 
 if __name__ == "__main__":

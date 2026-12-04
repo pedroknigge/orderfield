@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ PR_LIMIT = 100
 _GIT_TIMEOUT_S = 25.0
 _GH_TIMEOUT_S = 12.0
 _MAX_LOG_BYTES = 32 * 1024 * 1024
+_CACHE_TTL_S = 3600
 _LOOKUP = object()
 
 _REVERT_SUBJECT = re.compile(r'^Revert "')
@@ -576,6 +578,74 @@ def pull_request_rate(
     return count, total, detail
 
 
+def _head_sha(repo: Path) -> str:
+    text, problem = _git_capture(
+        repo, ["rev-parse", "HEAD"], timeout=_GIT_TIMEOUT_S
+    )
+    return "" if problem else text.strip()
+
+
+def _cache_path() -> Path:
+    root = os.environ.get("XDG_CACHE_HOME")
+    base = Path(root) if root else Path.home() / ".cache"
+    return base / "orderfield" / "doctor-repo.json"
+
+
+def _cache_key(
+    repo: Path, head: str, window_days: int, within_days: int
+) -> str:
+    return "|".join(
+        (
+            str(repo),
+            head,
+            str(window_days),
+            str(within_days),
+            shutil.which("git") or "",
+            shutil.which("gh") or "",
+        )
+    )
+
+
+def _cache_read(key: str) -> tuple[list[str], dict[str, Any]] | None:
+    try:
+        doc = json.loads(_cache_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict) or doc.get("key") != key:
+        return None
+    expires = doc.get("expires_at")
+    if not isinstance(expires, (int, float)) or expires < time.time():
+        return None
+    lines = doc.get("lines")
+    fields = doc.get("fields")
+    if not isinstance(lines, list) or not isinstance(fields, dict):
+        return None
+    return [str(line) for line in lines], fields
+
+
+def _cache_write(key: str, lines: list[str], fields: dict[str, Any]) -> None:
+    path = _cache_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(
+            json.dumps(
+                {
+                    "key": key,
+                    "expires_at": time.time() + _CACHE_TTL_S,
+                    "lines": lines,
+                    "fields": fields,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+    except OSError:
+        # A cache is advisory. A read-only HOME or a lost race is a skip.
+        pass
+
+
 def repo_report(
     root: Path,
     *,
@@ -609,15 +679,29 @@ def repo_report(
     lines.append(
         f"  {'window':<14}last {window_days} days (committer date)"
     )
-    rev_count, rev_total, rev_detail = revert_rate(top, since=since)
+    head = _head_sha(top)
+    use_cache = now is None and gh_bin is _LOOKUP and bool(head)
+    key = _cache_key(top, head, window_days, within_days)
+    if use_cache:
+        cached = _cache_read(key)
+        if cached is not None:
+            return cached
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        rev_future = pool.submit(revert_rate, top, since=since)
+        rw_future = pool.submit(
+            rewrite_rate, top, since=since, within_days=within_days
+        )
+        pr_future = pool.submit(
+            pull_request_rate,
+            top,
+            since_unix=since_unix,
+            gh_bin=gh_bin,
+        )
+        rev_count, rev_total, rev_detail = rev_future.result()
+        rw_count, rw_total, rw_detail = rw_future.result()
+        pr_count, pr_total, pr_detail = pr_future.result()
     lines.append(_line("revert", rev_count, rev_total, rev_detail))
-    rw_count, rw_total, rw_detail = rewrite_rate(
-        top, since=since, within_days=within_days
-    )
     lines.append(_line("rewrite", rw_count, rw_total, rw_detail))
-    pr_count, pr_total, pr_detail = pull_request_rate(
-        top, since_unix=since_unix, gh_bin=gh_bin
-    )
     lines.append(_line("pr", pr_count, pr_total, pr_detail))
     fields["repo"] = "measured"
     fields["repo_window_days"] = window_days
@@ -635,4 +719,6 @@ def repo_report(
         fields["pr_count"] = pr_count
         fields["pr_total"] = pr_total
     fields["pr_note"] = pr_detail
+    if use_cache:
+        _cache_write(key, lines, fields)
     return lines, fields

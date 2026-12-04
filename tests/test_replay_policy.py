@@ -18,6 +18,10 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
 import of.replay  # noqa: E402
+from tests._fixtures import (
+    packet_path,
+)
+
 
 OF_PY = SCRIPTS / "of.py"
 DONE = ROOT / "assets" / "fixtures" / "residual.done.json"
@@ -38,15 +42,6 @@ def run_of(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def packet_path(root: Path, child_id: str, wave: int) -> Path:
-    return (
-        root
-        / ".orderfield"
-        / "waves"
-        / f"{wave:03d}"
-        / "packets"
-        / f"{child_id}.json"
-    )
 
 
 def land(

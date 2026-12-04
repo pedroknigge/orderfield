@@ -21,6 +21,10 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import of  # noqa: E402
+from tests._fixtures import (
+    packet_path,
+)
+
 
 OF_PY = SCRIPTS / "of.py"
 DONE = ROOT / "assets" / "fixtures" / "residual.done.json"
@@ -67,15 +71,6 @@ def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def packet_path(root: Path, child_id: str, wave: int = 1) -> Path:
-    return (
-        root
-        / ".orderfield"
-        / "waves"
-        / f"{wave:03d}"
-        / "packets"
-        / f"{child_id}.json"
-    )
 
 
 def write_bound_residual(
