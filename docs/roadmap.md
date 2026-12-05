@@ -21,13 +21,15 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **W9 — leader authority (external key / epoch takeover).** `.orderfield/wal/.leader_key` (`0600`) and `OF_LEADER_KEY` HMAC-SHA256 signing over WAL `MANIFEST.json`, `CURRENT.json`, `CLOSE.json`, and kernel-attested receipts shipped in `0.9.1` along with `OF_HANDOFF_CHILD` refusal; moving the default key outside the repo (`~/.config/orderfield/keys/<order_id>`), `.orderfield/LEADER.json {holder_harness, session, epoch}`, `of patch --takeover`, and `--if-rev` compare-and-swap stay deferred. Honest limit even after external keys: a child running as the same OS user can read the key unless the host sandbox hides it.
 - **W7b — deletions.** DONE in 0.9.12: `AdapterBalance`, `EfficiencySignal`, `UpdateAsk`; `contest.py` / `contend_cmd.py`; `scale_across` / `scale_up`, the across caps and counters, `budget.tokens`, `local_budget_pct`, and inherited depth, with an `of migrate` step. Deferred (moves, not deletions): `Plan*` extraction from `regime.py`; `host_ram.py` / `model_catalog.py` / `model_discovery.py` behind `doctor --advice`. Decision: `learn` and `issue` stay in the runtime.
 - **`OF_FIELD_STRICT` default-on.** Today strict field binding is opt-in (`OF_FIELD_STRICT=1`); default-on would make every mutation in a multi-field tree name its field.
+- **Open invariants #459/#460.** Case-folded path collisions and check/write
+  TOCTOU stay open; see [audit/invariants.md](audit/invariants.md). Not a new cut.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
 
 ## 0.9.21 — nine cuts
 
 - `of eval --kernel` resolves the 117-name manifest (416 tests) without re-running the split modules; the 61 fixtures run with `--jobs` and a step timeout. Local eval 754 s → 10 s.
 - `PUBLISH.md` uses `scripts/run_tests.py` (6.15 min) instead of serial discovery (58.8 min).
-- Pre-0.9.0 CHANGELOG and pre-0.9.21 roadmap lines are archived; the working pages keep the current line.
+- 0.9.0 and earlier CHANGELOG and pre-0.9.21 roadmap lines are archived; the working pages keep the current line.
 - `of doctor` repo metrics run concurrently and cache by HEAD (5.74 s → 3.25 s cold, 0.82 s warm).
 - `scripts/set_version.py`, `tests/_fixtures.py`, the pack/spec/spawn preflight splits, and `install.sh --link`.
 - No contract change.

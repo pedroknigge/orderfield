@@ -1,4 +1,4 @@
-# Changelog archive (pre-0.9.0)
+# Changelog archive (0.9.0 and earlier)
 
 Moved from [CHANGELOG.md](../CHANGELOG.md) on 2026-12-04 so the working log stays small. Git history remains the source of truth. Do not rewrite shipped notes here.
 

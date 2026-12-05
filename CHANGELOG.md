@@ -22,9 +22,9 @@ history. It does not change the contract.
   equivalence), `of eval --strict --kernel`.
 - **The published release gate uses the parallel runner.** `PUBLISH.md` and
   `evals/README.md` call `scripts/run_tests.py` (6.15 min) instead of serial
-  discovery (58.8 min). Same 1,880 tests.
+  discovery (58.8 min). Same 1,888 tests.
   **Proof:** `python3 scripts/run_tests.py --top 20`, full suite green.
-- **Release history is archived, not deleted.** Pre-0.9.0 CHANGELOG sections
+- **Release history is archived, not deleted.** 0.9.0 and earlier CHANGELOG sections
   moved to `docs/CHANGELOG-archive.md`; roadmap lines before 0.9.21 moved to
   `docs/roadmap-history.md`. Working docs keep the current line, deferred work,
   and the Grok contrast.
@@ -335,4 +335,4 @@ First-principles contract upgrades: kernel-attested verification receipts (`--ve
 - **Proof:** `tests/test_first_principles_upgrades.py::FirstPrinciplesUpgradesE2E` (`test_0_real_repo_closed_field_reconciled_across_all_commands`, `test_1_kernel_attested_verify_cmd_at_collect_and_spec_run`, `test_2_jit_protocol_compiler_in_resume_text_and_json`, `test_3_semantic_interface_pinning_enforced_at_pack_and_collect`, `test_4b_quarantine_and_revert_out_of_scope_writes_at_collect`, `test_5a_w9_leader_key_detects_forged_wal_and_handoff_child_refused`, `test_5b_modularity_exports_intact`), `python3 scripts/run_tests.py` (1510 tests in 58 modules), `of eval --strict` (60/60 passed).
 - Packaging: VERSION 0.9.1; skill/alias previews, release installer pin and current docs in lockstep.
 
-Older releases (0.8.34 and earlier): [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
+Older releases (0.9.0 and earlier): [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).

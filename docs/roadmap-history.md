@@ -11,7 +11,7 @@ Moved from [roadmap.md](roadmap.md) on 2026-12-04. The working roadmap keeps the
 - The quota-timeout test is deterministic (shell stub + 3 s budget; 10/10 under 10-way parallel load).
 - `docs/audit/invariants.md`: 20-law ledger, 10 proven, 8 tested, 2 protocol; 3 fixed and 2 open counterexamples (#459 case-folded paths, #460 check/write TOCTOU).
 
- — dogfood #455 F2/F4/F8
+## 0.9.19 — dogfood #455 F2/F4/F8
 
 - Patch stale note counts only actually-staled packets (`PacketRevStale.would_stale`); a child killed by a signal gets `meta.signal` + a speak line naming the external kill and the session-continuing re-run (the kernel still has no SIGTERM path).
 - ScopeWrite snapshots skip host/agent skill homes inside the repo (`.agents/skills/` and the install dests): auto-sync no longer INVALIDs healthy children.
