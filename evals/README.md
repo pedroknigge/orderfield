@@ -124,6 +124,6 @@ SourcesList is not a recovery eval. The template is [`fixtures/sources-list.md`]
 
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 scripts/run_tests.py --top 20
 of eval --strict --kernel
 ```

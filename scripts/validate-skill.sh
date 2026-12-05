@@ -52,9 +52,12 @@ grep -q "Code rev:\*\* VERSION \`${VER_FILE}\`" "$ROOT/docs/audit/claims-matrix.
 grep -q "current in \`${VER_FILE}\`" "$ROOT/docs/features/kernel/README.md" || fail "kernel feature version != $VER_FILE"
 grep -q "current in \`${VER_FILE}\`" "$ROOT/docs/features/adapters/README.md" || fail "adapters feature version != $VER_FILE"
 [[ -f "$ROOT/docs/roadmap.md" ]] || fail "docs/roadmap.md missing"
+[[ -f "$ROOT/docs/roadmap-history.md" ]] || fail "docs/roadmap-history.md missing"
 grep -q "docs/roadmap.md" "$ROOT/AGENTS.md" || fail "AGENTS.md missing canonical roadmap link"
-grep -q "Qwen Code" "$ROOT/docs/roadmap.md" || fail "roadmap missing Qwen Code support"
-grep -q 'scale_up' "$ROOT/docs/roadmap.md" || fail "roadmap missing scale_up/accounting decision"
+grep -q "Qwen Code" "$ROOT/docs/roadmap.md" "$ROOT/docs/roadmap-history.md" \
+  || fail "roadmap missing Qwen Code support"
+grep -q 'scale_up' "$ROOT/docs/roadmap.md" "$ROOT/docs/roadmap-history.md" \
+  || fail "roadmap missing scale_up/accounting decision"
 ok "README + current docs $VER_FILE"
 
 desc_len() {

@@ -13,22 +13,24 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v0.9.20</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v0.9.21</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.9.20-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.9.21-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v0.9.20**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v0.9.21**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v0.9.20 bash install.sh --global --from-release
+ORDERFIELD_REF=v0.9.21 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
+
+`install.sh --link` symlinks the harness copies to `.agents/skills/orderfield` (one source, less disk). The default stays a copy for loaders that do not follow symlinks.
 
 The brief lives on disk as SPEC. Packets bind each step. `of resume` / `of handoff` continue from `.orderfield/` instead of chat memory. Close is proof (`of contrast` / `CLOSE.json`). A child residual cannot replace the mission, the phase, or the constraint list.
 
@@ -129,7 +131,7 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v0.9.20 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v0.9.21 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project
@@ -366,8 +368,11 @@ Hub for agents: [AGENTS.md](AGENTS.md). Code wins over narrative.
 | [docs/architecture.md](docs/architecture.md) | Kernel shape; `MUTATING_COMMANDS` lock set |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Field failure recovery |
 | [docs/audit/claims-matrix.md](docs/audit/claims-matrix.md) | Docs vs code audit |
+| [docs/roadmap.md](docs/roadmap.md) | Current line + deferred work |
+| [docs/roadmap-history.md](docs/roadmap-history.md) | Shipped roadmap lines before the current line |
 | [PUBLISH.md](PUBLISH.md) | SHA-256 pin / release gate |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md) | Release log 0.9.0 and earlier |
 
 Full index: [AGENTS.md](AGENTS.md). Vocabulary: [docs/glossary.md](docs/glossary.md). Compared-to: [above](#compared-to). Haken analogy (slaving-by-contract through `of`, not a science claim, not a jail): [references/principles.md](references/principles.md).
 

@@ -12,7 +12,7 @@ Orderfield has no database and no HTTP server. The only load that matters is **h
 
 ## Published probe
 
-`PackCollectWallClock` on `of eval --kernel` times **N=4** (default `max_children`) pack → generic handoff spawn → done residuals → collect. It fails above 30s as a disk-thrash smoke. It is not a product SLO, not `budget.seconds` (spawn kill), and not the 7-day `packed_age` SLA. Residual `metrics.*` stay uncertainty.
+`PackCollectWallClock` is in the `of eval --kernel` manifest. The split test module runs it in the suite; `of eval --kernel` resolves the manifest names and does not re-run the tests. The probe times **N=4** (default `max_children`) pack → generic handoff spawn → done residuals → collect. It fails above 30s as a disk-thrash smoke. It is not a product SLO, not `budget.seconds` (spawn kill), and not the 7-day `packed_age` SLA. Residual `metrics.*` stay uncertainty.
 
 ```bash
 python3 -m unittest tests.test_kernel_pack.PackCollectWallClock
