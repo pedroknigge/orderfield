@@ -49,6 +49,10 @@ history. It does not change the contract.
 - **Opt-in link install.** `install.sh --link` symlinks harness copies to the
   generic copy; the default stays copy for loaders that do not follow symlinks.
   **Proof:** `tests/test_packaging.InstallScript.test_link_mode...`.
+- **Local `.orderfield` GC is an operator step.** The audit's ninth item ran
+  `of gc` on the ignored local state; it refused `wal-broken` (ORDER rev 14,
+  missing `wal/`), so no field was forced. This is not a tracked release
+  artifact; the operator decides.
 - **Proof:** `of eval --strict --kernel` (62 passed), full
   `scripts/run_tests.py` (1,888 tests), `docs/audit/check-claims.py` (184 claims),
   and `scripts/validate-skill.sh` are green at 0.9.21.

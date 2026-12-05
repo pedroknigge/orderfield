@@ -368,8 +368,11 @@ Hub for agents: [AGENTS.md](AGENTS.md). Code wins over narrative.
 | [docs/architecture.md](docs/architecture.md) | Kernel shape; `MUTATING_COMMANDS` lock set |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Field failure recovery |
 | [docs/audit/claims-matrix.md](docs/audit/claims-matrix.md) | Docs vs code audit |
+| [docs/roadmap.md](docs/roadmap.md) | Current line + deferred work |
+| [docs/roadmap-history.md](docs/roadmap-history.md) | Shipped roadmap lines before the current line |
 | [PUBLISH.md](PUBLISH.md) | SHA-256 pin / release gate |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md) | Release log 0.9.0 and earlier |
 
 Full index: [AGENTS.md](AGENTS.md). Vocabulary: [docs/glossary.md](docs/glossary.md). Compared-to: [above](#compared-to). Haken analogy (slaving-by-contract through `of`, not a science claim, not a jail): [references/principles.md](references/principles.md).
 

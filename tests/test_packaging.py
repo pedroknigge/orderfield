@@ -260,8 +260,8 @@ class InstallScript(unittest.TestCase):
         size = sum(p.stat().st_size for p in files)
         # +925 bytes net: Basic/URL/provider redaction guards (+1434) minus the
         # duplicated wave `_bounded_message` wrapper and its dead constant (-509).
-        # measured_dest: 1741333
-        self.assertLessEqual(size, 1_741_533, size)
+        # measured_dest: 1741597
+        self.assertLessEqual(size, 1_741_797, size)
 
     def test_generic_only_flag(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-install-g-"))

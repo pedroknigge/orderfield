@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.9.21. This cut removes duplicated execution and duplicated history: the eval manifest resolves instead of re-running, the release gate uses the parallel runner, and pre-0.9 history is archived. Deferred work is still deferred.
+The current line is 0.9.21. This cut removes duplicated execution and duplicated history: the eval manifest resolves instead of re-running, the release gate uses the parallel runner, and 0.9.0 and earlier history is archived. Deferred work is still deferred.
 
 This page keeps the current line, deferred work, and the protocol decisions. Shipped lines before 0.9.21 live in [roadmap-history.md](roadmap-history.md). Not a second regime.
 
@@ -32,6 +32,7 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - 0.9.0 and earlier CHANGELOG and pre-0.9.21 roadmap lines are archived; the working pages keep the current line.
 - `of doctor` repo metrics run concurrently and cache by HEAD (5.74 s → 3.25 s cold, 0.82 s warm).
 - `scripts/set_version.py`, `tests/_fixtures.py`, the pack/spec/spawn preflight splits, and `install.sh --link`.
+- The ninth audit item, local `.orderfield` GC, refused `wal-broken` and stayed an operator decision; no tracked change.
 - No contract change.
 
 ## Grok Bot contrast (protocol pick; not a bot org)
