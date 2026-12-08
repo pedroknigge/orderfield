@@ -35,6 +35,15 @@ EVAL_DONE = ROOT / "evals" / "expected" / "done-not-phase.json"
 EVAL_CLOSED = ROOT / "evals" / "expected" / "done-when-closed-apply.json"
 EVAL_COLLECT = ROOT / "evals" / "expected" / "collect-by-packet.json"
 EVAL_STALE = ROOT / "evals" / "expected" / "stale-packets.json"
+
+
+def packet_count(root: Path, wave: int | None = None) -> int:
+    if wave is None:
+        state = load_json(root / ".orderfield" / "state.json")
+        wave = int(state.get("wave") or 1)
+    return len(
+        list((root / ".orderfield" / "waves" / f"{wave:03d}" / "packets").glob("*.json"))
+    )
 RESIDUAL_SCHEMA = ROOT / "schemas" / "residual.schema.json"
 CODEX_RESIDUAL_SCHEMA = ROOT / "schemas" / "residual.codex.schema.json"
 ORDER_SCHEMA = ROOT / "schemas" / "order.schema.json"
@@ -269,9 +278,7 @@ class CanonicalPacketIdentityAndPaths(unittest.TestCase):
                 )
                 self.assertNotEqual(packed.returncode, 0)
         self.assertFalse(packet_path(self.tmp, "safe").exists())
-        self.assertEqual(
-            load_json(self.tmp / ".orderfield/state.json")["children_spawned"], 0
-        )
+        self.assertEqual(packet_count(self.tmp), 0)
 
     def test_pack_rejects_symlinked_parent_of_canonical_packet(self) -> None:
         escaped = self.tmp / "escaped"
@@ -293,9 +300,7 @@ class CanonicalPacketIdentityAndPaths(unittest.TestCase):
         self.assertNotEqual(packed.returncode, 0)
         self.assertIn("symlink component", packed.stderr)
         self.assertFalse((escaped / "c1.json").exists())
-        self.assertEqual(
-            load_json(self.tmp / ".orderfield/state.json")["children_spawned"], 0
-        )
+        self.assertEqual(packet_count(self.tmp), 0)
 
     def test_init_rejects_symlinked_field_root_without_escaped_artifacts(self) -> None:
         base = Path(tempfile.mkdtemp(prefix="of-symlink-field-root-"))
@@ -448,7 +453,7 @@ class PackCapsAndBlock(unittest.TestCase):
         r = run_of(self.tmp, "init", "--mission", "architecture for a pricing tool", "--phase", "explore")
         self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_pack_increments_children_spawned(self) -> None:
+    def test_pack_registers_packets_without_a_counter(self) -> None:
         self._init()
         first = run_of(
             self.tmp,
@@ -461,8 +466,7 @@ class PackCapsAndBlock(unittest.TestCase):
             "c1",
         )
         self.assertEqual(first.returncode, 0, first.stderr)
-        state = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state["children_spawned"], 1)
+        self.assertEqual(packet_count(self.tmp), 1)
         second = run_of(
             self.tmp,
             "pack",
@@ -474,8 +478,7 @@ class PackCapsAndBlock(unittest.TestCase):
             "c2",
         )
         self.assertEqual(second.returncode, 0, second.stderr)
-        state = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state["children_spawned"], 2)
+        self.assertEqual(packet_count(self.tmp), 2)
         again = run_of(
             self.tmp,
             "pack",
@@ -488,8 +491,7 @@ class PackCapsAndBlock(unittest.TestCase):
         )
         self.assertNotEqual(again.returncode, 0)
         self.assertIn("already registered", again.stderr)
-        state = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state["children_spawned"], 2)
+        self.assertEqual(packet_count(self.tmp), 2)
 
     def test_pack_blocked_after_escalate_up(self) -> None:
         self._init()
@@ -568,7 +570,7 @@ class PackCapsAndBlock(unittest.TestCase):
         self.assertEqual(after.returncode, 0, after.stderr)
         state = load_json(self.tmp / ".orderfield" / "state.json")
         self.assertFalse(state.get("spawn_blocked"))
-        self.assertEqual(state["children_spawned"], 1)
+        self.assertEqual(packet_count(self.tmp), 1)
 
     def test_pack_counts_toward_max_children(self) -> None:
         self._init()
@@ -611,8 +613,7 @@ class PackCapsAndBlock(unittest.TestCase):
             ".orderfield/waves/001/packets/only.json",
         )
         self.assertEqual(spawned.returncode, 0, spawned.stderr)
-        state = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state["children_spawned"], 1)
+        self.assertEqual(packet_count(self.tmp), 1)
 
     def test_pack_warns_on_oversized_slice(self) -> None:
         self._init()
@@ -751,7 +752,7 @@ class SliceLintExplain(unittest.TestCase):
         self.assertEqual(init.returncode, 0, init.stderr)
 
     def _spawned(self) -> int:
-        return load_json(self.tmp / ".orderfield" / "state.json")["children_spawned"]
+        return packet_count(self.tmp)
 
     def test_explain_long_slice_does_not_write(self) -> None:
         long_slice = "x" * of.SLICE_WARN_CHARS
@@ -1011,7 +1012,7 @@ class HandoffPacket(unittest.TestCase):
 
     def test_handoff_writes_and_prints_paths_without_spawn(self) -> None:
         state_before = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state_before["children_spawned"], 1)
+        self.assertEqual(packet_count(self.tmp), 1)
         handed = run_of(
             self.tmp,
             "handoff",
@@ -1032,8 +1033,9 @@ class HandoffPacket(unittest.TestCase):
             (self.tmp / ".orderfield" / "waves" / "001" / "spawns").exists()
         )
         state_after = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state_after["children_spawned"], state_before["children_spawned"])
-        self.assertEqual(state_after["children_spawned"], 1)
+        self.assertEqual(packet_count(self.tmp), 1)
+        self.assertNotIn("children_spawned", state_after)
+        self.assertNotIn("children_spawned", state_before)
         self.assertFalse(state_after.get("spawn_blocked"))
 
     def test_handoff_succeeds_when_spawn_blocked(self) -> None:
@@ -1045,7 +1047,7 @@ class HandoffPacket(unittest.TestCase):
         self.assertEqual(report["regime"], "escalate_up")
         state = load_json(self.tmp / ".orderfield" / "state.json")
         self.assertTrue(state.get("spawn_blocked"))
-        spawned = state["children_spawned"]
+        spawned = packet_count(self.tmp)
         handed = run_of(
             self.tmp,
             "handoff",
@@ -1056,7 +1058,7 @@ class HandoffPacket(unittest.TestCase):
         self.assertIn("child_id=h1", handed.stdout)
         state_after = load_json(self.tmp / ".orderfield" / "state.json")
         self.assertTrue(state_after.get("spawn_blocked"))
-        self.assertEqual(state_after["children_spawned"], spawned)
+        self.assertEqual(packet_count(self.tmp), spawned)
         blocked_pack = run_of(
             self.tmp,
             "pack",
@@ -1217,7 +1219,7 @@ class StalePackets(unittest.TestCase):
             (self.tmp / ".orderfield" / "waves" / "001" / "packets" / "a.json").is_file()
         )
         state_after_refuse = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state_after_refuse["children_spawned"], 2)
+        self.assertEqual(packet_count(self.tmp, 1) + packet_count(self.tmp, 2), 2)
 
         collected = run_of(self.tmp, "collect")
         self.assertNotEqual(collected.returncode, 0, collected.stdout)
@@ -1537,7 +1539,7 @@ class RequiresTool(unittest.TestCase):
 
 
 class UnpackRefundsBudget(unittest.TestCase):
-    """of unpack releases a packed child and refunds children_spawned."""
+    """of unpack releases a packed child; the derived cap count follows."""
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="of-unpack-"))
@@ -1552,7 +1554,7 @@ class UnpackRefundsBudget(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def _spawned(self) -> int:
-        return load_json(self.tmp / ".orderfield" / "state.json")["children_spawned"]
+        return packet_count(self.tmp)
 
     def test_unpack_refunds_and_removes_artifacts(self) -> None:
         self._pack("c1")
@@ -1560,7 +1562,7 @@ class UnpackRefundsBudget(unittest.TestCase):
         self.assertEqual(self._spawned(), 2)
         r = run_of(self.tmp, "unpack", "--child-id", "c1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("children_spawned=1", r.stdout)
+        self.assertIn("packed_children=1", r.stdout)
         self.assertEqual(self._spawned(), 1)
         wdir = self.tmp / ".orderfield" / "waves" / "001"
         self.assertFalse((wdir / "packets" / "c1.json").exists())
@@ -1604,10 +1606,6 @@ class UnpackRefundsBudget(unittest.TestCase):
 
     def test_unpack_never_goes_negative(self) -> None:
         self._pack("c1")
-        state_path = self.tmp / ".orderfield" / "state.json"
-        state = load_json(state_path)
-        state["children_spawned"] = 0
-        state_path.write_text(json.dumps(state), encoding="utf-8")
         r = run_of(self.tmp, "unpack", "--child-id", "c1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self._spawned(), 0)

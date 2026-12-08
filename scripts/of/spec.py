@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from of.timeutil import sha256_text
 from of.field import (
     FIELD_ID_RE,
     FIELD_REQUIREMENTS_JSON,
@@ -27,7 +28,6 @@ from of.field import (
     order_path,
     require_public_schema,
     requirements_path,
-    sha256_text,
     spec_log_dir,
     spec_path,
     utc_now,

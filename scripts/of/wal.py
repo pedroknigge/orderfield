@@ -18,29 +18,32 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from of.field import (
-    FIELD_SPEC_MD,
-    _read_json_object,
-    _symlink_component,
+from of.errors import die
+from of.events import (
     bounded_warning_message,
-    create_private_nofollow,
-    die,
-    dump_bytes,
     emit_event,
+    json_events_enabled,
+    warn_oserror,
+)
+from of.home import (
+    FIELD_SPEC_MD,
     field_home,
     field_lock_path,
     fields_dir,
+    of_dir,
+    using_field_home,
+)
+from of.jsonutil import _read_json_object, json_payload_bytes
+from of.spawn_registry import spawned_child_id
+from of.fs import (
+    _symlink_component,
+    create_private_nofollow,
+    dump_bytes,
+    durable_fsync,
     flock_acquire,
     flock_release,
-    json_events_enabled,
-    json_payload_bytes,
-    of_dir,
-    sha256_text,
-    spawned_child_id,
-    utc_now,
-    using_field_home,
-    warn_oserror,
 )
+from of.timeutil import sha256_text, utc_now
 
 OF_WAL_CRASH_ENV = "OF_WAL_CRASH"
 OF_WAL_ADOPT_LIVE_ENV = "OF_WAL_ADOPT_LIVE"
@@ -149,21 +152,6 @@ def dump_text(path: Path, text: str, skip_dir_fsync: bool = False) -> None:
 _WAL_CTX: ContextVar[Any] = ContextVar("of_wal", default=None)
 
 
-def durable_fsync(fd: int) -> None:
-    """fsync that survives power loss: F_FULLFSYNC on darwin, else fsync.
-
-    Darwin fsync stops at the drive cache; F_FULLFSYNC flushes it, which
-    also makes every earlier fsync'd write durable (a barrier).
-    """
-    if sys.platform == "darwin":
-        try:
-            import fcntl
-
-            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
-            return
-        except (ImportError, AttributeError, OSError):
-            pass
-    os.fsync(fd)
 
 
 def _fsync_dir(path: Path, *, full: bool = False) -> None:
@@ -1182,7 +1170,7 @@ def _adopt_misplaced_wal(root: Path) -> None:
                 shutil.move(str(src), str(dest))
         with using_field_home(of_dir(root)):
             owner = str(_committed_order(root).get("id") or "")
-        from of.field import FIELD_ID_RE
+        from of.home import FIELD_ID_RE
 
         target = fields_dir(root) / owner if owner and FIELD_ID_RE.match(owner) else None
         if target is None or not (target / "ORDER.json").is_file():

@@ -1,11 +1,12 @@
-"""Orderfield kernel internals — field, spec, pack, regime, cli.
+"""Orderfield kernel internals — lazy compatibility surface.
 
-Public CLI entry remains `scripts/of.py`. Tests import this package as `of`.
-Barrel: the imports below are the re-export list (`of.X`, the names tests
-use); no `__all__`. Anything else imports from its module (`of.field`, ...).
+The CLI entry is ``scripts/of.py``. Tests and external code may read
+``of.Name``; this module resolves that name from its owning module on first
+use. No eager import, no second copy of the kernel surface.
 """
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 
@@ -13,189 +14,52 @@ _SCRIPTS = Path(__file__).resolve().parent.parent
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-from of_adapters import (  # noqa: F401
-    ADAPTER_BINS,
-    ADAPTER_ORDER,
-    INLINE_CONTRACT_ADAPTERS,
-    AdapterDetect,
-    AdapterHints,
-    AdapterResume,
-    AgyDeniedActions,
-    SpawnAdapterMissing,
-    OutputSchema,
-    StreamJson,
-    build_spawn_argv,
-    missing_tools,
-    pick_adapter,
+_OWNERS = (
+    "of.field",
+    "of.spec",
+    "of.pack",
+    "of.regime",
+    "of.wal",
+    "of.receipt",
+    "of.retain",
+    "of.learn",
+    "of.doctor",
+    "of.roster",
+    "of.replay",
+    "of.residual_pin",
+    "of.model_catalog",
+    "of.model_discovery",
+    "of.model_enrich",
+    "of.learn_checks",
+    "of.repo_metrics",
+    "of_adapters",
+    "of.host_ram",
+    "of.cli",
 )
 
-from of.host_ram import AgentBand, HostRam  # noqa: F401
 
-from of.field import (  # noqa: F401
-    CHECKPOINT_MAX_CHARS,
-    CHECKPOINT_MAX_LINES,
-    LEARNING_MAX_CHARS,
-    LEARNING_MAX_LINES,
-    LearningLint,
-    FIELD_SLAVE_MD,
-    MUTATING_COMMANDS,
-    MUTATING_COMMANDS_ORDER,
-    mutating_commands_prose,
-    PROTOCOL_SLAVE_MD,
-    PROTOCOL_WRITABLE_KEY,
-    PUBLIC_SCHEMA_FILES,
-    PULSE_QUIET_SECONDS,
-    PULSE_STALE_MINUTES,
-    REDACTED,
-    RETENTION_SECONDS,
-    ROLE_CONTRACTS,
-    apply_field_retention,
-    ArgvRedact,
-    argv_preview,
-    artifact_generation,
-    default_order,
-    default_state,
-    default_worktree_path,
-    dump_json,
-    field_lock,
-    ActiveField,
-    AuditPressure,
-    ClosedScratch,
-    DoctorSkew,
-    FieldRoster,
-    PackRoster,
-    RootStub,
-    FieldSignal,
-    OrphanPacked,
-    PackedAge,
-    SpawnRecord,
-    SkillVersionSkew,
-    find_root,
-    installed_version,
-    load_json,
-    load_order,
-    load_state,
-    load_wave_report,
-    child_pulse_verdict,
-    CollectReady,
-    DeadStartedOnly,
-    EscalateUnblock,
-    LiveQuietStuck,
-    QuotaExhausted,
-    next_legal_action,
-    open_backlog,
-    parse_utc,
-    proc_pcpu,
-    pulse_verdict,
-    redact_text,
-    repo_newest_mtime,
-    require_nonsymlink_kernel_root,
-    require_public_schema,
-    save_order,
-    save_state,
-    save_worktrees,
-    session_path,
-    sha256_text,
-    utc_now,
-    schema_unknown_keywords,
-    validate_order,
-    validate_schema,
-    validate_state,
-    validate_wave_report,
-    wave_dir,
-    write_phase_md,
-)
+def __getattr__(name: str):
+    if name.startswith("__"):
+        raise AttributeError(name)
+    try:
+        module = importlib.import_module(f"of.{name}")
+    except ModuleNotFoundError:
+        module = None
+    if module is not None:
+        globals()[name] = module
+        return module
+    for module_name in _OWNERS:
+        module = importlib.import_module(module_name)
+        if hasattr(module, name):
+            value = getattr(module, name)
+            globals()[name] = value
+            return value
+    raise AttributeError(f"module 'of' has no attribute {name!r}")
 
-from of.spec import (  # noqa: F401
-    ContractSurface,
-    PrimarySource,
-    WebhookPair,
-    REQ_ID_RE,
-    apply_requirement_patches,
-    classify_requirement_prefix,
-    extract_requirements_from_spec,
-    looks_like_deictic_brief,
-    merge_extracted_requirements,
-    requirement_counts,
-    requirement_coverage_errors,
-    requirement_is_pair,
-    OutsideVerifier,
-    requirement_surface,
-    spec_bytes_hash,
-    SpecDiff,
-    spec_diff_lines,
-)
 
-from of.receipt import EvidenceReceipt  # noqa: F401
-
-from of.pack import (  # noqa: F401
-    PACKET_IDENTITY_FIELDS,
-    SLICE_WARN_CHARS,
-    OwnsPathCoverage,
-    ReviewScope,
-    SharedWorktree,
-    SliceLint,
-    completed_children,
-    in_flight_children,
-    owns_paths_overlap,
-    packet_digest,
-    order_bind_digest,
-    packet_is_stale,
-    PacketRevStale,
-    CloseEvidence,
-    CodexNullOmit,
-    OwnedWrite,
-    ResidualQuality,
-    render_prompt,
-    slave_md,
-    slave_md_path,
-    validate_packet,
-    validate_residual,
-)
-
-from of.regime import (  # noqa: F401
-    DoneWhenLint,
-    PlanCoverage,
-    PlanDocSync,
-    PlanIngress,
-    PlanWriteBack,
-    RunbookPath,
-    REGIMES,
-    UNCERTAINTY_SCALE_OUT_FLOOR,
-    _select_regime,
-    apply_patches,
-    closed_phases,
-    decide_regime,
-    HostWriteDenial,
-    done_when_closed,
-    hold_if_partial_in_flight,
-    landed_complete_in_flight_reason,
-    done_when_for,
-    done_when_tag,
-    mark_done_when_closed,
-    mission_done_when,
-    IntegrationDigest,
-    phase_done_when,
-    phase_transition_errors,
-    wave_report_covers_packets,
-)
-
-from of.cli import (  # noqa: F401
-    EVAL_UNITTEST_MODULES,
-    CloseChecklist,
-    CloseProof,
-    ContrastDiff,
-    ContrastReport,
-    EvaluatorPacket,
-    ReviewAttackers,
-    ReviewWitness,
-    HandoffReport,
-    DriveAfterIntegrate,
-    ObservationPack,
-    InFlightSignal,
-    PulseProgress,
-    StatusReport,
-    pulse_once,
-    resume_next_lines,
-)
-from of.cli.eval_cmd import *  # noqa: F401,F403
+def __dir__() -> list[str]:
+    names = set(globals())
+    for module_name in _OWNERS:
+        module = importlib.import_module(module_name)
+        names.update(dir(module))
+    return sorted(names)

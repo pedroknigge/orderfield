@@ -8,37 +8,100 @@ FieldRetain. Remaining size is this owner, not a leftover god-module.
 """
 from __future__ import annotations
 
-try:
-    import fcntl
-except ImportError:  # Windows has no fcntl
-    fcntl = None
-    import msvcrt
-import errno
-import hashlib
 import json
-import math
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import uuid
 from contextlib import contextmanager, nullcontext
-from contextvars import ContextVar
-from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from of.process_origin import (
-    _proc_exec_environ, _proc_ppid, _proc_sid, _proc_starttime,
+from of.process_origin import (  # noqa: F401 — kernel re-export surface
+    _proc_starttime,
     host_id, parse_lstart, proc_start_epoch,
 )
 from of.process_origin import proc_pcpu as proc_pcpu  # noqa: F401
+from of.errors import die
+from of.fs import (  # noqa: F401 — kernel re-export surface
+    FieldLockBusy,
+    _lock_owner_text,
+    _open_lock,
+    _symlink_component,
+    append_field_text,
+    create_private_nofollow,
+    dump_bytes,
+    flock_acquire,
+    flock_release,
+    flock_wait,
+    require_nonsymlink_kernel_root,
+    require_physical_under,
+    safe_relative_path,
+    verify_no_symlink_under,
+    write_field_bytes,
+)
+from of.events import (  # noqa: F401 — kernel re-export surface
+    WARNING_MESSAGE_MAX_CHARS,
+    bounded_warning_message,
+    emit_event,
+    json_events_enabled,
+    set_json_events,
+    warn_oserror,
+)
+from of.jsonutil import _read_json_object, json_payload_bytes
+from of.wal import (  # noqa: F401 — kernel re-export surface
+    FieldWal,
+    dump_json,
+    dump_text,
+    ensure_committed_field_view,
+    field_generation,
+    field_inflight_bytes,
+    field_is_file,
+    field_read_bytes,
+    field_read_text,
+    load_json,
+    recover_field_wal,
+    try_load_json,
+    wal_current_path,
+    wal_home,
+    wal_staged_items,
+)
+from of.home import (  # noqa: F401 — kernel re-export surface
+    FIELD_ID_RE,
+    FIELD_SPEC_MD,
+    _active_field_home,
+    _field_tree_at,
+    bound_field_home,
+    clear_field_home,
+    field_home,
+    field_is_open,
+    field_lock_path,
+    field_rel,
+    fields_dir,
+    find_root,
+    kernel_repo_root,
+    of_dir,
+    order_path,
+    origin_session_id,
+    physical_artifact_path,
+    physical_field_rel,
+    require_field_id,
+    requirements_path,
+    session_path,
+    set_field_home,
+    skill_root,
+    spec_log_dir,
+    spec_path,
+    state_path,
+    using_field_home,
+    wave_dir,
+    wave_numbers,
+    worktrees_path,
+)
 from of.redact import (  # noqa: F401 — kernel re-export surface
     APPROVAL_FLAG_NAMES,
     APPROVAL_REDACTED,
@@ -49,6 +112,29 @@ from of.redact import (  # noqa: F401 — kernel re-export surface
     SECRET_FLAG_NAMES,
     redact_text,
 )
+from of.spawn_registry import (  # noqa: F401 — kernel re-export surface
+    OF_CHILD_ENV,
+    _ANCESTRY_UNBOUNDED,
+    _MAX_SPAWN_ANCESTORS,
+    OF_SPAWN_REGISTRY_ENV,
+    _load_spawn_registry_unlocked,
+    register_spawned_child,
+    spawn_registry_path,
+    spawned_child_id,
+)
+from of.schema import (  # noqa: F401 — kernel re-export surface
+    PUBLIC_SCHEMA_FILES,
+    SCHEMA_ANNOTATIONS,
+    SCHEMA_APPLICATORS,
+    SchemaHomeHint,
+    _load_public_schema,
+    _schema_types,
+    require_public_schema,
+    schema_unknown_keywords,
+    validate_public_schema,
+    validate_schema,
+)
+from of.timeutil import fmt_age, parse_utc, utc_now
 
 
 PHASES = ["explore", "cut", "build", "verify", "deliver"]
@@ -88,45 +174,10 @@ ROLE_CONTRACTS = {
 CHECKPOINT_MAX_CHARS = 2000
 CHECKPOINT_MAX_LINES = 24
 LIST_DEFAULT_LIMIT = 32  # of learn --list / of worktree list / of fields; --all prints the rest
-WARNING_MESSAGE_MAX_CHARS = 400  # SWALLOW-001: one stderr line, no secrets/home
 PULSE_QUIET_SECONDS = 300
 PULSE_STALE_MINUTES = 30.0
-PUBLIC_SCHEMA_FILES = (
-    "order.schema.json",
-    "state.schema.json",
-    "packet.schema.json",
-    "residual.schema.json",
-    "residual.codex.schema.json",
-    "session.schema.json",
-    "wave-report.schema.json",
-    "requirements.schema.json",
-    "learning.schema.json",
-)
 # Draft 2020-12 keywords validate_schema enforces. Public schemas may
 # also carry annotations. A keyword outside both sets is dual-truth.
-SCHEMA_APPLICATORS = frozenset(
-    {
-        "type",
-        "const",
-        "enum",
-        "minLength",
-        "maxLength",
-        "pattern",
-        "minimum",
-        "maximum",
-        "minItems",
-        "uniqueItems",
-        "items",
-        "required",
-        "additionalProperties",
-        "properties",
-        "patternProperties",
-        "anyOf",
-    }
-)
-SCHEMA_ANNOTATIONS = frozenset(
-    {"$schema", "$id", "title", "description", "default"}
-)
 LEARNING_SOURCE_LEADER = "leader"
 LEARNING_SOURCE_CHILD = "child"
 LEARNING_SOURCE_UNAUTHENTICATED = "unauthenticated"
@@ -150,7 +201,6 @@ PULSE_PRUNE_DIRS = {
 }
 SESSION_FORBIDDEN = ".orderfield/session.json"
 FIELD_SLAVE_MD = ".orderfield/SLAVE.md"
-FIELD_SPEC_MD = ".orderfield/SPEC.md"
 FIELD_REQUIREMENTS_JSON = ".orderfield/REQUIREMENTS.json"
 FIELD_LOCK_WAIT_SECONDS = 10.0
 # Source of truth for the CLI field.lock wrapper. Docs must quote this order.
@@ -185,11 +235,6 @@ def mutating_commands_prose() -> str:
     """Stable lock-set list for architecture / README / principles."""
     return ", ".join(f"`{name}`" for name in MUTATING_COMMANDS_ORDER)
 OF_FIELD_ENV = "OF_FIELD"
-OF_CHILD_ENV = "OF_CHILD"
-OF_SPAWN_REGISTRY_ENV = "OF_SPAWN_REGISTRY"
-_SPAWN_REGISTRY_TTL_S = 24 * 3600
-_SPAWN_REGISTRY_MAX = 1024
-FIELD_ID_RE = re.compile(r"^ord_[0-9a-f]{8}$")
 ROSTER_EXIT = 2
 # Commands that resolve a field before running. init/new/fields manage the roster
 # themselves; detect/eval/doctor do not need a live ORDER. Doctor is tree-wide
@@ -232,9 +277,6 @@ _LEGACY_FIELD_FILES = (
     "ingest.md",
 )
 _LEGACY_FIELD_DIRS = ("waves", "work", "spec-log", "learnings")
-_active_field_home: ContextVar[Path | None] = ContextVar(
-    "of_field_home", default=None
-)
 # Frozen protocol keys. Terminology migration may map aliases onto these;
 # it must not rename them without a versioned migration of its own.
 PROTOCOL_WRITABLE_KEY = "writable_by_slaves"
@@ -269,59 +311,16 @@ def _set_held_field_lock(path: Path | None) -> None:
         _HELD_FIELD_LOCK = next(iter(_HELD_FIELD_LOCKS_BY_THREAD.values()), None)
 
 
-def utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def skill_root() -> Path:
-    return Path(__file__).resolve().parents[2]
 
 
-def kernel_repo_root() -> Path:
-    return skill_root()
 
 
-def _field_tree_at(path: Path) -> bool:
-    """True when this directory holds a legacy ORDER or a nested field home."""
-    of = path / ".orderfield"
-    if (of / "ORDER.json").is_file():
-        return True
-    fields = of / "fields"
-    if not fields.is_dir():
-        return False
-    try:
-        children = fields.iterdir()
-    except OSError:
-        return False
-    return any(
-        child.is_dir() and (child / "ORDER.json").is_file() for child in children
-    )
 
 
-def find_root(start: Path | None = None) -> Path:
-    cur = (start or Path.cwd()).resolve()
-    for p in [cur, *cur.parents]:
-        if _field_tree_at(p):
-            parent = next((q for q in p.parents if _field_tree_at(q)), None)
-            if parent is not None:
-                die(
-                    f"ambiguous root: {p / '.orderfield'} is inside "
-                    f"{parent / '.orderfield'}; cd to the project root "
-                    "or of migrate",
-                    kind="root-stub",
-                )
-            return p
-        if (p / ".git").exists():
-            return p
-    return cur
 
 
-def of_dir(root: Path | None = None) -> Path:
-    return (root or find_root()) / ".orderfield"
-
-
-def fields_dir(root: Path | None = None) -> Path:
-    return of_dir(root) / "fields"
 
 
 class ActiveField:
@@ -601,30 +600,10 @@ class RootStub:
         shutil.move(str(src), str(dest))
 
 
-def bound_field_home() -> Path | None:
-    """Context-bound field home, or None when bind did not select one."""
-    return _active_field_home.get()
 
 
-def field_home(root: Path | None = None) -> Path:
-    """Active field directory: legacy `.orderfield/` or `.orderfield/fields/<id>/`."""
-    override = _active_field_home.get()
-    if override is not None:
-        return override
-    return of_dir(root)
 
 
-def set_field_home(path: Path) -> None:
-    _active_field_home.set(path)
-
-
-@contextmanager
-def using_field_home(path: Path) -> Any:
-    token = _active_field_home.set(path)
-    try:
-        yield
-    finally:
-        _active_field_home.reset(token)
 
 
 def _activate_field_home(
@@ -643,17 +622,6 @@ def _activate_field_home(
         else:
             print(f"field={fid} bound_by={by}", file=sys.stderr)
     return home
-
-
-def clear_field_home() -> None:
-    _active_field_home.set(None)
-
-
-def require_field_id(text: str) -> str:
-    fid = str(text or "").strip()
-    if not FIELD_ID_RE.match(fid):
-        die(f"invalid field id {text!r}; expected ord_<8 hex>")
-    return fid
 
 
 def list_field_homes(root: Path | None = None) -> list[tuple[str, Path, dict[str, Any]]]:
@@ -676,17 +644,6 @@ def list_field_homes(root: Path | None = None) -> list[tuple[str, Path, dict[str
         if fid not in seen:
             out.append((fid, of, data))
     return out
-
-
-def field_is_open(order: dict[str, Any]) -> bool:
-    return not bool(order.get("spec_closed"))
-
-
-def origin_session_id(order: dict[str, Any]) -> str:
-    origin = order.get("origin")
-    if not isinstance(origin, dict):
-        return ""
-    return str(origin.get("session_id") or "").strip()
 
 
 class NestedField:
@@ -780,435 +737,6 @@ class NestedField:
         return None
 
 
-class FieldRoster:
-    """Sibling-field list. ACTIVE marker, open/closed, packed-age, epic vs patch.
-
-    Disk contract is unchanged: `.orderfield/fields/<id>/` + `.orderfield/ACTIVE`.
-    `of new` is an unrelated epic. `of new --parent` is a phase of that epic.
-    Same product is `of patch` / `of spec --amend`.
-    Open packs across homes are `PackRoster` on the same `of fields` verb.
-    """
-
-    CHOOSE = (
-        "of new = unrelated epic; of new --parent = phase of ACTIVE; "
-        "same product = of patch | of spec --amend; attach = --field"
-    )
-
-    @staticmethod
-    def choose_line() -> str:
-        return "choose        " + FieldRoster.CHOOSE
-
-    @staticmethod
-    def new_note() -> str:
-        return (
-            "note          sibling field (unrelated epic). "
-            "same product = of patch | of spec --amend"
-        )
-
-    @staticmethod
-    def _truncate_mission(order: dict[str, Any]) -> str:
-        mission = str(order.get("mission") or "").replace("\n", " ").strip()
-        if len(mission) > 60:
-            return mission[:57] + "..."
-        return mission
-
-    @staticmethod
-    def _origin_extra(order: dict[str, Any]) -> str:
-        extra = ""
-        raw = order.get("origin")
-        if isinstance(raw, dict) and raw.get("harness"):
-            extra = f"  {raw.get('harness')}"
-        origin = origin_session_id(order)
-        if origin:
-            extra += f" [{origin}]"
-        parent = NestedField.id_of(order)
-        if parent:
-            extra += f"  parent={parent}"
-        return extra
-
-    FIRST_HOME = "first"
-
-    @staticmethod
-    def _home_rel(home: Path) -> str:
-        # Top-level `.orderfield/ORDER.json` is the first-home layout, not a
-        # leftover stub. `legacy` stays an internal kind; the roster label
-        # must not read as stale.
-        return home.name if home.name != ".orderfield" else FieldRoster.FIRST_HOME
-
-    @staticmethod
-    def _home_facts(
-        home: Path, order: dict[str, Any], *, now: float | None = None
-    ) -> dict[str, Any]:
-        state = _read_json_object(home / "state.json") or {}
-        try:
-            wave = int(state.get("wave") or 1)
-        except (TypeError, ValueError):
-            wave = 1
-        pdir = home / f"waves/{wave:03d}/packets"
-        packed_at: float | None = None
-        packet_count = 0
-        if pdir.is_dir():
-            try:
-                packet_paths = list(pdir.glob("*.json"))
-            except OSError:
-                packet_paths = []
-            for path in packet_paths:
-                packet_count += 1
-                data = _read_json_object(path) or {}
-                ts = parse_utc(data.get("packed_at"))
-                if ts is not None and (packed_at is None or ts > packed_at):
-                    packed_at = ts
-        activity = FieldSignal.activity_ts(state)
-        age_ts = packed_at if packed_at is not None else activity
-        clock = now if now is not None else time.time()
-        age_seconds = (clock - age_ts) if age_ts is not None else None
-        signal_age = (clock - activity) if activity is not None else None
-        signal = FieldSignal.verdict(
-            spec_closed=bool(order.get("spec_closed")),
-            packet_count=packet_count,
-            age_seconds=signal_age,
-        )
-        return {
-            "wave": wave,
-            "age": fmt_age(age_seconds) if age_seconds is not None else "-",
-            "signal": signal,
-            "phase": str(order.get("phase") or "-"),
-        }
-
-    @staticmethod
-    def sort_homes(
-        homes: list[tuple[str, Path, dict[str, Any]]],
-        active_id: str | None,
-    ) -> list[tuple[str, Path, dict[str, Any]]]:
-        def key(row: tuple[str, Path, dict[str, Any]]) -> tuple[int, int, str]:
-            fid, _home, order = row
-            return (
-                0 if active_id and fid == active_id else 1,
-                0 if field_is_open(order) else 1,
-                fid,
-            )
-
-        return sorted(homes, key=key)
-
-    @staticmethod
-    def format_lines(
-        homes: list[tuple[str, Path, dict[str, Any]]],
-        *,
-        root: Path | None = None,
-        active_id: str | None = None,
-        open_only: bool = False,
-        show_all: bool = False,
-        cursor: str = "",
-        limit: int | None = None,
-        now: float | None = None,
-        choose: bool = True,
-    ) -> list[str]:
-        if active_id is None:
-            active_id = ActiveField.read(root)
-        open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
-        closed_n = len(homes) - open_n
-        rows = FieldRoster.sort_homes(homes, active_id)
-        if open_only:
-            rows = [row for row in rows if field_is_open(row[2])]
-        page, next_cursor, remaining = FieldLearnings.page(
-            rows,
-            show_all=show_all,
-            cursor=cursor,
-            limit=limit,
-            id_of=lambda row: str(row[0]),
-        )
-        lines = [f"fields        {len(homes)}  open {open_n}  closed {closed_n}"]
-        if root is not None:
-            archived_n = FieldRetain.archive.count(root)
-            if archived_n:
-                lines.append(FieldRetain.archive.roster_line(root, archived_n))
-        for fid, home, order in page:
-            facts = FieldRoster._home_facts(home, order, now=now)
-            if facts["signal"]:
-                state = str(facts["signal"])
-            elif field_is_open(order):
-                state = "open"
-            else:
-                state = "closed"
-            mark = "*" if active_id and fid == active_id else " "
-            extra = FieldRoster._origin_extra(order)
-            mission = FieldRoster._truncate_mission(order)
-            rel = FieldRoster._home_rel(home)
-            lines.append(
-                f"  {fid}  {mark}{state:<9} {facts['phase']:<8} "
-                f"w{facts['wave']}  {facts['age']:<7} {rel}{extra}  {mission}"
-            )
-        lines.extend(
-            PackRoster.format_lines(
-                homes, root=root, active_id=active_id, now=now
-            )
-        )
-        if active_id:
-            lines.append(f"active        {active_id}")
-        if choose and homes:
-            lines.append(FieldRoster.choose_line())
-        cont = FieldLearnings.format_continuation(next_cursor, remaining)
-        if cont:
-            lines.append(cont)
-        return lines
-
-    @staticmethod
-    def print(
-        homes: list[tuple[str, Path, dict[str, Any]]],
-        **kwargs: Any,
-    ) -> None:
-        for line in FieldRoster.format_lines(homes, **kwargs):
-            print(line)
-
-    @staticmethod
-    def die(
-        homes: list[tuple[str, Path, dict[str, Any]]],
-        detail: str,
-    ) -> None:
-        FieldRoster.print(homes)
-        print("next          PICK --field <id> | of new")
-        die(detail, code=ROSTER_EXIT)
-
-
-class PackRoster:
-    """Open packs (residual MISSING, or leftover residual under a live spawn)
-    across sibling fields.
-
-    Reuses `list_field_homes`, `field_is_open`, `DoctorSkew.wave_packet_files`,
-    `DoctorSkew.residual_missing`, and `PackedAge.age_seconds`. No second
-    ledger. Closed-field leftovers are orphans (`of retain` / `of gc`), not
-    this roster. `of status --json` stays one bound field.
-    """
-
-    KIND = "fields"
-
-    @staticmethod
-    def rows(
-        homes: list[tuple[str, Path, dict[str, Any]]],
-        *,
-        root: Path | None = None,
-        active_id: str | None = None,
-        now: float | None = None,
-    ) -> list[dict[str, Any]]:
-        clock = now if now is not None else time.time()
-        if active_id is None and root is not None:
-            active_id = ActiveField.read(root)
-        out: list[dict[str, Any]] = []
-        for fid, home, order in FieldRoster.sort_homes(homes, active_id):
-            if not field_is_open(order):
-                continue
-            wave, files = DoctorSkew.wave_packet_files(home)
-            for path, pkt in files:
-                cid = str(pkt.get("child_id") or path.stem)
-                spawn_path = home / f"waves/{int(wave):03d}/spawns/{cid}.json"
-                if (
-                    not DoctorSkew.residual_missing(home, pkt, wave)
-                    and not SpawnRecord.unsettled_at(spawn_path)
-                ):
-                    continue
-                age = PackedAge.age_seconds(pkt, clock)
-                packet_rel = (
-                    field_rel(root, path) if root is not None else path.as_posix()
-                )
-                out.append(
-                    {
-                        "field": fid,
-                        "active": bool(active_id and fid == active_id),
-                        "child_id": cid,
-                        "wave": int(wave),
-                        "role": str(pkt.get("role") or "-"),
-                        "residual": "MISSING",
-                        "age_s": int(age) if age is not None else None,
-                        "packet": packet_rel,
-                    }
-                )
-        return out
-
-    @staticmethod
-    def format_lines(
-        homes: list[tuple[str, Path, dict[str, Any]]],
-        *,
-        root: Path | None = None,
-        active_id: str | None = None,
-        now: float | None = None,
-    ) -> list[str]:
-        packs = PackRoster.rows(
-            homes, root=root, active_id=active_id, now=now
-        )
-        lines = [f"packs         {len(packs)}  in-flight"]
-        for row in packs:
-            raw_age = row.get("age_s")
-            age = fmt_age(float(raw_age)) if raw_age is not None else "-"
-            lines.append(
-                f"  {row['field']}  w{row['wave']}  {row['child_id']}  "
-                f"{row['role']}  MISSING  {age}"
-            )
-        return lines
-
-    @staticmethod
-    def document(
-        root: Path,
-        homes: list[tuple[str, Path, dict[str, Any]]] | None = None,
-        *,
-        now: float | None = None,
-    ) -> dict[str, Any]:
-        if homes is None:
-            homes = list_field_homes(root)
-        active_id = ActiveField.read(root)
-        open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
-        packs = PackRoster.rows(
-            homes, root=root, active_id=active_id, now=now
-        )
-        return {
-            "v": 1,
-            "ok": True,
-            "kind": PackRoster.KIND,
-            "count": len(homes),
-            "open": open_n,
-            "closed": len(homes) - open_n,
-            "archived": FieldRetain.archive.count(root),
-            "active": active_id,
-            "in_flight": len(packs),
-            "packs": packs,
-        }
-
-    @staticmethod
-    def machine(doc: dict[str, Any]) -> dict[str, Any]:
-        packs = [
-            {
-                "field": str(row.get("field") or ""),
-                "active": bool(row.get("active")),
-                "child_id": str(row.get("child_id") or "?"),
-                "wave": int(row.get("wave") or 0),
-                "role": str(row.get("role") or "-"),
-                "residual": "MISSING",
-                "age_s": (
-                    int(row["age_s"])
-                    if isinstance(row.get("age_s"), int)
-                    else None
-                ),
-                "packet": str(row.get("packet") or ""),
-            }
-            for row in (doc.get("packs") or [])
-            if isinstance(row, dict)
-        ]
-        return {
-            "v": 1,
-            "ok": bool(doc.get("ok")),
-            "kind": str(doc.get("kind") or PackRoster.KIND),
-            "count": int(doc.get("count") or 0),
-            "open": int(doc.get("open") or 0),
-            "closed": int(doc.get("closed") or 0),
-            "archived": int(doc.get("archived") or 0),
-            "active": doc.get("active"),
-            "in_flight": int(doc.get("in_flight") or len(packs)),
-            "packs": packs,
-        }
-
-    @staticmethod
-    def event_fields(doc: dict[str, Any]) -> dict[str, Any]:
-        payload = PackRoster.machine(doc)
-        payload.pop("v", None)
-        return payload
-
-
-def print_field_roster(
-    homes: list[tuple[str, Path, dict[str, Any]]],
-    **kwargs: Any,
-) -> None:
-    FieldRoster.print(homes, **kwargs)
-
-
-def die_field_roster(
-    homes: list[tuple[str, Path, dict[str, Any]]],
-    detail: str,
-) -> None:
-    FieldRoster.die(homes, detail)
-
-
-def bind_active_field(
-    root: Path,
-    field_id: str | None = None,
-    *,
-    cmd: str = "",
-) -> Path | None:
-    """Resolve the field this process operates on. None = caller prints a roster.
-
-    Order: explicit `--field` / OF_FIELD, origin session, `.orderfield/ACTIVE`,
-    then unique home. A leftover top-level ORDER stub is ignored for auto-bind
-    when `fields/<id>/` homes exist. `learn` returns None when no open home
-    remains so `--list` can read the protocol store (2+ closed is not ambiguous).
-
-    Binding never writes ACTIVE (init, new and `of fields --use` do).
-    With 2+ open fields and OF_FIELD_STRICT=1 a mutating verb needs --field /
-    OF_FIELD / a session match: the shared ACTIVE pointer is not consent to
-    write a mission.
-    In a multi-field tree every mutating bind prints ``field=<id>`` on stderr.
-    """
-    explicit = (field_id or os.environ.get(OF_FIELD_ENV) or "").strip() or None
-    homes = list_field_homes(root)
-    if explicit:
-        RootStub.refuse_field(root, explicit)
-        for fid, home, _order in homes:
-            if fid == explicit:
-                if home.is_symlink():
-                    die(f"unsafe field root {home}: kernel artifact root is a symlink")
-                by = "--field" if field_id else OF_FIELD_ENV
-                return _activate_field_home(root, home, cmd, fid, by)
-        FieldRetain.archive.refuse_live(root, explicit)
-        die(f"unknown field {explicit}")
-    if not homes:
-        return None
-    session = (os.environ.get("OF_SESSION_ID") or "").strip()
-    origin_hits: list[tuple[str, Path, dict[str, Any]]] = []
-    for fid, home, order in homes:
-        if session and field_is_open(order) and origin_session_id(order) == session:
-            origin_hits.append((fid, home, order))
-    if len(origin_hits) == 1:
-        fid, home, _order = origin_hits[0]
-        return _activate_field_home(root, home, cmd, fid, "session")
-    open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
-    pointed = ActiveField.read(root)
-    if pointed:
-        for fid, home, _order in homes:
-            if fid == pointed:
-                if home.is_symlink():
-                    die(f"unsafe field root {home}: kernel artifact root is a symlink")
-                if (
-                    cmd in FIELD_WRITE_COMMANDS
-                    and open_n > 1
-                    and os.environ.get(OF_FIELD_STRICT_ENV) == "1"
-                ):
-                    die_field_roster(
-                        homes,
-                        f"{open_n} open fields; of {cmd} needs --field <id> or "
-                        f"{OF_FIELD_ENV} (ACTIVE={fid} is a read default, not "
-                        "consent to write)",
-                    )
-                return _activate_field_home(root, home, cmd, fid, "ACTIVE")
-    of = of_dir(root)
-    nested = [(fid, home, order) for fid, home, order in homes if home != of]
-    candidates = nested if nested else homes
-    if len(candidates) == 1:
-        fid, home, _order = candidates[0]
-        return _activate_field_home(root, home, cmd, fid, "unique")
-    open_homes = [
-        (fid, home, order) for fid, home, order in candidates if field_is_open(order)
-    ]
-    if len(open_homes) == 1:
-        fid, home, _order = open_homes[0]
-        return _activate_field_home(root, home, cmd, fid, "unique-open")
-    if cmd in {"resume", "status", "pulse", "fields", "gc", "retain"}:
-        return None
-    if cmd == "learn" and not open_homes:
-        return None
-    die_field_roster(
-        homes,
-        "multiple fields; of <verb> --field <id> or of --field <id> <verb> (of fields to list)",
-    )
-    return None
-
-
 def promote_legacy_layout(root: Path) -> Path | None:
     """Move a top-level ORDER.json field into `.orderfield/fields/<id>/`.
 
@@ -1282,290 +810,6 @@ def promote_legacy_layout(root: Path) -> Path | None:
     print(f"promoted     {dest.relative_to(root)}")
     return dest
 
-
-def physical_field_rel(root: Path, canonical: str) -> str:
-    """Map a `.orderfield/...` contract path onto the active field home."""
-    prefix = ".orderfield/"
-    text = str(canonical or "")
-    if not text.startswith(prefix) or text.startswith(".orderfield/fields/"):
-        return text  # not a contract path, or already physical (idempotent)
-    home = field_home(root).resolve()
-    of = of_dir(root).resolve()
-    rest = text[len(prefix) :]
-    if home == of:
-        return text
-    try:
-        rel = home.relative_to(Path(root).resolve()).as_posix()
-    except ValueError:
-        return text
-    return f"{rel}/{rest}"
-
-
-def physical_artifact_path(
-    root: Path, canonical: str, label: str, *, reject_symlinks: bool = False
-) -> Path:
-    """Canonical `.orderfield/...` artifact -> absolute path at the physical
-    field home, containment-checked. The one composition every reader uses."""
-    return safe_relative_path(
-        root, physical_field_rel(root, canonical), label, reject_symlinks=reject_symlinks
-    )
-
-
-def order_path(root: Path | None = None) -> Path:
-    return field_home(root) / "ORDER.json"
-
-
-def state_path(root: Path | None = None) -> Path:
-    return field_home(root) / "state.json"
-
-
-def session_path(root: Path | None = None) -> Path:
-    return field_home(root) / "session.json"
-
-
-def field_lock_path(root: Path | None = None) -> Path:
-    return of_dir(root) / "field.lock"
-
-
-def spec_path(root: Path | None = None) -> Path:
-    return field_home(root) / "SPEC.md"
-
-
-def spec_log_dir(root: Path | None = None) -> Path:
-    return field_home(root) / "spec-log"
-
-
-def requirements_path(root: Path | None = None) -> Path:
-    return field_home(root) / "REQUIREMENTS.json"
-
-
-def sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def require_nonsymlink_kernel_root(root: Path) -> None:
-    """Reject a symlinked project or field root before any artifact write."""
-    project = Path(root)
-    if project.is_symlink():
-        die(f"unsafe project root {project}: kernel artifact root is a symlink")
-    field = project / ".orderfield"
-    if field.is_symlink():
-        die(f"unsafe field root {field}: kernel artifact root is a symlink")
-
-
-def die(msg: str, code: int = 1, *, kind: str | None = None) -> None:
-    """Deliberate refusal: one stderr line, exit `code`.
-
-    Plain mode prints `of: <msg>`, or `of: error: <kind>: <msg>` when `kind`
-    is set (LEARN-001 public CLI). Under --json / OF_JSON=1 the refusal is
-    the `error` event instead, so stderr stays machine-parseable.
-    """
-    message = redact_text(" ".join(str(msg).split()))
-    event_kind = kind or "refused"
-    if json_events_enabled():
-        # --json: stderr stays one JSON object per line; the refusal is the event.
-        emit_event(
-            "error",
-            ok=False,
-            kind=event_kind,
-            message=message,
-        )
-    elif kind:
-        print(f"of: error: {kind}: {redact_text(str(msg))}", file=sys.stderr)
-    else:
-        print(f"of: {redact_text(str(msg))}", file=sys.stderr)
-    raise SystemExit(code)
-
-
-# Walk far enough that a spawned harness pid stays in the ancestor chain even
-# behind a setsid + deeply nested descendant (the old cap of 32 let that chain
-# outrun the registry match and fail open to "leader").
-_MAX_SPAWN_ANCESTORS = 4096
-# Cap exhausted without reaching pid 1: ancestry is unproven, so treat the caller
-# as spawned (fail closed) rather than as the leader. Not a CHILD_ID_RE id, so the
-# leader-only guards still refuse.
-_ANCESTRY_UNBOUNDED = "<ancestry-unbounded>"
-
-
-def _marker_from_env_map(env: dict[str, str] | None) -> str | None:
-    if not env or OF_CHILD_ENV not in env:
-        return None
-    raw = str(env.get(OF_CHILD_ENV) or "").strip()
-    return raw or "<empty>"
-
-
-def spawn_registry_path() -> Path:
-    override = (os.environ.get(OF_SPAWN_REGISTRY_ENV) or "").strip()
-    if override:
-        return Path(override)
-    return Path.home() / ".cache" / "orderfield" / "spawn-registry.json"
-
-
-def _load_spawn_registry_unlocked(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file() or path.is_symlink():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeError):
-        return []
-    items = data.get("items") if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        return []
-    return [item for item in items if isinstance(item, dict)]
-
-
-@contextmanager
-def _spawn_registry_lock(path: Path) -> Any:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_name(path.name + ".lock")
-    with _open_lock(lock_path) as handle:
-        flock_wait(handle, FIELD_LOCK_WAIT_SECONDS, 0.01)
-        yield  # Closing the handle releases the OS lock.
-
-
-def register_spawned_child(
-    pid: int, child_id: str, *, session: bool = False
-) -> None:
-    """Record pid/starttime (and session-leader pid) so exec cannot drop OF_CHILD."""
-    pid_n = int(pid)
-    if pid_n <= 1:
-        return
-    cid = str(child_id or "").strip() or "<empty>"
-    starttime = _proc_starttime(pid_n)
-    now = time.time()
-    item = {
-        "pid": pid_n,
-        "starttime": starttime,
-        "session": bool(session),
-        "child_id": cid,
-        "recorded_at": now,
-    }
-    path = spawn_registry_path()
-    with _spawn_registry_lock(path):
-        if path.is_symlink():
-            raise OSError(f"unsafe spawn registry: {path}")
-        items = _load_spawn_registry_unlocked(path)
-        items = [
-            existing
-            for existing in items
-            if not (
-                int(existing.get("pid") or 0) == pid_n
-                and existing.get("starttime") == starttime
-            )
-        ]
-        items.append(item)
-        cutoff = now - _SPAWN_REGISTRY_TTL_S
-        kept: list[dict[str, Any]] = []
-        for existing in items:
-            try:
-                recorded = float(existing.get("recorded_at") or 0)
-            except (TypeError, ValueError):
-                continue
-            if recorded >= cutoff:
-                kept.append(existing)
-        payload = json.dumps({"v": 1, "items": kept[-_SPAWN_REGISTRY_MAX:]})
-        dump_bytes(path, payload.encode("utf-8"), skip_dir_fsync=True)
-
-
-def _registry_match_pid(
-    item: dict[str, Any], pid: int, starttime: str | None
-) -> bool:
-    if int(item.get("pid") or 0) != int(pid):
-        return False
-    recorded = item.get("starttime")
-    if recorded is None or starttime is None:
-        return False
-    return recorded == starttime
-
-
-def _registry_match_session(item: dict[str, Any], sid: int) -> bool:
-    if not item.get("session") or not sid:
-        return False
-    if int(item.get("pid") or 0) != int(sid):
-        return False
-    live = _proc_starttime(int(item["pid"]))
-    return live is None or live == item.get("starttime")
-
-
-def _registry_child_id_for_self() -> str | None:
-    path = spawn_registry_path()
-    try:
-        items = _load_spawn_registry_unlocked(path)
-    except OSError:
-        return None
-    if not items:
-        return None
-    my_pid = os.getpid()
-    my_start = _proc_starttime(my_pid)
-    my_sid = _proc_sid(0)
-    ancestors: list[tuple[int, str | None]] = []
-    pid = os.getppid()
-    seen = {my_pid}
-    for _ in range(_MAX_SPAWN_ANCESTORS):
-        if pid <= 1 or pid in seen:
-            break
-        seen.add(pid)
-        ancestors.append((pid, _proc_starttime(pid)))
-        pid = _proc_ppid(pid)
-    for item in items:
-        cid = str(item.get("child_id") or "").strip()
-        if not cid:
-            continue
-        if _registry_match_pid(item, my_pid, my_start):
-            return cid
-        if _registry_match_session(item, my_sid):
-            return cid
-        for anc_pid, anc_start in ancestors:
-            if _registry_match_pid(item, anc_pid, anc_start):
-                return cid
-    return None
-
-
-def _remember_spawned_self(child_id: str) -> None:
-    try:
-        session = bool(_proc_sid(0) == os.getpid())
-        register_spawned_child(os.getpid(), child_id, session=session)
-    except Exception:
-        return
-
-
-def spawned_child_id() -> str | None:
-    """Spawned identity. Missing live OF_CHILD is not proof of leader.
-
-    LEARN-002: pid/starttime registry (survives exec) plus ancestor exec-env.
-    Inspection failure is not a spawned-context signal.
-    """
-    if OF_CHILD_ENV in os.environ:
-        raw = str(os.environ.get(OF_CHILD_ENV) or "").strip()
-        live = raw or "<empty>"
-        _remember_spawned_self(live)
-        return live
-    self_exec = _marker_from_env_map(_proc_exec_environ(os.getpid()))
-    if self_exec:
-        _remember_spawned_self(self_exec)
-        return self_exec
-    registered = _registry_child_id_for_self()
-    if registered:
-        return registered
-    sid = _proc_sid(0)
-    if sid and sid != os.getpid():
-        inherited = _marker_from_env_map(_proc_exec_environ(sid))
-        if inherited:
-            _remember_spawned_self(inherited)
-            return inherited
-    pid = os.getppid()
-    seen = {os.getpid()}
-    for _ in range(_MAX_SPAWN_ANCESTORS):
-        if pid <= 1 or pid in seen:
-            return None
-        seen.add(pid)
-        inherited = _marker_from_env_map(_proc_exec_environ(pid))
-        if inherited:
-            return inherited
-        pid = _proc_ppid(pid)
-    return _ANCESTRY_UNBOUNDED
-
-
 def persist_learning_source() -> str:
     """Who may be stamped on a new learning.
 
@@ -1595,390 +839,43 @@ def refuse_child_forge(action: str) -> None:
         )
 
 
-_JSON_EVENTS = False
 
 
-def set_json_events(enabled: bool) -> None:
-    global _JSON_EVENTS
-    _JSON_EVENTS = bool(enabled)
 
 
-def json_events_enabled() -> bool:
-    return bool(_JSON_EVENTS or os.environ.get("OF_JSON") == "1")
 
 
-def emit_event(event: str, **fields: Any) -> None:
-    """Optional machine-readable line on stderr when --json or OF_JSON=1."""
-    if not json_events_enabled():
-        return
-    payload = {"event": event, **fields}
-    print(json.dumps(payload, sort_keys=True), file=sys.stderr)
 
 
-def bounded_warning_message(text: str) -> str:
-    """One line, no secrets, no home layout. JSON events stay parseable."""
-    message = " ".join(str(text).split())
-    home = str(Path.home())
-    if home and home != "/":
-        message = message.replace(home, "~")
-    message = redact_text(message)
-    if len(message) > WARNING_MESSAGE_MAX_CHARS:
-        message = message[: WARNING_MESSAGE_MAX_CHARS - 1] + "…"
-    return message
 
 
-def warn_oserror(kind: str, exc: OSError) -> None:
-    """SWALLOW-001: bounded non-secret warning instead of a silent OSError.
-
-    ENOENT stays silent (vanished path between exists and the op). Message
-    is class + strerror + errno — not filename, not home, not secrets.
-    """
-    if exc.errno == errno.ENOENT:
-        return
-    bits = [exc.__class__.__name__]
-    if exc.strerror:
-        bits.append(exc.strerror)
-    if exc.errno is not None:
-        bits.append(f"errno={exc.errno}")
-    message = bounded_warning_message(" ".join(bits))
-    if json_events_enabled():
-        emit_event("warning", ok=True, kind=kind, message=message)
-        return
-    print(f"of: warning: {message}", file=sys.stderr)
 
 
-def json_payload_bytes(data: Any) -> bytes:
-    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _field_base_for(path: Path) -> Path | None:
-    """The nearest enclosing ``.orderfield`` directory of ``path`` (the field home),
-    or ``None`` when ``path`` is not under one. Uses the deepest ``.orderfield``
-    component so a nested field binds to its own home."""
-    parts = path.parts
-    for i in range(len(parts) - 1, -1, -1):
-        if parts[i] == ".orderfield":
-            return Path(*parts[: i + 1])
-    return None
-
-
-def dump_bytes(
-    path: Path,
-    payload: bytes,
-    skip_dir_fsync: bool = False,
-    *,
-    durable: bool = False,
-) -> None:
-    """Durably replace a file without exposing a partial write. Per-file fsync+replace.
-
-    durable=True is the power-loss barrier (F_FULLFSYNC on darwin) for the
-    few pointer files nothing re-derives (ACTIVE, a restore). Live caches
-    of a committed generation stay plain fsync: CURRENT is the truth and
-    the next command re-materializes them.
-    """
-    from of.wal import durable_fsync
-
-    sync = durable_fsync if durable else os.fsync
-    base = _field_base_for(path)
-    if base is not None:
-        # The target is under a child-writable .orderfield/; refuse a planted
-        # symlink at the leaf or any parent so the write cannot land outside it.
-        verify_no_symlink_under(base, path)
-    else:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            sync(handle.fileno())
-        os.replace(str(tmp), str(path))
-        if not skip_dir_fsync:
-            try:
-                dir_fd = os.open(str(path.parent), os.O_RDONLY)
-            except OSError:
-                dir_fd = None
-            if dir_fd is not None:
-                try:
-                    sync(dir_fd)
-                finally:
-                    os.close(dir_fd)
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
-
-
-def verify_no_symlink_under(base: Path, target: Path) -> Path:
-    """Refuse any symlink between ``base`` and ``target`` (leaf included), creating
-    missing intermediate directories as real dirs. ``target`` must be lexically under
-    ``base``. Returns the verified leaf. A child can write ``.orderfield/`` and plant a
-    symlink there; this keeps a leader write from following it outside the field.
-
-    ``base`` is the caller's already-containment-checked path and is used as given
-    (not re-resolved), so ``target`` stays lexically under it on symlinked prefixes
-    such as macOS ``/var`` -> ``/private/var``."""
-    if base.is_symlink():
-        die(f"unsafe field write: base {base} is a symlink")
-    base.mkdir(parents=True, exist_ok=True)
-    if base.is_symlink() or not base.is_dir():
-        die(f"unsafe field write: base {base} is not a real directory")
-    try:
-        rel = target.relative_to(base)
-    except ValueError:
-        die(f"unsafe field write: {target} is not under {base}")
-    if not rel.parts or any(part in ("", ".", "..") for part in rel.parts):
-        die(f"unsafe field write: {target!r} is not a canonical path under {base}")
-    cur = base
-    for part in rel.parts[:-1]:
-        cur = cur / part
-        if cur.is_symlink():
-            die(f"unsafe field write: symlink component {cur}")
-        try:
-            cur.mkdir(exist_ok=True)
-        except FileExistsError:
-            pass
-        if cur.is_symlink() or not cur.is_dir():
-            die(f"unsafe field write: component {cur} is not a real directory")
-    leaf = cur / rel.parts[-1]
-    if leaf.is_symlink():
-        die(f"unsafe field write: symlink leaf {leaf}")
-    return leaf
-
-
-def require_physical_under(base: Path, target: Path) -> Path:
-    """Refuse unless every component from ``base`` to ``target`` is a real (non-symlink)
-    path, creating nothing. For leader rmtree/move/unlink whose path contains a
-    child-writable component (home/work, .orderfield/fields, .orderfield/archive): a
-    planted symlink there must not redirect the operation outside the field."""
-    if base.is_symlink():
-        die(f"unsafe field path: base {base} is a symlink")
-    try:
-        rel = target.relative_to(base)
-    except ValueError:
-        die(f"unsafe field path: {target} is not under {base}")
-    if any(part in ("", ".", "..") for part in rel.parts):
-        die(f"unsafe field path: {target!r} is not canonical under {base}")
-    cur = base
-    for part in rel.parts:
-        cur = cur / part
-        if cur.is_symlink():
-            die(f"unsafe field path: symlink component {cur}")
-    return cur
-
-
-def write_field_bytes(base: Path, target: Path, payload: bytes) -> Path:
-    """Replace ``target`` (under ``base``) with ``payload`` without following a
-    symlinked leaf or any planted parent. Atomic temp+rename inside the verified dir."""
-    leaf = verify_no_symlink_under(base, target)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{leaf.name}.", suffix=".tmp", dir=str(leaf.parent))
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-        os.replace(str(tmp), str(leaf))
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
-    return leaf
-
-
-def _symlink_component(base: Path, target: Path) -> Path | None:
-    """First symlink from base through target, else None. Ancestors of base are ignored."""
-    base = Path(base)
-    target = Path(target)
-    if base.is_symlink():
-        return base
-    try:
-        rel = target.relative_to(base)
-    except ValueError:
-        die(f"unsafe private create: {target} is not under {base}")
-    current = base
-    for part in rel.parts:
-        if part in ("", "."):
-            continue
-        if part == "..":
-            die(f"unsafe private create: {target} is not canonical")
-        current = current / part
-        try:
-            info = os.lstat(current)
-        except FileNotFoundError:
-            return None
-        if stat.S_ISLNK(info.st_mode):
-            return current
-    return None
-
-
-def create_private_nofollow(
-    path: Path, payload: bytes, *, mode: int = 0o600, base: Path | None = None
-) -> None:
-    """Exclusive create under base (default: parent). O_EXCL|O_NOFOLLOW, mode 0600."""
-    path = Path(path)
-    root = Path(base) if base is not None else path.parent
-    link = _symlink_component(root, path)
-    if link is not None:
-        die(f"unsafe private create: symlink component {link}")
-    parent = path.parent
-    try:
-        parent_info = os.lstat(parent)
-    except FileNotFoundError:
-        die(f"unsafe private create: missing parent of {path.name}")
-    if stat.S_ISLNK(parent_info.st_mode) or not stat.S_ISDIR(parent_info.st_mode):
-        die(f"unsafe private create: symlink component {parent}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(path), flags, mode)
-    except OSError as exc:
-        die(
-            f"unsafe private create: refusing {path.name}: "
-            f"{exc.strerror or exc.__class__.__name__}"
-        )
-    try:
-        os.fchmod(fd, mode)
-        if os.write(fd, payload) != len(payload):
-            die(f"unsafe private create: short write of {path.name}")
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def append_field_text(base: Path, target: Path, text: str) -> None:
-    """Append one line to ``target`` (under ``base``) opening the leaf no-follow, so a
-    child-planted symlink at the leaf or a parent cannot redirect the append."""
-    leaf = verify_no_symlink_under(base, target)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(leaf), flags, 0o644)
-    try:
-        os.write(fd, text.encode("utf-8"))
-    finally:
-        os.close(fd)
-
-
-def _read_json_object(path: Path) -> dict[str, Any] | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):  # ValueError: JSON or UTF-8
-        return None
-    return data if isinstance(data, dict) else None
 
 
 # Byte-range offset for the Windows lock. Past any owner payload so
 # _lock_owner_text() can still read the file from another process, which
 # LockFile would refuse if the lock covered the bytes holding the JSON.
-_WINDOWS_LOCK_OFFSET = 0x40000000
 
 # Contention on MSVC _locking with LK_NBLCK surfaces as EACCES; the deadlock
 # codes are the documented siblings. Anything else (EBADF, EINVAL) is a real
 # error, not a held lock, and must not be reported as a wait timeout.
-_WINDOWS_CONTENTION_ERRNOS = frozenset(
-    code
-    for code in (
-        getattr(errno, "EACCES", None),
-        getattr(errno, "EDEADLK", None),
-        getattr(errno, "EDEADLOCK", None),
-    )
-    if code is not None
-)
 
 
-def _windows_locking(handle: Any, mode: int) -> None:
-    """msvcrt.locking on a fixed byte, restoring the caller's file position."""
-    fd = handle.fileno()
-    handle.flush()
-    pos = os.lseek(fd, 0, os.SEEK_CUR)
-    os.lseek(fd, _WINDOWS_LOCK_OFFSET, os.SEEK_SET)
-    try:
-        msvcrt.locking(fd, mode, 1)
-    finally:
-        os.lseek(fd, pos, os.SEEK_SET)
 
 
-def flock_acquire(handle: Any) -> None:
-    """Take the exclusive field lock, or raise BlockingIOError if it is held.
-
-    Both backends are byte-range locks the OS releases when the owner dies, so
-    a killed leader never strands the field.
-    """
-    if fcntl is not None:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return
-    try:
-        _windows_locking(handle, msvcrt.LK_NBLCK)
-    except OSError as exc:  # msvcrt raises OSError where flock raises BlockingIOError
-        if exc.errno not in _WINDOWS_CONTENTION_ERRNOS:
-            raise
-        raise BlockingIOError(str(exc)) from exc
 
 
-def flock_release(handle: Any) -> None:
-    if fcntl is not None:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        return
-    _windows_locking(handle, msvcrt.LK_UNLCK)
 
 
-def flock_wait(handle: Any, timeout: float, tick: float) -> None:
-    """Poll LOCK_NB until this process holds it, or re-raise BlockingIOError."""
-    started = time.monotonic()
-    while True:
-        try:
-            flock_acquire(handle)
-            return
-        except BlockingIOError:
-            if time.monotonic() - started >= timeout:
-                raise
-            time.sleep(tick)
 
 
-def _open_lock(path: Path) -> Any:
-    """Open a single regular file. Inspect its descriptor before any write."""
-    flags = os.O_RDWR | getattr(os, "O_NONBLOCK", 0)
-    if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
-        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            flags |= os.O_NOFOLLOW
-            try:
-                fd = os.open(path.name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
-            except FileExistsError:
-                fd = os.open(path.name, flags, dir_fd=parent)
-        finally:
-            os.close(parent)
-    else:
-        # Exclusive create cannot create the target of a dangling link.
-        try:
-            fd = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            if not stat.S_ISREG(path.lstat().st_mode):
-                raise OSError(f"unsafe lock file: {path}")
-            fd = os.open(path, flags)
-    try:
-        opened = os.fstat(fd)
-        if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
-                or not os.path.samestat(opened, path.lstat())):
-            raise OSError(f"unsafe lock file: {path}")
-        return os.fdopen(fd, "r+", encoding="utf-8")
-    except BaseException:
-        os.close(fd)
-        raise
 
 
-def _lock_owner_text(handle: Any) -> str:
-    try:
-        handle.seek(0)
-        owner = json.loads(handle.read() or "{}")
-    except (OSError, ValueError):
-        return "owner metadata unavailable"
-    return ", ".join(
-        f"{key}={owner[key]}" for key in ("pid", "command", "acquired_at") if key in owner
-    ) or "owner metadata unavailable"
 
 
-class FieldLockBusy(Exception):
-    """Non-blocking lock acquire failed. Resume opportunistic gc skips."""
 
 
 @contextmanager
@@ -2090,329 +987,14 @@ def field_lock(
         handle.close()
 
 
-def safe_relative_path(
-    root: Path,
-    value: Any,
-    label: str,
-    *,
-    must_exist: bool = False,
-    reject_symlinks: bool = False,
-) -> Path:
-    """Resolve a portable project-relative path without traversal or symlink escape."""
-    text = str(value or "")
-    rel = Path(text)
-    if (
-        not text
-        or "\\" in text
-        or any(ord(char) < 32 for char in text)
-        or rel.is_absolute()
-        or any(part in ("", ".", "..") for part in rel.parts)
-        or rel.as_posix() != text
-    ):
-        die(f"unsafe {label} {text!r}: expected a canonical project-relative path")
-    project = root.resolve()
-    if reject_symlinks:
-        require_nonsymlink_kernel_root(root)
-        candidate = project
-        for part in rel.parts:
-            candidate = candidate / part
-            if candidate.is_symlink():
-                die(
-                    f"unsafe {label} {text!r}: kernel artifact path contains "
-                    f"symlink component {candidate.relative_to(project)}"
-                )
-    try:
-        resolved = (project / rel).resolve(strict=must_exist)
-    except FileNotFoundError:
-        die(f"missing {label} at {text}")
-    try:
-        resolved.relative_to(project)
-    except ValueError:
-        die(f"unsafe {label} {text!r}: path escapes the project")
-    return resolved
 
 
-def _schema_types(value: Any) -> set[str]:
-    kinds: set[str] = set()
-    if value is None:
-        kinds.add("null")
-    if isinstance(value, bool):
-        kinds.add("boolean")
-    elif isinstance(value, int):
-        kinds.update(("integer", "number"))
-    elif isinstance(value, float):
-        kinds.add("number")
-    elif isinstance(value, str):
-        kinds.add("string")
-    elif isinstance(value, list):
-        kinds.add("array")
-    elif isinstance(value, dict):
-        kinds.add("object")
-    return kinds
 
 
-class SchemaHomeHint:
-    """Name the legal home when additionalProperties refuses a key.
-
-    Reuses the same public-schema walk as validate_schema. Declared
-    properties win; otherwise an additionalProperties:true descendant
-    (residual.proposed_patch) is the open object. No new schema.
-    """
-
-    @staticmethod
-    def index(
-        schema: dict[str, Any], prefix: str
-    ) -> tuple[dict[str, list[str]], list[str]]:
-        declared: dict[str, list[str]] = {}
-        open_paths: list[str] = []
-
-        def walk(node: Any, path: str) -> None:
-            if not isinstance(node, dict):
-                return
-            if node.get("additionalProperties") is True:
-                open_paths.append(path)
-            props = node.get("properties")
-            if isinstance(props, dict):
-                for key, child in props.items():
-                    child_path = f"{path}.{key}"
-                    declared.setdefault(str(key), []).append(child_path)
-                    walk(child, child_path)
-            items = node.get("items")
-            if isinstance(items, dict):
-                walk(items, f"{path}[]")
-
-        walk(schema, prefix)
-        return declared, open_paths
-
-    @staticmethod
-    def for_extras(
-        extras: list[str],
-        path: str,
-        root: dict[str, Any],
-        root_path: str,
-    ) -> str:
-        declared, open_paths = SchemaHomeHint.index(root, root_path)
-        homes: list[str] = []
-        for key in extras:
-            named = [home for home in declared.get(key, []) if home != f"{path}.{key}"]
-            if named:
-                homes.extend(named)
-                continue
-            nearby = [
-                home
-                for home in open_paths
-                if home == path or home.startswith(f"{path}.")
-            ]
-            homes.extend(f"{home}.{key}" for home in nearby)
-        uniq: list[str] = []
-        seen: set[str] = set()
-        for home in homes:
-            if home not in seen:
-                seen.add(home)
-                uniq.append(home)
-        if not uniq:
-            return ""
-        return "did you mean " + ", ".join(uniq) + "?"
 
 
-def validate_schema(
-    value: Any,
-    schema: dict[str, Any],
-    path: str = "$",
-    *,
-    _root: dict[str, Any] | None = None,
-    _root_path: str | None = None,
-) -> list[str]:
-    """Validate the Draft 2020-12 subset used by the public schemas."""
-    errs: list[str] = []
-    root = schema if _root is None else _root
-    root_path = path if _root_path is None else _root_path
-    declared = schema.get("type")
-    allowed = {declared} if isinstance(declared, str) else set(declared or [])
-    actual = _schema_types(value)
-    if allowed and not actual.intersection(allowed):
-        errs.append(f"{path} must be one of {sorted(allowed)}")
-        return errs
-    if "const" in schema and value != schema["const"]:
-        errs.append(f"{path} must equal {schema['const']!r}")
-    if "enum" in schema and value not in schema["enum"]:
-        errs.append(f"{path} must be one of {schema['enum']}")
-    if isinstance(value, str):
-        minimum = schema.get("minLength")
-        if isinstance(minimum, int) and len(value) < minimum:
-            errs.append(f"{path} must contain at least {minimum} characters")
-        maximum = schema.get("maxLength")
-        if isinstance(maximum, int) and len(value) > maximum:
-            errs.append(f"{path} must contain at most {maximum} characters")
-        pattern = schema.get("pattern")
-        if isinstance(pattern, str) and re.search(pattern, value) is None:
-            errs.append(f"{path} must match pattern {pattern!r}")
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if isinstance(value, float) and not math.isfinite(value):
-            errs.append(f"{path} must be finite")
-        else:
-            if "minimum" in schema and value < schema["minimum"]:
-                errs.append(f"{path} must be >= {schema['minimum']}")
-            if "maximum" in schema and value > schema["maximum"]:
-                errs.append(f"{path} must be <= {schema['maximum']}")
-    if isinstance(value, list):
-        minimum = schema.get("minItems")
-        if isinstance(minimum, int) and len(value) < minimum:
-            errs.append(f"{path} must contain at least {minimum} items")
-        if schema.get("uniqueItems") is True:
-            for index, item in enumerate(value):
-                if any(item == previous for previous in value[:index]):
-                    errs.append(f"{path} must contain unique items")
-                    break
-        item_schema = schema.get("items")
-        if isinstance(item_schema, dict):
-            for index, item in enumerate(value):
-                errs.extend(
-                    validate_schema(
-                        item,
-                        item_schema,
-                        f"{path}[{index}]",
-                        _root=root,
-                        _root_path=root_path,
-                    )
-                )
-    if isinstance(value, dict):
-        properties = schema.get("properties") or {}
-        for key in schema.get("required") or []:
-            if key not in value:
-                errs.append(f"{path}.{key} is required")
-        additional = schema.get("additionalProperties")
-        if additional is False:
-            extras = sorted(set(value) - set(properties))
-            if extras:
-                msg = f"{path} has unexpected properties: {extras}"
-                hint = SchemaHomeHint.for_extras(extras, path, root, root_path)
-                if hint:
-                    msg = f"{msg} — {hint}"
-                errs.append(msg)
-        extra_schema = additional if isinstance(additional, dict) else None
-        pattern_properties = schema.get("patternProperties")
-        for key, child in value.items():
-            child_schema = properties.get(key)
-            if isinstance(child_schema, dict):
-                errs.extend(
-                    validate_schema(
-                        child,
-                        child_schema,
-                        f"{path}.{key}",
-                        _root=root,
-                        _root_path=root_path,
-                    )
-                )
-            elif extra_schema is not None:
-                matched_pattern = False
-                if isinstance(pattern_properties, dict):
-                    matched_pattern = any(
-                        isinstance(pat, str) and re.search(pat, key) is not None
-                        for pat in pattern_properties
-                    )
-                if not matched_pattern:
-                    errs.extend(
-                        validate_schema(
-                            child,
-                            extra_schema,
-                            f"{path}.{key}",
-                            _root=root,
-                            _root_path=root_path,
-                        )
-                    )
-        if isinstance(pattern_properties, dict):
-            for key, child in value.items():
-                for pattern, child_schema in pattern_properties.items():
-                    if not isinstance(child_schema, dict):
-                        continue
-                    if re.search(pattern, key) is None:
-                        continue
-                    errs.extend(
-                        validate_schema(
-                            child,
-                            child_schema,
-                            f"{path}.{key}",
-                            _root=root,
-                            _root_path=root_path,
-                        )
-                    )
-    any_of = schema.get("anyOf")
-    if isinstance(any_of, list) and any_of:
-        saw_option = False
-        matched = False
-        for option in any_of:
-            if not isinstance(option, dict):
-                continue
-            saw_option = True
-            if not validate_schema(
-                value, option, path, _root=root, _root_path=root_path
-            ):
-                matched = True
-                break
-        if saw_option and not matched:
-            errs.append(f"{path} must match at least one anyOf schema")
-    return errs
 
 
-def schema_unknown_keywords(schema: Any, path: str = "$") -> list[str]:
-    """Keywords in a public schema that validate_schema does not enforce."""
-    if isinstance(schema, list):
-        found: list[str] = []
-        for index, item in enumerate(schema):
-            found.extend(schema_unknown_keywords(item, f"{path}[{index}]"))
-        return found
-    if not isinstance(schema, dict):
-        return []
-    found = []
-    for key, child in schema.items():
-        if key not in SCHEMA_APPLICATORS and key not in SCHEMA_ANNOTATIONS:
-            found.append(f"{path}.{key}")
-        if key == "properties" and isinstance(child, dict):
-            for prop, prop_schema in child.items():
-                found.extend(
-                    schema_unknown_keywords(
-                        prop_schema, f"{path}.properties.{prop}"
-                    )
-                )
-        elif key == "patternProperties" and isinstance(child, dict):
-            for pattern, prop_schema in child.items():
-                found.extend(
-                    schema_unknown_keywords(
-                        prop_schema, f"{path}.patternProperties.{pattern}"
-                    )
-                )
-        elif key == "items" and isinstance(child, dict):
-            found.extend(schema_unknown_keywords(child, f"{path}.items"))
-        elif key == "anyOf" and isinstance(child, list):
-            found.extend(schema_unknown_keywords(child, f"{path}.anyOf"))
-        elif key == "additionalProperties" and isinstance(child, dict):
-            found.extend(
-                schema_unknown_keywords(child, f"{path}.additionalProperties")
-            )
-    return found
-
-
-@lru_cache(maxsize=32)
-def _load_public_schema(filename: str) -> Any:
-    return load_json(skill_root() / "schemas" / filename)
-
-
-def validate_public_schema(
-    data: Any,
-    filename: str,
-    label: str,
-) -> list[str]:
-    schema = _load_public_schema(filename)
-    if not isinstance(schema, dict):
-        return [f"{label} schema must be an object"]
-    return validate_schema(data, schema, label)
-
-
-def require_public_schema(data: Any, filename: str, label: str) -> None:
-    errs = validate_public_schema(data, filename, label)
-    if errs:
-        die(f"invalid {label}:\n  " + "\n  ".join(errs))
 
 
 def default_order(mission: str, phase: str) -> dict[str, Any]:
@@ -2565,7 +1147,6 @@ def patch_origin(
 def default_state() -> dict[str, Any]:
     return {
         "wave": 1,
-        "children_spawned": 0,
         "last_regime": None,
         "spawn_blocked": False,
         "blocked_at_order_rev": None,
@@ -2613,8 +1194,6 @@ def artifact_generation(kind: str, data: dict[str, Any]) -> str:
 
 
 
-def worktrees_path(root: Path | None = None) -> Path:
-    return field_home(root) / "work" / "worktrees.json"
 
 
 def load_worktrees(root: Path) -> dict[str, Any]:
@@ -2812,7 +1391,13 @@ def load_state(root: Path | None = None) -> dict[str, Any]:
         die(f"invalid state {p}: expected an object")
     base = default_state()
     base.update(data)
-    for key in ("across_this_wave", "waves_since_across", "last_across_wave"):
+    for key in (
+        "across_this_wave",
+        "waves_since_across",
+        "last_across_wave",
+        "children_spawned",
+        "path_index",
+    ):
         base.pop(key, None)
     if base.get("last_regime") in ("scale_up", "scale_across"):
         base["last_regime"] = "hold"
@@ -2867,19 +1452,8 @@ def load_wave_report(path: Path) -> dict[str, Any]:
     return report
 
 
-def wave_dir(wave: int, root: Path | None = None) -> Path:
-    return field_home(root) / "waves" / f"{wave:03d}"
 
 
-def wave_numbers(root: Path) -> list[int]:
-    wroot = field_home(root) / "waves"
-    if not wroot.is_dir():
-        return []
-    nums: list[int] = []
-    for path in wroot.iterdir():
-        if path.is_dir() and path.name.isdigit():
-            nums.append(int(path.name))
-    return sorted(nums)
 
 
 def installed_version() -> str | None:
@@ -4201,28 +2775,6 @@ class WaveRoster:
             print(line)
 
 
-def fmt_age(seconds: float) -> str:
-    s = max(0, int(seconds))
-    if s < 60:
-        return f"{s}s"
-    if s < 3600:
-        return f"{s // 60}m{s % 60:02d}s"
-    if s < 86400:
-        return f"{s // 3600}h{(s % 3600) // 60:02d}m"
-    return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
-
-
-def parse_utc(ts: Any) -> float | None:
-    try:
-        return (
-            datetime.strptime(str(ts), "%Y-%m-%dT%H:%M:%SZ")
-            .replace(tzinfo=timezone.utc)
-            .timestamp()
-        )
-    except (TypeError, ValueError):
-        return None
-
-
 def load_session(root: Path | None = None) -> dict[str, Any]:
     p = session_path(root)
     if not field_is_file(p):
@@ -4611,11 +3163,6 @@ def argv_preview(argv: list[str]) -> str:
     return ArgvRedact.preview(argv)
 
 
-def field_rel(root: Path, path: Path) -> str:
-    try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        return path.as_posix()
 
 
 def probe_adapter_version(bin_path: str) -> str:
@@ -4743,91 +3290,16 @@ def remove_constraint(order: dict[str, Any], spec: str) -> str:
     return ""  # unreachable
 
 
-# --- form split re-exports (SCOPE-GODSPLIT). Public names only; callers
-# keep importing of.field. Internals stay on of.wal / of.learn / of.retain.
-from of.wal import (  # noqa: E402,F401
-    OF_WAL_CRASH_ENV,
-    WAL_DIRNAME,
-    FieldWal,
-    dump_json,
-    dump_text,
-    ensure_committed_field_view,
-    field_generation,
-    field_inflight_bytes,
-    field_is_file,
-    field_read_bytes,
-    field_read_text,
-    load_json,
-    try_load_json,
-    recover_field_wal,
-    wal_current_path,
-    wal_home,
-    wal_staged_items,
-)
-from of.learn import (  # noqa: E402,F401
-    LEARNING_MAX_CHARS,
-    LEARNING_MAX_LINES,
-    PROTOCOL_PROMPT_CAP,
-    PROTOCOL_STORE_LOCK_WAIT_SECONDS,
-    FieldLearnings,
-    LearningLint,
-    forget_learning,
-    format_list_continuation,
-    learning_accepted,
-    learning_kind,
-    learning_provenance,
-    learning_skip_warn_cache_path,
-    learnings_dir,
-    list_learnings,
-    resume_learnings,
-    load_field_learnings,
-    load_protocol_store,
-    page_listed,
-    promote_learning,
-    protocol_learnings_path,
-    protocol_store_lock,
-    save_learning,
-)
-from of.retain import (  # noqa: E402,F401
-    GC_KEEP_NAME,
-    GC_STAMP_NAME,
-    OF_GC_BUDGET_ENV,
-    OF_NO_GC_AUTO_ENV,
-    RETENTION_DAYS,
-    RETENTION_SECONDS,
-    SAFE_RETENTION_DAYS,
-    SAFE_RETENTION_SECONDS,
-    SCRATCH_CHILD_BUDGET_BYTES,
-    TREE_BUDGET_BYTES,
-    AuditPressure,
-    ClosedScratch,
-    ClosedFieldArchive,
-    Deliverable,
-    FieldRetain,
-    OrphanPacked,
-    apply_field_retention,
-    artifact_age_seconds,
-    artifact_older_than_retention,
-    artifact_older_than_safe,
-    directory_bytes,
-    drop_field_home,
-    field_keep_silences,
-    format_bytes,
-    gc_keep_path,
-    gc_stamp_path,
-    keep_field_is_fresh,
-    learning_applicable,
-    load_gc_keep,
-    maybe_safe_gc,
-    plan_field_retention,
-    plan_one_field_home,
-    print_audit_block,
-    print_retention_plan,
-    record_keep_field,
-    residual_still_useful,
-    save_gc_keep,
-    tree_budget_bytes,
-    tree_usage,
-    write_gc_stamp,
-)
-from of.doctor import DoctorSkew  # noqa: E402,F401
+def __getattr__(name: str):
+    """One-release compatibility: read removed names from their owner module."""
+    if name.startswith("_"):
+        raise AttributeError(name)
+    import importlib
+
+    for module_name in ("of.learn", "of.retain", "of.doctor", "of.roster"):
+        module = importlib.import_module(module_name)
+        if hasattr(module, name):
+            value = getattr(module, name)
+            globals()[name] = value
+            return value
+    raise AttributeError(f"module 'of.field' has no attribute {name!r}")

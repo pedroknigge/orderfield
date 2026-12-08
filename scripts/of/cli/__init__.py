@@ -505,7 +505,7 @@ _COMMANDS: dict[str, dict] = {
     ),
     "unpack": dict(
         func=cmd_unpack,
-        help="release a packed child that never reported; refunds children_spawned",
+        help="release a packed child that never reported (the cap counts packets)",
         args=[
             A("--child-id", required=True),
             A("--wave", type=int),
@@ -807,7 +807,8 @@ def _dispatch() -> None:
             else f"of {args.cmd}"
         )
         refuse_child_forge(label)
-    from of.field import FIELD_BIND_COMMANDS, bind_active_field
+    from of.field import FIELD_BIND_COMMANDS
+    from of.roster import bind_active_field
 
     root = find_root()
     if args.cmd in FIELD_BIND_COMMANDS:

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from of.timeutil import sha256_text
 from of.field import (
     LEARNING_SOURCE_CHILD,
     LIST_DEFAULT_LIMIT,
@@ -26,7 +27,6 @@ from of.field import (
     persist_learning_source,
     refuse_child_forge,
     require_public_schema,
-    sha256_text,
     utc_now,
     validate_public_schema,
 )

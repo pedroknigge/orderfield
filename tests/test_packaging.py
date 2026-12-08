@@ -260,8 +260,8 @@ class InstallScript(unittest.TestCase):
         size = sum(p.stat().st_size for p in files)
         # +925 bytes net: Basic/URL/provider redaction guards (+1434) minus the
         # duplicated wave `_bounded_message` wrapper and its dead constant (-509).
-        # measured_dest: 1741597
-        self.assertLessEqual(size, 1_741_797, size)
+        # measured_dest: 1736035
+        self.assertLessEqual(size, 1_736_235, size)
 
     def test_generic_only_flag(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-install-g-"))
@@ -3084,7 +3084,7 @@ class SkillResidualHomeHint(unittest.TestCase):
         self.assertIn("schemahomehint", appendix.replace(" ", "").replace("`", ""))
         self.assertIn("did you mean", appendix)
         self.assertIn("proposed_patch.docs_sync", appendix)
-        source = (ROOT / "scripts" / "of" / "field.py").read_text(encoding="utf-8")
+        source = (ROOT / "scripts" / "of" / "schema.py").read_text(encoding="utf-8")
         self.assertIn("class SchemaHomeHint:", source)
 
 

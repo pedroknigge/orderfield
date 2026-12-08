@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.9.21. This cut removes duplicated execution and duplicated history: the eval manifest resolves instead of re-running, the release gate uses the parallel runner, and 0.9.0 and earlier history is archived. Deferred work is still deferred.
+The current line is 0.9.22. This cut removes duplicated execution and duplicated history: the eval manifest resolves instead of re-running, the release gate uses the parallel runner, and 0.9.0 and earlier history is archived. Deferred work is still deferred.
 
 This page keeps the current line, deferred work, and the protocol decisions. Shipped lines before 0.9.21 live in [roadmap-history.md](roadmap-history.md). Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md) · [Roadmap history](roadmap-history.md)
 
-**Status:** Shipped · **Current release line:** `0.9.21`
+**Status:** Shipped · **Current release line:** `0.9.22`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 

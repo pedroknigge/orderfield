@@ -1636,8 +1636,7 @@ class DurableConcurrentState(unittest.TestCase):
         self.assertEqual(sum(code == 0 for _out, _err, code in results), 4, results)
         packets = list((self.tmp / ".orderfield" / "waves" / "001" / "packets").glob("*.json"))
         self.assertEqual(len(packets), 4)
-        state = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state["children_spawned"], 4)
+        self.assertNotIn("children_spawned", load_json(self.tmp / ".orderfield" / "state.json"))
         self.assertFalse(list((self.tmp / ".orderfield").rglob("*.tmp")))
 
     def test_integrate_is_idempotent_and_changed_inputs_require_recompute(self) -> None:
@@ -3944,9 +3943,8 @@ class MidEpicHandoffPacket(unittest.TestCase):
         live = of.HandoffReport.live(tmp)
         self.assertEqual(of.HandoffReport.machine(live), cli)
         state_after = load_json(tmp / ".orderfield" / "state.json")
-        self.assertEqual(
-            state_after["children_spawned"], state_before["children_spawned"]
-        )
+        self.assertNotIn("children_spawned", state_after)
+        self.assertNotIn("children_spawned", state_before)
         self.assertTrue(pkt_before.is_file())
         self.assertFalse(
             (tmp / ".orderfield" / "waves" / "001" / "spawns").exists()
@@ -4248,7 +4246,7 @@ class CheckpointHandoffStayOnRun(unittest.TestCase):
         self.assertEqual(sess["pulse_verdicts"]["worker"], "STALE")
 
     def test_next_legal_action_handoff(self) -> None:
-        state = {"wave": 1, "children_spawned": 1, "spawn_blocked": False}
+        state = {"wave": 1, "spawn_blocked": False}
         flying = [{"child_id": "c1"}]
         packets = [{"child_id": "c1"}]
         self.assertEqual(
@@ -4265,7 +4263,7 @@ class CheckpointHandoffStayOnRun(unittest.TestCase):
             ),
             "spawn",
         )
-        idle = {"wave": 1, "children_spawned": 1, "spawn_blocked": False}
+        idle = {"wave": 1, "spawn_blocked": False}
         landed = [{"child_id": "c1"}]
         self.assertEqual(
             of.next_legal_action(idle, [], landed, integrated=True),
@@ -4297,7 +4295,6 @@ class CheckpointHandoffStayOnRun(unittest.TestCase):
         )
         blocked = {
             "wave": 1,
-            "children_spawned": 1,
             "spawn_blocked": True,
             "blocked_at_order_rev": 1,
         }

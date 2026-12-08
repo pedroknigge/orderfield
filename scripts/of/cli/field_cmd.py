@@ -40,7 +40,6 @@ from of.field import (
     wave_dir,
     write_phase_md,
 )
-from of.integrate import update_path_owners_index
 from of.learn_checks import LearnChecks, matching_observations
 from of.pack import (
     complete_stale_wave_recoverable,
@@ -48,7 +47,6 @@ from of.pack import (
     enforce_wave_child_caps,
     packed_children,
     PacketRevStale,
-    reconcile_children_spawned,
     require_packet_residual,
     truncate_slice,
 )
@@ -138,7 +136,6 @@ def cmd_integrate(args: argparse.Namespace) -> None:
     landed: list[dict[str, Any]] = []
     skipped: list[str] = []
     partial = bool(getattr(args, "partial", False))
-    reconcile_children_spawned(root, state, int(wave))
     if partial and args.next_wave:
         die("--partial cannot be combined with --next-wave")
     if args.next_wave and int(wave) != int(state.get("wave") or 1):
@@ -182,7 +179,7 @@ def cmd_integrate(args: argparse.Namespace) -> None:
             or complete_stale_wave_recoverable(root, packets, order)
         ):
             die_on_stale_packets(packets, order, int(wave))
-        enforce_wave_child_caps(order, state, len(packets))
+        enforce_wave_child_caps(order, len(packets))
         for pkt in packets:
             if partial and SpawnRecord.flying(root, pkt):
                 # --partial: reduce what landed; the child stays in flight.
@@ -202,7 +199,7 @@ def cmd_integrate(args: argparse.Namespace) -> None:
                 f"--partial found no residuals in wave {wave}; "
                 "nothing to integrate yet"
             )
-    regime, reason = decide_regime(order, state, residuals)
+    regime, reason = decide_regime(order, state, residuals, packet_count=len(packets))
     order_rev_at_decision = int(order["rev"])
     applied = None
     observed = ChildLane.observations(
@@ -290,7 +287,6 @@ def cmd_integrate(args: argparse.Namespace) -> None:
         state["spawn_blocked"] = True
         state["blocked_at_order_rev"] = order_rev_at_decision
     state["last_regime"] = regime
-    update_path_owners_index(state, int(wave), packets)
     report = {
         "wave": int(wave),
         "order_rev": order["rev"],
@@ -305,7 +301,7 @@ def cmd_integrate(args: argparse.Namespace) -> None:
             for r in residuals
         ],
         "caps_remaining": {
-            "children": order["caps"]["max_children"] - state["children_spawned"],
+            "children": order["caps"]["max_children"] - len(packets),
         },
         "applied_patch": applied,
         "integration": {

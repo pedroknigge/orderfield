@@ -450,7 +450,7 @@ class BareRetry(unittest.TestCase):
     def test_allowlisted_flock_wait_passes(self) -> None:
         tmp = self._root()
         _write(
-            tmp / "scripts" / "of" / "field.py",
+            tmp / "scripts" / "of" / "fs.py",
             """
             import time
 

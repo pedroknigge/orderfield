@@ -43,6 +43,8 @@ from types import SimpleNamespace
 
 from of.host_ram import AgentBand
 
+from of.doctor import DoctorSkew
+from of.timeutil import sha256_text
 from of.field import (
     OF_CHILD_ENV,
     OF_FIELD_ENV,
@@ -77,14 +79,11 @@ from of.field import (
     redact_text,
     require_public_schema,
     safe_relative_path,
-    save_state,
-    sha256_text,
     snapshot_session,
     spec_path,
     utc_now,
     wave_dir,
     CollectGate,
-    DoctorSkew,
     SpawnRecord,
 )
 
@@ -127,8 +126,6 @@ from of.pack import (
     packet_owns_paths,
     packet_residual_file,
     prior_wave_path_owners,
-    reconcile_children_spawned,
-    register_packed_child,
     render_prompt,
     require_child_id,
     require_owns_paths,
@@ -833,8 +830,11 @@ def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
     if args.allow_nested and int(order["caps"].get("max_depth", 1)) < 2:
         die("allow_nested exceeds ORDER caps.max_depth")
     wave = args.wave or state["wave"]
-    reconcile_children_spawned(root, state, int(wave))
-    die_on_stale_packets(packed_children(root, int(wave)), order, int(wave))
+    packets = packed_children(root, int(wave))
+    die_on_stale_packets(packets, order, int(wave))
+    max_c = int(order["caps"].get("max_children", 4))
+    if len(packets) >= max_c:
+        die(f"max_children cap {max_c} reached")
     child_id = require_child_id(
         args.child_id or f"{args.role}_{uuid.uuid4().hex[:6]}"
     )
@@ -1025,6 +1025,7 @@ def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
         review_scope=review_scope,
         order_view=order_view,
         pinned_list=pinned_list,
+        packets=packets,
     )
 
 
@@ -1135,10 +1136,6 @@ def cmd_pack(args: argparse.Namespace) -> None:
             expected = f"{canonical_out} (or {out_physical_rel})"
         die(f"noncanonical --out {out_rel!r}; expected {expected}")
     out = safe_relative_path(root, out_physical_rel, "--out", reject_symlinks=True)
-    register_packed_child(
-        order, state, force=bool(getattr(args, "force_spawn", False))
-    )
-    save_state(state, root)
     if owns:
         # Ownership is written only once the cap check has passed: a refused
         # pack must not leave requirements owned by a child that never existed.
@@ -1211,9 +1208,7 @@ def cmd_pack(args: argparse.Namespace) -> None:
                 pair_hint,
                 plain=f"of: note — {pair_hint}",
             )
-    band_note = AgentBand.pack_note(
-        order, int(state.get("children_spawned") or 0)
-    )
+    band_note = AgentBand.pack_note(order, len(ctx.packets) + 1)
     if band_note:
         print(band_note)
     PlanCoverage.emit_pack(root, order, claimed=PlanCoverage.claimed(packet))
@@ -1221,8 +1216,8 @@ def cmd_pack(args: argparse.Namespace) -> None:
 
 def cmd_unpack(args: argparse.Namespace) -> None:
     """Release a packed child that never reported: delete its packet and
-    refund the children_spawned budget. Deleting the packet file by hand
-    does NOT refund the counter — this is the legal way back."""
+    its residual/claim leftovers. The wave cap is derived from packet files,
+    so deleting the packet is the refund."""
     root = find_root()
     ChildForge.refuse(root, "of unpack")
     order = load_order(root)
@@ -1277,8 +1272,6 @@ def cmd_unpack(args: argparse.Namespace) -> None:
     reqs = load_requirements(root)
     if release_requirement_owner(reqs, child_id):
         save_requirements(reqs, root)
-    reconcile_children_spawned(root, state, int(wave))
-    save_state(state, root)
     snapshot_session(root, "unpack")
     emit_event(
         "unpack",
@@ -1288,7 +1281,7 @@ def cmd_unpack(args: argparse.Namespace) -> None:
     )
     max_c = int(order.get("caps", {}).get("max_children", 4))
     print(f"unpacked {child_id} wave={wave}")
-    print(f"children_spawned={state['children_spawned']} / {max_c}")
+    print(f"packed_children={len(packed_children(root, int(wave)))} / {max_c}")
     DoctorSkew.emit_teardown(root, [child_id])
 
 
@@ -1429,9 +1422,6 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
             "no residual. write-floor default is OF_TRUST=auto-edit; "
             "yolo is never implied.",
         )
-    already = child_is_packed(root, int(wave), child_id)
-    if not already and state["children_spawned"] >= order["caps"]["max_children"]:
-        die(f"max_children cap {order['caps']['max_children']} reached")
     wdir = wave_dir(int(wave), root)
     residual_rel = str(packet["residual_path"])
     residual_abs = field_artifact_path(root, residual_rel, "packet residual_path")
@@ -1473,7 +1463,6 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
         child_id=child_id,
         wave=wave,
         profile=profile,
-        already=already,
         wdir=wdir,
         residual_rel=residual_rel,
         residual_abs=residual_abs,
@@ -1498,7 +1487,6 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     child_id = ctx.child_id
     wave = ctx.wave
     profile = ctx.profile
-    already = ctx.already
     wdir = ctx.wdir
     residual_rel = ctx.residual_rel
     residual_abs = ctx.residual_abs
@@ -1646,15 +1634,8 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             meta["exit"] = extra.get("exit")
         dump_json(meta_path, meta)
 
-    def settle_session(*, bump: bool = False) -> None:
-        """session.json (and the charged-children bump) in one generation."""
+    def settle_session() -> None:
         with field_lock(root, "spawn"):
-            if bump:
-                # The child may have run for hours; a sibling pack/spawn has
-                # moved state.json since we loaded it. Re-load under the lock.
-                state = load_state(root)
-                state["children_spawned"] = int(state.get("children_spawned") or 0) + 1
-                save_state(state, root)
             snapshot_session(root, "spawn")
     print(f"adapter={adapter} child_id={child_id}")
     print(f"residual={physical_field_rel(root, residual_rel)}")
@@ -1948,7 +1929,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         log=str(log_path),
         residual_present=residual_abs.exists(),
     )
-    settle_session(bump=not already)
+    settle_session()
     emit_event(
         "spawn",
         adapter=adapter,
@@ -2047,7 +2028,7 @@ def cmd_collect(args: argparse.Namespace) -> None:
         die(f"no packets in wave {wave}")
     if not complete_stale_wave_recoverable(root, packets, order):
         die_on_stale_packets(packets, order, int(wave))
-    enforce_wave_child_caps(order, state, len(packets))
+    enforce_wave_child_caps(order, len(packets))
     by_id = {str(p.get("child_id") or ""): p for p in packets}
     for child in getattr(args, "accept_unclaimed", None) or []:
         if child not in by_id:

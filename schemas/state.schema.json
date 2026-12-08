@@ -6,7 +6,6 @@
   "additionalProperties": false,
   "required": [
     "wave",
-    "children_spawned",
     "last_regime",
     "spawn_blocked",
     "blocked_at_order_rev",
@@ -20,10 +19,6 @@
     "wave": {
       "type": "integer",
       "minimum": 1
-    },
-    "children_spawned": {
-      "type": "integer",
-      "minimum": 0
     },
     "last_regime": {
       "type": [
@@ -161,69 +156,6 @@
     "updated_at": {
       "type": "string",
       "minLength": 1
-    },
-    "path_index": {
-      "type": "object",
-      "patternProperties": {
-        "^.*$": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "exact",
-            "descendants"
-          ],
-          "properties": {
-            "exact": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "child_id",
-                  "wave",
-                  "owned_path"
-                ],
-                "properties": {
-                  "child_id": {
-                    "type": "string"
-                  },
-                  "wave": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "owned_path": {
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "descendants": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "child_id",
-                  "wave",
-                  "owned_path"
-                ],
-                "properties": {
-                  "child_id": {
-                    "type": "string"
-                  },
-                  "wave": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "owned_path": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
     }
   }
 }

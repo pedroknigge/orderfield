@@ -8,6 +8,42 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.9.22
+- **Proof:** `python3 scripts/of.py eval --strict --kernel` (62 evals, 416 manifest tests); `scripts/check_dead_defs.py`; `scripts/check_unused_imports.py`; full `scripts/run_tests.py`.
+
+
+Entropy patch. This cut removes derived state and the import cycle; it does
+not change the wire contract.
+
+- **`state.json` has no derived counters.** `children_spawned` and
+  `path_index` are gone. The wave cap counts packet files, and prior-wave
+  ownership scans packet files at pack time. Removal needs no manual step:
+  `load_state` drops both keys from older fields.
+  **Proof:** `test_kernel_pack.PackCapsAndBlock`,
+  `test_kernel_pack.StalePackets`, `test_field_wal`.
+- **One import graph.** `wal.py` no longer imports `field.py`; `field.py`
+  imports only L0/L1 helpers and no longer imports `learn`, `retain` or
+  `doctor`. New L0 modules:
+  `fs`, `home`, `schema`, `events`, `errors`, `timeutil`, `jsonutil`,
+  `spawn_registry`; `roster` owns sibling-field presentation and binding.
+  Top-level cycles: 6 → 0. Local imports: 287 → 190.
+  **Proof:** `python3 scripts/of.py eval --strict --kernel` (62 evals,
+  416 manifest tests); import graph check in the PR body.
+- **`of/__init__.py` is lazy.** The 201-line, 169-name barrel is a 58-line
+  lazy facade. `import of.Name` imports the owning module on first use; the
+  eager import path is gone.
+  **Proof:** `tests/test_kernel_field`, `tests/test_kernel_spec`,
+  `tests/test_properties`.
+- **One base field view.** `FieldView` builds the 21 shared status/handoff
+  keys once; both projections add only their own keys. `HandoffReport.next_row`
+  is gone.
+  **Proof:** `test_kernel_field.StatusReportJson`,
+  `test_kernel_field.CheckpointHandoffStayOnRun`.
+- **One citation resolver.** `CloseProof.cite_file` and `ReviewWitness._sha`
+  use `of.citation.resolve/digest`; symlink and containment behavior stays
+  one implementation.
+  **Proof:** `test_review_witness`, `test_kernel_spec.CloseChecklistProof`.
+
 ## 0.9.21
 
 Nine-cut release. This cut removes duplicated execution and duplicated

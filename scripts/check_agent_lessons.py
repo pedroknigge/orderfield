@@ -940,7 +940,7 @@ class WaitSite(NamedTuple):
 
 WAIT_ALLOW = (
     WaitAllow(
-        "scripts/of/field.py",
+        "scripts/of/fs.py",
         "flock_wait",
         1,
         1,
