@@ -30,6 +30,29 @@ from of_adapters import (
     pick_adapter,
 )
 
+from of.doctor import DoctorSkew
+from of.learn import (
+    forget_learning,
+    format_list_continuation,
+    list_learnings,
+    page_listed,
+    promote_learning,
+    resume_learnings,
+    save_learning,
+)
+from of.roster import bind_active_field, print_field_roster
+from of.retain import (
+    AuditPressure,
+    ClosedFieldArchive,
+    OrphanPacked,
+    apply_field_retention,
+    drop_field_home,
+    plan_field_retention,
+    print_audit_block,
+    print_retention_plan,
+    record_keep_field,
+    write_gc_stamp,
+)
 from of.field import (
     CHECKPOINT_MAX_CHARS,
     CHECKPOINT_MAX_LINES,
@@ -50,29 +73,17 @@ from of.field import (
     SpawnRecord,
     PYTHON_FLOOR,
     _read_json_object,
-    AuditPressure,
-    DoctorSkew,
     FieldSignal,
     NestedField,
     RootStub,
-    OrphanPacked,
     PackedAge,
     WaveRoster,
-    apply_field_retention,
-    ClosedFieldArchive,
-    drop_field_home,
-    print_audit_block,
-    record_keep_field,
-    write_gc_stamp,
     default_worktree_path,
     die,
     field_is_file,
     field_read_bytes,
     emit_event,
     json_events_enabled,
-    forget_learning,
-    format_list_continuation,
-    promote_learning,
     refuse_child_forge,
     field_rel,
     find_root,
@@ -82,8 +93,6 @@ from of.field import (
     installed_version,
     list_field_homes,
     load_json,
-    list_learnings,
-    resume_learnings,
     load_order,
     load_session,
     load_state,
@@ -93,16 +102,12 @@ from of.field import (
     next_legal_action,
     of_dir,
     order_path,
-    page_listed,
     parse_utc,
     physical_artifact_path,
     physical_field_rel,
-    plan_field_retention,
-    print_retention_plan,
     probe_adapter_version,
     probe_lock_capability,
     proc_pcpu,
-    save_learning,
     repo_newest_mtime,
     require_nonsymlink_kernel_root,
     run_git,
@@ -1443,6 +1448,75 @@ class DriveAfterIntegrate:
         )
 
 
+class FieldView:
+    """One computed view of a field for status, resume, handoff, and pulse.
+
+    ``status`` and ``handoff`` are projections: shared facts are built once,
+    and each renderer adds only its own keys.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        order: dict[str, Any],
+        state: dict[str, Any],
+        packets: list[Any],
+        flying: list[dict[str, Any]],
+        *,
+        completed: list[dict[str, Any]] | None = None,
+        session: dict[str, Any] | None = None,
+        homes: list[Any] | None = None,
+        now: float | None = None,
+    ) -> None:
+        self.root = root
+        self.order = order
+        self.state = state
+        self.packets = packets
+        self.flying = flying
+        self.completed = completed or []
+        self.session = session if isinstance(session, dict) else {}
+        self.now = now if now is not None else time.time()
+        self.homes = homes
+        self.plan = NextPlan.compute(
+            root, order, state, session=self.session, homes=homes, now=self.now
+        )
+        self.action = str(self.plan.get("action") or "")
+        self.nxt_lines = [self.plan.get("label") or self.action.upper(), self.plan.get("detail") or ""]
+
+    def base(self) -> dict[str, Any]:
+        return {
+            "v": 1,
+            "ok": True,
+            "id": self.order["id"],
+            "rev": int(self.order["rev"]),
+            "phase": self.order["phase"],
+            "mission": self.order["mission"],
+            "wave": int(self.state.get("wave") or 1),
+            "field": "closed" if self.order.get("spec_closed") else "open",
+            "parent": NestedField.id_of(self.order) or None,
+            "harness": self.order.get("harness") or None,
+            "origin": StatusReport.origin(self.order),
+            "spawn_blocked": bool(self.state.get("spawn_blocked")),
+            "next": self.action,
+            "next_label": self.nxt_lines[0],
+            "next_detail": self.nxt_lines[1],
+            "next_plan": NextPlan.machine(self.plan),
+            "packed_age": StatusReport.packed_age_rows(self.flying, now=self.now),
+            "signal": FieldSignal.of(
+                self.order, self.state, self.packets, self.session, now=self.now
+            ),
+            "spec_hash": str(self.order.get("spec_hash") or ""),
+        }
+
+    def verdicts(self) -> dict[str, str]:
+        return {
+            str(pkt.get("child_id") or "?"): child_pulse_verdict(
+                self.root, pkt, self.now
+            )
+            for pkt in self.flying
+        }
+
+
 class StatusReport:
     """Live-field snapshot for humans and dashboards. No second ledger."""
 
@@ -1531,29 +1605,20 @@ class StatusReport:
         from of.field import ActiveField
         from of.host_ram import AgentBand
 
+        view = FieldView(
+            root, order, state, packets, flying, session=session, now=now
+        )
         stored = str(order.get("spec_hash") or "")
         live = spec_bytes_hash(root)
         caps = order.get("caps") if isinstance(order.get("caps"), dict) else {}
-        action, verdicts, nxt_lines, plan = HandoffReport.next_row(
-            state, packets, flying, order, root, now=now
-        )
+        verdicts = view.verdicts()
         return {
-            "v": 1,
-            "ok": True,
+            **view.base(),
             "kind": StatusReport.KIND_STATUS,
-            "id": order["id"],
-            "rev": int(order["rev"]),
-            "phase": order["phase"],
-            "mission": order["mission"],
-            "wave": int(state.get("wave") or 1),
-            "field": "closed" if order.get("spec_closed") else "open",
             "spec_closed": bool(order.get("spec_closed")),
             "done_when_closed": done_when_closed(order),
             "active": ActiveField.read(root),
-            "harness": order.get("harness") or None,
             "agent_band": AgentBand.of(order),
-            "origin": StatusReport.origin(order),
-            "parent": NestedField.id_of(order) or None,
             "root_stub": StatusReport.root_stub_kind(root),
             "spawned": SpawnRecord.count(root, packets),
             "max_children": int((caps or {}).get("max_children") or 0),
@@ -1565,15 +1630,7 @@ class StatusReport:
                 )
                 for pkt in flying
             ],
-            "next": action,
-            "next_label": nxt_lines[0] if nxt_lines else action.upper(),
-            "next_detail": nxt_lines[1] if len(nxt_lines) > 1 else "",
-            "next_plan": NextPlan.machine(plan),
             "last_regime": state.get("last_regime"),
-            "spawn_blocked": bool(state.get("spawn_blocked")),
-            "signal": FieldSignal.of(order, state, packets, session, now=now),
-            "packed_age": StatusReport.packed_age_rows(flying, now=now),
-            "spec_hash": stored,
             "spec_mismatch": bool(stored and live and live != stored),
             "requirements": StatusReport.requirement_counts(
                 requirement_counts(load_requirements(root))
@@ -1744,23 +1801,6 @@ class HandoffReport:
         }
 
     @staticmethod
-    def next_row(
-        state: dict[str, Any],
-        packets: list[Any],
-        flying: list[dict[str, Any]],
-        order: dict[str, Any],
-        root: Path,
-        *,
-        now: float | None = None,
-    ) -> tuple[str, dict[str, str], list[str], dict[str, Any]]:
-        """NextPlan for the report; pulse verdicts are a displayed hint only."""
-        ts = now if now is not None else time.time()
-        verdicts = {
-            str(pkt.get("child_id") or "?"): child_pulse_verdict(root, pkt, ts)
-            for pkt in flying
-        }
-        plan = NextPlan.compute(root, order, state, now=ts)
-        return plan["action"], verdicts, [plan["label"], plan["detail"]], plan
 
     @staticmethod
     def flying_row(
@@ -1798,32 +1838,24 @@ class HandoffReport:
         now: float | None = None,
     ) -> dict[str, Any]:
         wave = int(state.get("wave") or 1)
-        action, verdicts, nxt_lines, plan = HandoffReport.next_row(
-            state, packets, flying, order, root, now=now
+        view = FieldView(
+            root,
+            order,
+            state,
+            packets,
+            flying,
+            completed=completed,
+            session=session,
+            now=now,
         )
-        sess = session if isinstance(session, dict) else {}
-        summary = sess.get("summary")
+        verdicts = view.verdicts()
+        summary = view.session.get("summary")
         summary_text = (
             summary.strip() if isinstance(summary, str) and summary.strip() else ""
         )
         return {
-            "v": 1,
-            "ok": True,
+            **view.base(),
             "kind": HandoffReport.KIND_FIELD,
-            "id": order["id"],
-            "rev": int(order["rev"]),
-            "phase": order["phase"],
-            "mission": order["mission"],
-            "wave": wave,
-            "field": "closed" if order.get("spec_closed") else "open",
-            "parent": NestedField.id_of(order) or None,
-            "harness": order.get("harness") or None,
-            "origin": StatusReport.origin(order),
-            "spawn_blocked": bool(state.get("spawn_blocked")),
-            "next": action,
-            "next_label": nxt_lines[0] if nxt_lines else action.upper(),
-            "next_detail": nxt_lines[1] if len(nxt_lines) > 1 else "",
-            "next_plan": NextPlan.machine(plan),
             "in_flight": [
                 HandoffReport.flying_row(
                     root, pkt, wave, verdicts.get(str(pkt.get("child_id") or "?"), "")
@@ -1833,9 +1865,6 @@ class HandoffReport:
             "completed_ids": [
                 str(pkt.get("child_id") or "?") for pkt in completed
             ],
-            "packed_age": StatusReport.packed_age_rows(flying, now=now),
-            "signal": FieldSignal.of(order, state, packets, sess, now=now),
-            "spec_hash": str(order.get("spec_hash") or ""),
             "summary": summary_text,
             "do_not": HandoffReport.DO_NOT,
         }
@@ -1992,8 +2021,7 @@ class HandoffReport:
             ROSTER_EXIT,
             bound_field_home,
             list_field_homes,
-            print_field_roster,
-        )
+            )
 
         homes = list_field_homes(root)
         if bound_field_home() is None and len(homes) > 1:
@@ -2021,7 +2049,6 @@ def cmd_status(args: argparse.Namespace) -> None:
         ROSTER_EXIT,
         bound_field_home,
         list_field_homes,
-        print_field_roster,
     )
 
     homes = list_field_homes(root)
@@ -2895,7 +2922,6 @@ def _wave_bound_root() -> Path | None:
         ROSTER_EXIT,
         bound_field_home,
         list_field_homes,
-        print_field_roster,
     )
 
     root = find_root()
@@ -2965,7 +2991,8 @@ def cmd_wave_show(args: argparse.Namespace) -> None:
 
 def cmd_fields(args: argparse.Namespace) -> None:
     root = find_root()
-    from of.field import FieldRoster, PackRoster, list_field_homes
+    from of.roster import FieldRoster, PackRoster
+    from of.field import list_field_homes
 
     homes = list_field_homes(root)
     use = str(getattr(args, "use_field", None) or "").strip()
@@ -3010,11 +3037,9 @@ def cmd_resume(args: argparse.Namespace) -> None:
     root = find_root()
     from of.field import (
         ROSTER_EXIT,
-        bind_active_field,
         field_home,
         field_is_open,
         list_field_homes,
-        print_field_roster,
     )
 
     homes = list_field_homes(root)
@@ -3048,9 +3073,10 @@ def cmd_resume(args: argparse.Namespace) -> None:
     packets = packed_children(root, wave)
     now = time.time()
     session = load_session(root)
-    plan = NextPlan.compute(
-        root, order, state, session=session, homes=homes, now=now
+    view = FieldView(
+        root, order, state, packets, [], session=session, homes=homes, now=now
     )
+    plan = view.plan
     nxt = plan["action"]
     closed = plan["closed"]
     flying = plan["flying"]
@@ -3287,7 +3313,6 @@ def cmd_pulse(args: argparse.Namespace) -> None:
         ROSTER_EXIT,
         bound_field_home,
         list_field_homes,
-        print_field_roster,
     )
 
     homes = list_field_homes(root)

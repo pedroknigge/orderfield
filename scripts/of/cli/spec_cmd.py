@@ -15,14 +15,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from of.doctor import DoctorSkew
+from of.retain import AuditPressure, ClosedScratch, Deliverable
+from of.timeutil import sha256_text
+from of.citation import digest as citation_digest
+from of.citation import resolve as resolve_citation
 from of.field import (
     FIELD_SPEC_MD,
     GIT_HARDEN,
     ActiveField,
-    AuditPressure,
-    ClosedScratch,
-    Deliverable,
-    DoctorSkew,
     NestedField,
     SpawnRecord,
     WaveRoster,
@@ -40,7 +41,6 @@ from of.field import (
     refuse_child_forge,
     save_order,
     save_state,
-    sha256_text,
     snapshot_session,
     spec_path,
     utc_now,
@@ -1424,11 +1424,11 @@ class ReviewWitness:
 
     @staticmethod
     def _sha(root: Path, rel: str) -> str:
-        src = CloseProof.cite_file(root, rel)
+        src = resolve_citation(root, rel)
         if src is None:
             return ""
         try:
-            return EvidenceStore.digest(src.read_bytes())
+            return citation_digest(src)
         except OSError:
             return ""
 
@@ -2437,20 +2437,7 @@ class CloseProof:
 
     @staticmethod
     def cite_file(root: Path, value: Any) -> Path | None:
-        """Resolved regular file inside the project, else None. Free text is None."""
-        text = str(value or "").strip()
-        if not text:
-            return None
-        project = root.resolve()
-        cand = Path(text) if Path(text).is_absolute() else project / text
-        try:
-            if cand.is_symlink():
-                return None
-            resolved = cand.resolve()
-            resolved.relative_to(project)
-        except (OSError, ValueError):
-            return None
-        return resolved if resolved.is_file() else None
+        return resolve_citation(root, value)
 
     @staticmethod
     def _git(root: Path, *argv: str) -> str | None:

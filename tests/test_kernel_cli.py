@@ -1400,7 +1400,7 @@ class DoctorOnePassSkew(unittest.TestCase):
             self.tmp, "new", "--mission", "second abandoned epic", "--phase", "build"
         )
         self.assertEqual(created.returncode, 0, created.stderr)
-        from of.field import DoctorSkew, list_field_homes
+        from of.doctor import DoctorSkew, list_field_homes
 
         homes = list_field_homes(self.tmp)
         self.assertGreaterEqual(len(homes), 2)
@@ -1523,7 +1523,7 @@ class DoctorOnePassSkew(unittest.TestCase):
 
     def test_closed_sibling_historical_skew_does_not_fail_active(self) -> None:
         of.eval_setup_recovery_doctor_closed_historical(self.tmp)
-        from of.field import DoctorSkew, list_field_homes
+        from of.doctor import DoctorSkew, list_field_homes
 
         homes = {fid: (home, order) for fid, home, order in list_field_homes(self.tmp)}
         packets_before: dict[str, bytes] = {}

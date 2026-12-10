@@ -1636,8 +1636,7 @@ class DurableConcurrentState(unittest.TestCase):
         self.assertEqual(sum(code == 0 for _out, _err, code in results), 4, results)
         packets = list((self.tmp / ".orderfield" / "waves" / "001" / "packets").glob("*.json"))
         self.assertEqual(len(packets), 4)
-        state = load_json(self.tmp / ".orderfield" / "state.json")
-        self.assertEqual(state["children_spawned"], 4)
+        self.assertNotIn("children_spawned", load_json(self.tmp / ".orderfield" / "state.json"))
         self.assertFalse(list((self.tmp / ".orderfield").rglob("*.tmp")))
 
     def test_integrate_is_idempotent_and_changed_inputs_require_recompute(self) -> None:
@@ -2581,8 +2580,8 @@ class WindowsFieldLockShim(unittest.TestCase):
 
     @contextlib.contextmanager
     def _windows(self, fake: _FakeMsvcrt):
-        with mock.patch.object(of.field, "fcntl", None), mock.patch.object(
-            of.field, "msvcrt", fake, create=True
+        with mock.patch.object(of.fs, "fcntl", None), mock.patch.object(
+            of.fs, "msvcrt", fake, create=True
         ):
             yield
 
@@ -2602,7 +2601,7 @@ class WindowsFieldLockShim(unittest.TestCase):
         self.path.write_text(owner, encoding="utf-8")
         fake = _FakeMsvcrt()
         with self.path.open("a+", encoding="utf-8") as handle, self._windows(fake):
-            of.field.flock_acquire(handle)
+            of.fs.flock_acquire(handle)
         mode, nbytes, offset = fake.calls[0]
         self.assertEqual(mode, fake.LK_NBLCK)
         self.assertEqual(nbytes, 1)
@@ -2614,9 +2613,9 @@ class WindowsFieldLockShim(unittest.TestCase):
         with self.path.open("a+", encoding="utf-8") as handle, self._windows(fake):
             handle.seek(0)
             before = os.lseek(handle.fileno(), 0, os.SEEK_CUR)
-            of.field.flock_acquire(handle)
+            of.fs.flock_acquire(handle)
             self.assertEqual(os.lseek(handle.fileno(), 0, os.SEEK_CUR), before)
-            of.field.flock_release(handle)
+            of.fs.flock_release(handle)
             self.assertEqual(os.lseek(handle.fileno(), 0, os.SEEK_CUR), before)
         self.assertEqual([call[0] for call in fake.calls], [fake.LK_NBLCK, fake.LK_UNLCK])
 
@@ -2624,21 +2623,21 @@ class WindowsFieldLockShim(unittest.TestCase):
         fake = _FakeMsvcrt(OSError(errno.EACCES, "lock violation"))
         with self.path.open("a+", encoding="utf-8") as handle, self._windows(fake):
             with self.assertRaises(BlockingIOError):
-                of.field.flock_acquire(handle)
+                of.fs.flock_acquire(handle)
 
     def test_wait_with_zero_timeout_raises_without_sleeping(self) -> None:
         fake = _FakeMsvcrt(OSError(errno.EACCES, "lock violation"))
         with self.path.open("a+", encoding="utf-8") as handle, self._windows(fake):
-            with mock.patch.object(of.field.time, "sleep") as sleep:
+            with mock.patch.object(of.fs.time, "sleep") as sleep:
                 with self.assertRaises(BlockingIOError):
-                    of.field.flock_wait(handle, 0.0, 0.05)
+                    of.fs.flock_wait(handle, 0.0, 0.05)
         sleep.assert_not_called()
 
     def test_wait_on_a_free_lock_returns_without_sleeping(self) -> None:
         fake = _FakeMsvcrt()
         with self.path.open("a+", encoding="utf-8") as handle, self._windows(fake):
-            with mock.patch.object(of.field.time, "sleep") as sleep:
-                of.field.flock_wait(handle, 1.0, 0.05)
+            with mock.patch.object(of.fs.time, "sleep") as sleep:
+                of.fs.flock_wait(handle, 1.0, 0.05)
         sleep.assert_not_called()
         self.assertEqual([call[0] for call in fake.calls], [fake.LK_NBLCK])
 
@@ -2650,21 +2649,21 @@ class WindowsFieldLockShim(unittest.TestCase):
             with self.subTest(errno=code):
                 with self.path.open("a+", encoding="utf-8") as handle, self._windows(fake):
                     with self.assertRaises(OSError) as caught:
-                        of.field.flock_acquire(handle)
+                        of.fs.flock_acquire(handle)
                 self.assertNotIsInstance(caught.exception, BlockingIOError)
                 self.assertEqual(caught.exception.errno, code)
 
     def test_posix_path_still_uses_flock(self) -> None:
-        if of.field.fcntl is None:  # pragma: no cover - Windows runner
+        if of.fs.fcntl is None:  # pragma: no cover - Windows runner
             self.skipTest("no fcntl on this platform")
         calls: list[int] = []
         with self.path.open("a+", encoding="utf-8") as handle:
-            with mock.patch.object(of.field.fcntl, "flock", lambda fd, op: calls.append(op)):
-                of.field.flock_acquire(handle)
-                of.field.flock_release(handle)
+            with mock.patch.object(of.fs.fcntl, "flock", lambda fd, op: calls.append(op)):
+                of.fs.flock_acquire(handle)
+                of.fs.flock_release(handle)
         self.assertEqual(
             calls,
-            [of.field.fcntl.LOCK_EX | of.field.fcntl.LOCK_NB, of.field.fcntl.LOCK_UN],
+            [of.fs.fcntl.LOCK_EX | of.fs.fcntl.LOCK_NB, of.fs.fcntl.LOCK_UN],
         )
 
 
@@ -3944,9 +3943,8 @@ class MidEpicHandoffPacket(unittest.TestCase):
         live = of.HandoffReport.live(tmp)
         self.assertEqual(of.HandoffReport.machine(live), cli)
         state_after = load_json(tmp / ".orderfield" / "state.json")
-        self.assertEqual(
-            state_after["children_spawned"], state_before["children_spawned"]
-        )
+        self.assertNotIn("children_spawned", state_after)
+        self.assertNotIn("children_spawned", state_before)
         self.assertTrue(pkt_before.is_file())
         self.assertFalse(
             (tmp / ".orderfield" / "waves" / "001" / "spawns").exists()
@@ -4248,7 +4246,7 @@ class CheckpointHandoffStayOnRun(unittest.TestCase):
         self.assertEqual(sess["pulse_verdicts"]["worker"], "STALE")
 
     def test_next_legal_action_handoff(self) -> None:
-        state = {"wave": 1, "children_spawned": 1, "spawn_blocked": False}
+        state = {"wave": 1, "spawn_blocked": False}
         flying = [{"child_id": "c1"}]
         packets = [{"child_id": "c1"}]
         self.assertEqual(
@@ -4265,7 +4263,7 @@ class CheckpointHandoffStayOnRun(unittest.TestCase):
             ),
             "spawn",
         )
-        idle = {"wave": 1, "children_spawned": 1, "spawn_blocked": False}
+        idle = {"wave": 1, "spawn_blocked": False}
         landed = [{"child_id": "c1"}]
         self.assertEqual(
             of.next_legal_action(idle, [], landed, integrated=True),
@@ -4297,7 +4295,6 @@ class CheckpointHandoffStayOnRun(unittest.TestCase):
         )
         blocked = {
             "wave": 1,
-            "children_spawned": 1,
             "spawn_blocked": True,
             "blocked_at_order_rev": 1,
         }

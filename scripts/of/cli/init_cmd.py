@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from of.roster import FieldRoster, bind_active_field
 from of.field import (
     ActiveField,
     FIELD_SPEC_MD,
-    FieldRoster,
     NestedField,
     PHASES,
     apply_origin_stamp,
@@ -362,7 +362,6 @@ def cmd_init(args: argparse.Namespace) -> None:
     refuse_child_forge("of init")
     root = find_root()
     from of.field import (
-        bind_active_field,
         list_field_homes,
         set_field_home,
     )

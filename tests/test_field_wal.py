@@ -349,11 +349,8 @@ class FieldWalBothSides(unittest.TestCase):
         deletions = [str(x) for x in (man.get("deletions") or [])]
         self._assert_generation_hashes_to_manifest()
         state = json.loads((self.wal / gid / "state.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            state.get("children_spawned"),
-            len(children),
-            "committed children_spawned",
-        )
+        self.assertNotIn("children_spawned", state)
+        self.assertNotIn("path_index", state)
         self.assertIn("session.json", files)
         session = json.loads(
             (self.wal / gid / "session.json").read_text(encoding="utf-8")
@@ -391,11 +388,8 @@ class FieldWalBothSides(unittest.TestCase):
         current = json.loads((self.wal / "CURRENT.json").read_text(encoding="utf-8"))
         self.assertNotEqual(current["generation"], prev["generation"])
         live_state = json.loads((self.home / "state.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            live_state.get("children_spawned"),
-            1,
-            "after-current must not have rematerialized live state yet",
-        )
+        self.assertNotIn("children_spawned", live_state)
+        self.assertNotIn("path_index", live_state)
         _gid, man = self._committed_manifest()
         self._assert_committed_children(["e1", "e2"])
         return man
@@ -469,11 +463,8 @@ class FieldWalBothSides(unittest.TestCase):
         self.assertNotEqual(current["generation"], prev_gen)
         self.assertTrue((self.wal / prev_gen).is_dir())
         live_state = json.loads((self.home / "state.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            live_state.get("children_spawned"),
-            1,
-            "after-current must not have rematerialized live state yet",
-        )
+        self.assertNotIn("children_spawned", live_state)
+        self.assertNotIn("path_index", live_state)
         self._assert_readers_agree(["e1", "e2"], packet="e2")
         rec = run_of(self.tmp, "checkpoint", "--summary", "replay after-current")
         self.assertEqual(rec.returncode, 0, rec.stderr)
@@ -523,11 +514,8 @@ class FieldWalBothSides(unittest.TestCase):
         self.assertIn("in_flight   2", status.stdout)
         self.assertIn("spawned     0 /", spawned_line(status.stdout))
         live_state = json.loads((self.home / "state.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            live_state.get("children_spawned"),
-            2,
-            "reader must finish materializing a committed generation",
-        )
+        self.assertNotIn("children_spawned", live_state)
+        self.assertNotIn("path_index", live_state)
         rec = run_of(self.tmp, "checkpoint", "--summary", "writer recover after status")
         self.assertEqual(rec.returncode, 0, rec.stderr)
         self._assert_committed_children(["e1", "e2"], stable_hashes=stable)

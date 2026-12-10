@@ -179,12 +179,12 @@ class DecideRegimeShipped(unittest.TestCase):
 
     def test_decide_regime_returns_a_live_regime(self) -> None:
         residual = load_json(DONE)
-        regime, _reason = of.decide_regime(self.order, self.state, [residual])
+        regime, _reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertIn(regime, of.REGIMES)
 
     def test_constraints_residual_is_escalate_up_not_across_or_out(self) -> None:
         residual = load_json(THRESHOLD)
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertNotIn(regime, ("scale_out", "phase"))
         self.assertIn("constraints", reason)
@@ -193,7 +193,7 @@ class DecideRegimeShipped(unittest.TestCase):
         residual = load_json(THRESHOLD)
         residual["residual"]["wants_to_change"] = ["workspace"]
         residual["residual"]["evidence"] = "the assigned path is outside the slice"
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertIn("workspace", reason)
 
@@ -202,14 +202,14 @@ class DecideRegimeShipped(unittest.TestCase):
         residual["residual"]["wants_to_change"] = ["mission"]
         residual["residual"]["evidence"] = "mission cannot close this slice"
         residual["metrics"]["novelty"] = True
-        regime, _reason = of.decide_regime(self.order, self.state, [residual])
+        regime, _reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertIn(regime, of.REGIMES)
 
     def test_done_with_open_done_when_is_not_phase(self) -> None:
         residual = load_json(DONE)
         self.assertFalse(of.done_when_closed(self.order))
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertNotEqual(regime, "phase")
         self.assertEqual(regime, "hold")
         self.assertIn("done_when", reason)
@@ -217,12 +217,12 @@ class DecideRegimeShipped(unittest.TestCase):
     def test_done_with_closed_done_when_may_phase(self) -> None:
         residual = load_json(DONE)
         self.order["done_when_closed"] = True
-        regime, _reason = of.decide_regime(self.order, self.state, [residual])
+        regime, _reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "phase")
 
     def test_partial_in_flight_keeps_hold_and_names_siblings(self) -> None:
         residual = load_json(DONE)
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "hold")
         self.assertIn("wave closed", reason)
         skipped = ["late", "later"]
@@ -249,37 +249,37 @@ class DecideRegimeShipped(unittest.TestCase):
 
     def test_all_done_full_cap_open_done_when_is_hold_not_human(self) -> None:
         residual = load_json(DONE)
-        self.state["children_spawned"] = 4
+        self.packet_count = 4
         self.order["caps"]["max_children"] = 4
         self.assertFalse(of.done_when_closed(self.order))
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "hold")
         self.assertNotEqual(regime, "human")
         self.assertIn("done_when", reason)
 
     def test_all_done_full_cap_closed_done_when_is_phase_not_human(self) -> None:
         residual = load_json(DONE)
-        self.state["children_spawned"] = 4
+        self.packet_count = 4
         self.order["caps"]["max_children"] = 4
         self.order["done_when_closed"] = True
-        regime, _reason = of.decide_regime(self.order, self.state, [residual])
+        regime, _reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "phase")
         self.assertNotEqual(regime, "human")
 
     def test_not_all_done_full_cap_is_human(self) -> None:
         residual = load_json(DONE)
         residual["status"] = "blocked"
-        self.state["children_spawned"] = 4
+        self.packet_count = 4
         self.order["caps"]["max_children"] = 4
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "human")
         self.assertIn("child cap exhausted", reason)
 
     def test_full_cap_field_residual_is_still_escalate_up(self) -> None:
         residual = load_json(THRESHOLD)
-        self.state["children_spawned"] = 4
+        self.packet_count = 4
         self.order["caps"]["max_children"] = 4
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertIn("field residual", reason)
         self.assertIn("constraints", reason)
@@ -289,10 +289,10 @@ class DecideRegimeShipped(unittest.TestCase):
         residual = load_json(THRESHOLD)
         residual["residual"]["wants_to_change"] = ["mission"]
         residual["residual"]["evidence"] = "mission cannot close this slice"
-        self.state["children_spawned"] = 4
+        self.packet_count = 4
         self.state["mission_change_streak"] = 2
         self.order["caps"]["max_children"] = 4
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "human")
         self.assertIn("3 waves asking to change the mission", reason)
         self.assertNotIn("child cap exhausted", reason)
@@ -301,7 +301,7 @@ class DecideRegimeShipped(unittest.TestCase):
         residual = load_json(DONE)
         residual["status"] = "blocked"
         residual["metrics"]["uncertainty"] = 0.2
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "scale_out")
         self.assertIn("volume", reason)
 
@@ -309,7 +309,7 @@ class DecideRegimeShipped(unittest.TestCase):
         residual = load_json(DONE)
         residual["status"] = "blocked"
         residual["metrics"]["uncertainty"] = 0.7
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "hold")
         self.assertNotEqual(regime, "scale_out")
         self.assertNotEqual(regime, "escalate_up")
@@ -320,7 +320,7 @@ class DecideRegimeShipped(unittest.TestCase):
         residual = load_json(DONE)
         residual["status"] = "blocked"
         residual["metrics"]["uncertainty"] = of.UNCERTAINTY_SCALE_OUT_FLOOR
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "hold")
         self.assertNotEqual(regime, "scale_out")
         self.assertIn("uncertainty", reason)
@@ -332,24 +332,24 @@ class DecideRegimeShipped(unittest.TestCase):
         residual["metrics"]["divergence"] = 0.0
         residual["metrics"]["novelty"] = False
         residual["metrics"]["tool_failures"] = 0
-        regime, _reason = of.decide_regime(self.order, self.state, [residual])
+        regime, _reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertNotEqual(regime, "escalate_up")
         self.assertEqual(regime, "hold")
 
     def test_all_done_high_uncertainty_does_not_block_hold_or_phase(self) -> None:
         residual = load_json(DONE)
         residual["metrics"]["uncertainty"] = 0.9
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "hold")
         self.assertIn("done_when", reason)
         self.order["done_when_closed"] = True
-        regime2, _reason = of.decide_regime(self.order, self.state, [residual])
+        regime2, _reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime2, "phase")
 
     def test_field_residual_beats_high_uncertainty(self) -> None:
         residual = load_json(THRESHOLD)
         residual["metrics"]["uncertainty"] = 0.9
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertIn("constraints", reason)
         self.assertNotIn("not scale_out", reason)
@@ -359,19 +359,19 @@ class DecideRegimeShipped(unittest.TestCase):
         residual["metrics"]["tool_failures"] = 2
         residual["denied_actions"] = ["Write(.orderfield/work/residuals/w.json)"]
         self.assertTrue(of.HostWriteDenial.masks(residual))
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertNotEqual(regime, "escalate_up")
         self.assertNotIn("tool failures", reason)
 
     def test_tool_failures_without_write_denials_still_escalate(self) -> None:
         residual = load_json(DONE)
         residual["metrics"]["tool_failures"] = 2
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertIn("tool failures over threshold", reason)
         residual["denied_actions"] = ["Bash(git status)"]
         self.assertFalse(of.HostWriteDenial.masks(residual))
-        regime2, reason2 = of.decide_regime(self.order, self.state, [residual])
+        regime2, reason2 = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime2, "escalate_up")
         self.assertIn("tool failures over threshold", reason2)
 
@@ -379,7 +379,7 @@ class DecideRegimeShipped(unittest.TestCase):
         residual = load_json(THRESHOLD)
         residual["metrics"]["tool_failures"] = 2
         residual["denied_actions"] = ["Write"]
-        regime, reason = of.decide_regime(self.order, self.state, [residual])
+        regime, reason = of.decide_regime(self.order, self.state, [residual], packet_count=getattr(self, "packet_count", None))
         self.assertEqual(regime, "escalate_up")
         self.assertIn("constraints", reason)
 

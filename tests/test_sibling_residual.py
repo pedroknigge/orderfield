@@ -90,7 +90,7 @@ class LeftoverCanonicalResidual(unittest.TestCase):
         self.leftover.write_text(json.dumps(residual), encoding="utf-8")
 
     def _spawned(self) -> int:
-        return load_json(self.home / "state.json")["children_spawned"]
+        return len(list((self.home / "waves" / "001" / "packets").glob("*.json")))
 
     def test_status_sees_leftover_canonical_residual(self) -> None:
         status = self.of("status")

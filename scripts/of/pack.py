@@ -40,6 +40,7 @@ from of.field import (
     validate_public_schema,
     wal_staged_items,
     wave_dir,
+    wave_numbers,
     write_field_bytes,
 )
 
@@ -1346,53 +1347,25 @@ def same_wave_owns_path_conflict(
 def prior_wave_path_owners(
     root: Path, wave: int, owns: list[str]
 ) -> list[tuple[str, int, str]]:
+    """Prior-wave packets whose owns_paths overlap ``owns``.
+
+    Derived from packet files, never from a stored index: an index can be
+    missing after a clone, an upgrade, or a manual wave edit.
+    """
     hits: list[tuple[str, int, str]] = []
     seen: set[tuple[str, int, str]] = set()
-    
-    from of.field import _read_json_object, state_path as field_state_path
-
-    state_file = field_state_path(root)
-    if not state_file.is_file():
-        return hits
-    state = _read_json_object(state_file) or {}
-    path_index = state.get("path_index") or {}
-    
-    for mine in owns:
-        parts = mine.split("/")
-        
-        # 1. Check all ancestors (prefixes) of mine.
-        # If an ancestor is in the index, its 'exact' list contains paths that own mine.
-        for i in range(1, len(parts)):
-            prefix = "/".join(parts[:i])
-            node = path_index.get(prefix)
-            if not node:
-                continue
-            for owner in node.get("exact", []):
-                prior = int(owner["wave"])
-                if prior >= int(wave):
+    for prior in wave_numbers(root):
+        if prior >= int(wave):
+            continue
+        for packet in packed_children(root, prior):
+            child_id = str(packet.get("child_id") or "?")
+            for theirs in packet_owns_paths(packet):
+                if not any(owns_paths_overlap(mine, theirs) for mine in owns):
                     continue
-                child_id = str(owner["child_id"])
-                theirs = str(owner["owned_path"])
                 key = (child_id, prior, theirs)
                 if key not in seen:
                     seen.add(key)
                     hits.append(key)
-                    
-        # 2. Check mine itself.
-        # Both exact matches and descendants of mine overlap with mine.
-        node = path_index.get(mine)
-        if node:
-            for owner in node.get("exact", []) + node.get("descendants", []):
-                prior = int(owner["wave"])
-                if prior >= int(wave):
-                    continue
-                child_id = str(owner["child_id"])
-                theirs = str(owner["owned_path"])
-                key = (child_id, prior, theirs)
-                if key not in seen:
-                    seen.add(key)
-                    hits.append(key)
-                    
     return hits
 
 
@@ -3286,16 +3259,6 @@ def verifier_done_errors(
     return errs
 
 
-def reconcile_children_spawned(root: Path, state: dict[str, Any], wave: int | None = None) -> int:
-    """Derive the charged child count from canonical packets on disk."""
-    live_wave = int(state.get("wave") or 1)
-    requested_wave = int(wave if wave is not None else live_wave)
-    waves = {live_wave, requested_wave}
-    count = sum(len(packed_children(root, item)) for item in waves)
-    state["children_spawned"] = count
-    return count
-
-
 def packet_is_stale(packet: dict[str, Any], order: dict[str, Any]) -> bool:
     if packet_has_identity(packet):
         if packet.get("order_id") != order.get("id"):
@@ -3475,21 +3438,6 @@ def child_is_packed(root: Path, wave: int, child_id: str | None) -> bool:
     return False
 
 
-def register_packed_child(
-    order: dict[str, Any],
-    state: dict[str, Any],
-    *,
-    force: bool = False,
-) -> None:
-    blocked, why = spawn_is_blocked(state, force=force)
-    if blocked:
-        die(why)
-    max_c = int(order.get("caps", {}).get("max_children", 4))
-    if int(state.get("children_spawned") or 0) >= max_c:
-        die(f"max_children cap {max_c} reached")
-    state["children_spawned"] = int(state.get("children_spawned") or 0) + 1
-
-
 def packet_residual_file(root: Path, packet: dict[str, Any]) -> Path | None:
     rel = packet.get("residual_path")
     return published_residual_file(root, str(rel)) if rel else None
@@ -3635,17 +3583,10 @@ def truncate_slice(text: str, limit: int = SLICE_BRIEF_CHARS) -> str:
     return one[: limit - 3] + "..."
 
 
-def enforce_wave_child_caps(
-    order: dict[str, Any],
-    state: dict[str, Any],
-    packet_count: int,
-) -> None:
+def enforce_wave_child_caps(order: dict[str, Any], packet_count: int) -> None:
     max_c = int(order.get("caps", {}).get("max_children", 4))
     if packet_count > max_c:
         die(f"max_children cap {max_c} reached ({packet_count} packed)")
-    blocked, why = spawn_is_blocked(state)
-    if blocked and packet_count > int(state.get("children_spawned") or 0):
-        die(why)
 
 
 def slave_md_path() -> Path:

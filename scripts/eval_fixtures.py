@@ -1808,7 +1808,8 @@ class DoctorClosedHistorical:
 
     @staticmethod
     def home_for_child(root: Path, child_id: str) -> Path:
-        from of.field import DoctorSkew, list_field_homes
+        from of.doctor import DoctorSkew
+        from of.field import list_field_homes
 
         for _fid, home, _order in list_field_homes(root):
             _wave, packets = DoctorSkew.wave_packets(home)

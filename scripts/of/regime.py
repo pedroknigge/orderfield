@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Any, TypedDict
 
+from of.timeutil import sha256_text
 from of.field import (
     PHASES,
     _read_json_object,
@@ -22,7 +23,6 @@ from of.field import (
     load_wave_report,
     of_dir,
     parse_utc,
-    sha256_text,
     spec_log_dir,
     spec_path,
     utc_now,
@@ -2874,12 +2874,14 @@ def decide_regime(
     order: dict[str, Any],
     state: dict[str, Any],
     residuals: list[dict[str, Any]],
+    *,
+    packet_count: int | None = None,
 ) -> tuple[str, str]:
     import sys
 
     kernel = sys.modules.get("of")
     select = getattr(kernel, "_select_regime", _select_regime) if kernel else _select_regime
-    return select(order, state, residuals)
+    return select(order, state, residuals, packet_count=packet_count)
 
 
 def wave_closed_wording(reason: str) -> bool:
@@ -2960,6 +2962,8 @@ def _select_regime(
     order: dict[str, Any],
     state: dict[str, Any],
     residuals: list[dict[str, Any]],
+    *,
+    packet_count: int | None = None,
 ) -> tuple[str, str]:
     enabled = set(order.get("enabled_regimes") or REGIMES)
     caps = order["caps"]
@@ -3012,7 +3016,8 @@ def _select_regime(
     # cap must not outrank a closed wave
     if (
         not all_done
-        and state.get("children_spawned", 0) >= caps.get("max_children", 4)
+        and packet_count is not None
+        and packet_count >= caps.get("max_children", 4)
     ):
         return "human", "child cap exhausted"
 
@@ -3624,7 +3629,6 @@ def advance_wave(
     nxt = int(state.get("wave", 1)) + 1
     nxt = landable_wave(root, order, nxt)
     state["wave"] = nxt
-    state["children_spawned"] = len(packed_children(root, nxt))
     state["spawn_blocked"] = False
     state["blocked_at_order_rev"] = None
     return state
