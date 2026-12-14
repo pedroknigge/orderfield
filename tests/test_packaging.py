@@ -258,10 +258,8 @@ class InstallScript(unittest.TestCase):
         files = [p for p in dest.rglob("*") if p.is_file()]
         self.assertLessEqual(len(files), 80, len(files))
         size = sum(p.stat().st_size for p in files)
-        # +925 bytes net: Basic/URL/provider redaction guards (+1434) minus the
-        # duplicated wave `_bounded_message` wrapper and its dead constant (-509).
-        # measured_dest: 1736035
-        self.assertLessEqual(size, 1_736_235, size)
+        # measured_dest: 1741422
+        self.assertLessEqual(size, 1_741_622, size)
 
     def test_generic_only_flag(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-install-g-"))

@@ -118,7 +118,7 @@ class HostRamSuggestBand(unittest.TestCase):
         joined = "\n".join(lines)
         self.assertIn("ram_total_gb", joined)
         self.assertIn("suggested=1-4", joined)
-        self.assertIn("not a spawn cap", joined)
+        self.assertIn("sets max_children", joined)
         self.assertIn("cloud/remote", joined)
 
     def test_unknown_omits_invented_gb(self) -> None:
@@ -142,17 +142,29 @@ class AgentBandUnit(unittest.TestCase):
         order: dict = {}
         self.assertTrue(of.AgentBand.apply(order, band="5-10", multi_model="yes"))
         self.assertEqual(order["agent_band"], {"band": "5-10", "multi_model": True})
+        self.assertEqual(order["caps"]["max_children"], 10)
         self.assertFalse(of.AgentBand.apply(order, band="5-10", multi_model="yes"))
         self.assertTrue(of.AgentBand.apply(order, multi_model="no"))
         self.assertEqual(order["agent_band"]["multi_model"], False)
+        self.assertEqual(order["caps"]["max_children"], 10)
 
-    def test_pack_note_is_advisory_not_cap(self) -> None:
+    def test_apply_repairs_stale_cap_and_can_lower_it(self) -> None:
+        stale = {
+            "agent_band": {"band": "10-50"},
+            "caps": {"max_children": 4, "max_depth": 1},
+        }
+        self.assertTrue(of.AgentBand.apply(stale, band="10-50"))
+        self.assertEqual(stale["caps"]["max_children"], 50)
+        self.assertEqual(stale["caps"]["max_depth"], 1)
+        self.assertFalse(of.AgentBand.apply(stale, band="10-50"))
+        self.assertTrue(of.AgentBand.apply(stale, band="1-4"))
+        self.assertEqual(stale["caps"]["max_children"], 4)
+
+    def test_pack_note_names_the_cap(self) -> None:
         order = {"agent_band": {"band": "1-4", "multi_model": False}}
         note = of.AgentBand.pack_note(order, 5)
-        self.assertIsNotNone(note)
-        self.assertIn("1-4", note or "")
-        self.assertIn("not a spawn cap", note or "")
-        self.assertIn("do not treat as refuse", note or "")
+        self.assertIn("agent_band=1-4 sets max_children=4", note or "")
+        self.assertIn("multi-model no", note or "")
         self.assertIsNone(of.AgentBand.pack_note({}, 50))
 
     def test_stamp_effort_defaults_medium(self) -> None:
@@ -198,9 +210,10 @@ class AgentBandCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         order = load_json(self.tmp / ".orderfield" / "ORDER.json")
         self.assertEqual(order["agent_band"], {"band": "5-10", "multi_model": True})
+        self.assertEqual(order["caps"]["max_children"], 10)
         self.assertIn("ram_total_gb", r.stdout)
         self.assertIn("suggested=", r.stdout)
-        self.assertIn("not a spawn cap", r.stdout)
+        self.assertIn("sets max_children", r.stdout)
         self.assertIn("cloud/remote", r.stdout)
         self.assertIn("agent_band  5-10 multi-model=yes", r.stdout)
         self.assertNotIn("always 50", r.stdout)
@@ -216,6 +229,7 @@ class AgentBandCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         order = load_json(self.tmp / ".orderfield" / "ORDER.json")
         self.assertEqual(order["agent_band"], {"band": "1-4", "multi_model": False})
+        self.assertEqual(order["caps"]["max_children"], 4)
         self.assertIn("agent_band", r.stdout)
 
     def test_pack_note_changes_with_stored_band_and_medium_default(self) -> None:
@@ -241,8 +255,7 @@ class AgentBandCli(unittest.TestCase):
             "impl1",
         )
         self.assertEqual(packed.returncode, 0, packed.stderr)
-        self.assertIn("agent_band=1-4", packed.stdout)
-        self.assertIn("not a spawn cap", packed.stdout)
+        self.assertIn("agent_band=1-4 sets max_children=4", packed.stdout)
         self.assertIn("multi-model no", packed.stdout)
         packet = load_json(
             self.tmp
@@ -266,12 +279,15 @@ class AgentBandCli(unittest.TestCase):
             "impl2",
         )
         self.assertEqual(packed2.returncode, 0, packed2.stderr)
-        self.assertIn("agent_band=10-50", packed2.stdout)
+        self.assertIn("agent_band=10-50 sets max_children=50", packed2.stdout)
         self.assertNotIn("re-ask", packed2.stdout.casefold())
+        wide = load_json(self.tmp / ".orderfield" / "ORDER.json")
+        self.assertEqual(wide["caps"]["max_children"], 50)
 
-    def test_does_not_hard_cap_spawn_from_band(self) -> None:
-        run_of(self.tmp, "init", "--mission", "no cap", "--agent-band", "1-4")
-        # kernel cap is still max_children=4; packing 4 is allowed even on 1-4.
+    def test_band_1_4_stops_the_fifth_pack(self) -> None:
+        run_of(self.tmp, "init", "--mission", "small band", "--agent-band", "1-4")
+        order = load_json(self.tmp / ".orderfield" / "ORDER.json")
+        self.assertEqual(order["caps"]["max_children"], 4)
         for i in range(1, 5):
             r = run_of(
                 self.tmp,
@@ -298,13 +314,30 @@ class AgentBandCli(unittest.TestCase):
         self.assertIn("max_children", fifth.stderr)
         self.assertNotIn("agent_band", fifth.stderr)
 
+    def test_band_10_50_lets_the_fifth_pack(self) -> None:
+        run_of(self.tmp, "init", "--mission", "wide band", "--agent-band", "10-50")
+        order = load_json(self.tmp / ".orderfield" / "ORDER.json")
+        self.assertEqual(order["caps"]["max_children"], 50)
+        for i in range(1, 6):
+            r = run_of(
+                self.tmp,
+                "pack",
+                "--slice",
+                f"slice files part {i}",
+                "--role",
+                "explorer",
+                "--child-id",
+                f"w{i}",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_doctor_exposes_ram_total_gb(self) -> None:
         run_of(self.tmp, "init", "--mission", "doctor ram", "--agent-band", "5-10")
         r = run_of(self.tmp, "doctor")
         self.assertIn(r.returncode, (0, 2), r.stderr)
         self.assertIn("ram_total_gb", r.stdout)
         self.assertIn("suggested=", r.stdout)
-        self.assertIn("not a spawn cap", r.stdout)
+        self.assertIn("sets max_children", r.stdout)
         self.assertIn("cloud/remote", r.stdout)
         self.assertIn("agent_band   5-10", r.stdout)
         self.assertIn("do not re-ask", r.stdout)
@@ -328,6 +361,7 @@ class AgentBandCli(unittest.TestCase):
         doc = json.loads(js.stdout.strip().splitlines()[0])
         self.assertEqual(doc["agent_band"]["band"], "10-50")
         self.assertTrue(doc["agent_band"]["multi_model"])
+        self.assertEqual(doc["max_children"], 50)
 
 
 class SkillAgentBand(unittest.TestCase):
@@ -365,7 +399,7 @@ class SkillAgentBand(unittest.TestCase):
                 self.assertIn("agent-band", fold, rel)
                 self.assertIn("medium", fold, rel)
                 self.assertIn("do not re-ask", fold, rel)
-                self.assertIn("not a spawn cap", fold, rel)
+                self.assertIn("sets max_children", fold, rel)
                 self.assertIn("cloud", fold, rel)
                 self.assertNotIn("always 50", fold, rel)
                 self.assertNotIn("ask again each wave", fold, rel)

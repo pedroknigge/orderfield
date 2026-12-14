@@ -80,7 +80,7 @@ Optional count on `ORDER.review_attackers` (`of patch --review-attackers`). How 
 
 ## agent_band
 
-Once-per-field wave budget on `ORDER.agent_band` (`1-4` / `5-10` / `10-50`) plus optional `multi_model`. Asked at init / first wave and stored (`of init` / `of patch --agent-band` / `--multi-model`). Do not re-ask each wave. Skill biases wave size from the stored band. `of doctor` / init print `ram_total_gb` and a suggested band from stdlib host RAM (`HostRam`). The band is a **wave budget**, not a spawn hard-cap and not `caps.max_children`. Task + adapters are the ceiling, not OF. Leader host RAM is not a cloud/remote worker. Children default medium effort. Class: `AgentBand` / `HostRam`. Large-band scoped review is a later cut (`#282`).
+Once-per-field band on `ORDER.agent_band` (`1-4` / `5-10` / `10-50`) plus optional `multi_model`. Asked at init / first wave and stored (`of init` / `of patch --agent-band` / `--multi-model`). Do not re-ask each wave. Storing the band sets `caps.max_children` to 4, 10, or 50. Pack refuses above that cap. The band does not spawn the children. `of doctor` / init print `ram_total_gb` and a suggested band from stdlib host RAM (`HostRam`); the suggestion is not the cap until stored. Task + adapters are the model ceiling, not a second cap. Leader host RAM is not a cloud/remote worker. Children default medium effort. Class: `AgentBand` / `HostRam`. Large-band review scope is #282.
 
 ## adapter_hints
 

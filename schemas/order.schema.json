@@ -86,7 +86,7 @@
     "agent_band": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Once-per-field wave budget + optional multi-model consent. Not a spawn hard-cap. Not a supervisor. Written by #304; ReviewScope reads band; unset infers from this-wave N.",
+      "description": "Once-per-field band. Storing it sets caps.max_children to 4, 10, or 50. Optional multi_model. Not a supervisor. Does not spawn. ReviewScope reads band; unset infers from this-wave N.",
       "properties": {
         "band": {
           "type": "string",

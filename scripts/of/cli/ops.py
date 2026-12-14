@@ -28,6 +28,7 @@ from of_adapters import (
     SpawnAdapterMissing,
     detect_adapters,
     pick_adapter,
+    session_harness,
 )
 
 from of.doctor import DoctorSkew
@@ -543,7 +544,8 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         failed = True
 
     detected = detect_adapters()
-    picked = pick_adapter(None, None)
+    session = session_harness()
+    picked = pick_adapter(None, None, session)
     print("adapters  (PATH is not auth, credentials, or session authority; not readiness)")
     for row in AdapterDetect.inventory(detected, picked):
         found = detected.get(str(row["name"]))
@@ -559,6 +561,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     if SpawnAdapterMissing.of(AdapterDetect.inventory(detected, picked)):
         print(f"  next          {SpawnAdapterMissing.LABEL}")
         print(f"  {SpawnAdapterMissing.DETAIL}")
+    print(f"  session       {session or 'unknown'}")
     print("trust")
     print(f"  default       {DEFAULT_TRUST_PROFILE}  ({TRUST_ENV} override)")
     print(f"  profiles      {', '.join(TRUST_PROFILES)}")
@@ -2071,6 +2074,7 @@ def cmd_status(args: argparse.Namespace) -> None:
             print("adapters:")
             for k, v in detect.items():
                 print(f"  {k}: {v or '-'}")
+            print(f"session: {session_harness() or 'unknown'}")
         StatusReport.emit_event(doc=doc)
         return
     if machine:
@@ -2209,9 +2213,10 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 def cmd_detect(args: argparse.Namespace) -> None:
     detected = detect_adapters()
-    picked = pick_adapter(None)
+    session = session_harness()
+    picked = pick_adapter(None, session=session)
     for line in AdapterDetect.detect_lines(
-        AdapterDetect.inventory(detected, picked)
+        AdapterDetect.inventory(detected, picked), session=session
     ):
         print(line)
 

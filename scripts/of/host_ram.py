@@ -2,7 +2,9 @@
 
 Reuse (design-first): AdapterHints consent+store; EvaluatorPacket once-at-init
 ask; doctor section facts; SliceLint advisory notes; of init/patch writes.
-caps.max_children stays the kernel bind — this module never hard-caps spawn.
+Storing ORDER.agent_band sets caps.max_children to the band ceiling
+(1-4 → 4, 5-10 → 10, 10-50 → 50). Host RAM only suggests. Pack still
+refuses above max_children. This module does not spawn.
 
 Net-new: ORDER.agent_band + HostRam stdlib measure. Unavoidable because
 done_when prose cannot drive pack hints, adapter_hints is model/tier, and
@@ -19,6 +21,7 @@ from typing import Any
 from of.field import die
 
 BANDS = ("1-4", "5-10", "10-50")
+BAND_CAP = {"1-4": 4, "5-10": 10, "10-50": 50}
 BAND_ALIASES = {
     "1-4": "1-4",
     "1–4": "1-4",
@@ -35,12 +38,12 @@ NO = frozenset({"no", "false", "0", "off"})
 GIB = 1024 ** 3
 LINUX_MEMINFO = Path("/proc/meminfo")
 CLOUD_NOTE = "leader host RAM is not a cloud/remote worker"
-BUDGET_NOTE = "wave budget, not a spawn cap"
+SUGGEST_NOTE = "suggestion; stored band sets max_children"
 LOW_AVAIL_GB = 2.0
 
 
 class HostRam:
-    """Stdlib host RAM. Suggest a band. Never a kernel hard-cap."""
+    """Stdlib host RAM. Suggest a band. Storing the band sets the cap."""
 
     @staticmethod
     def bytes_to_gb(n: int | None) -> float | None:
@@ -215,7 +218,7 @@ class HostRam:
         avail = measured.get("ram_avail_gb")
         suggested = measured.get("suggested_band") or "-"
         total_s = f"{total}" if total is not None else "unknown"
-        line = f"ram_total_gb {total_s}  suggested={suggested}  ({BUDGET_NOTE})"
+        line = f"ram_total_gb {total_s}  suggested={suggested}  ({SUGGEST_NOTE})"
         lines = [line]
         if avail is not None:
             lines.append(f"ram_avail_gb {avail}")
@@ -239,7 +242,7 @@ class HostRam:
 
 
 class AgentBand:
-    """Once-per-field wave-budget + multi-model consent. Not a supervisor."""
+    """Once-per-field band. Sets caps.max_children. Does not spawn."""
 
     BANDS = BANDS
 
@@ -288,10 +291,25 @@ class AgentBand:
                 cfg["multi_model"] = multi_model
             else:
                 cfg["multi_model"] = AgentBand.normalize_multi(str(multi_model))
-        if cfg == existing:
-            return False
-        order["agent_band"] = cfg
-        return True
+        changed = cfg != existing
+        if changed:
+            order["agent_band"] = cfg
+        cap = BAND_CAP.get(str(cfg.get("band") or "").strip())
+        if cap is None:
+            return changed
+        caps = order.get("caps")
+        if not isinstance(caps, dict):
+            caps = {}
+            order["caps"] = caps
+        current = caps.get("max_children")
+        try:
+            current_n = int(current)
+        except (TypeError, ValueError):
+            current_n = None
+        if current_n != cap:
+            caps["max_children"] = cap
+            changed = True
+        return changed
 
     @staticmethod
     def format_line(cfg: Any) -> str:
@@ -328,28 +346,23 @@ class AgentBand:
 
     @staticmethod
     def pack_note(order: dict[str, Any], packed_count: int) -> str | None:
-        """Advisory wave-size bias. Never refuse. Never a spawn cap."""
+        """Name the cap this band wrote. Pack refuses above max_children."""
+        del packed_count
         cfg = AgentBand.of(order)
         if not cfg:
             return None
         band = str(cfg.get("band") or "").strip()
-        if not band:
+        hi = BAND_CAP.get(band)
+        if hi is None:
             return None
-        hi = {"1-4": 4, "5-10": 10, "10-50": 50}.get(band)
-        extra = ""
-        if hi is not None and packed_count > hi:
-            extra = (
-                f"; {packed_count} packed exceeds {band} "
-                f"({BUDGET_NOTE}; do not treat as refuse)"
-            )
         multi = ""
         if "multi_model" in cfg:
             multi = (
-                "; multi-model yes (task+adapters are the ceiling)"
+                "; multi-model yes (task+adapters are the model ceiling)"
                 if cfg.get("multi_model")
                 else "; multi-model no (stay same-model unless the human changes it)"
             )
-        return f"agent_band={band} ({BUDGET_NOTE}){multi}{extra}"
+        return f"agent_band={band} sets max_children={hi}{multi}"
 
     @staticmethod
     def add_flags(parser: Any) -> None:
@@ -357,7 +370,7 @@ class AgentBand:
             "--agent-band",
             dest="agent_band",
             choices=list(BANDS),
-            help="wave budget 1-4|5-10|10-50 (not a spawn cap); store once",
+            help="1-4|5-10|10-50; sets caps.max_children to 4, 10, or 50; store once",
         )
         parser.add_argument(
             "--multi-model",

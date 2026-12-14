@@ -1,9 +1,9 @@
 ---
 name: of
-description: "v0.9.22. Alias for /orderfield. Use when /of, a field must be resumed, or a multi-slice disk brief. Load sibling SKILL.md. Not a second contract. Do not trigger for a harness name alone."
+description: "v0.9.23. Alias for /orderfield. Use when /of, a field must be resumed, or a multi-slice disk brief. Load sibling SKILL.md. Not a second contract. Do not trigger for a harness name alone."
 license: MIT
 metadata:
-  version: "0.9.22"
+  version: "0.9.23"
   alias-of: orderfield
 ---
 
@@ -13,7 +13,7 @@ Two names. One kernel. `/of` is `/orderfield`.
 
 **Load the sibling skill and follow it.** This file is a `/of` trigger, not a second contract. Hosts that inject this alias must then load sibling `SKILL.md`. Do not restate the leader table here.
 
-Init **agent-band** once (store `of patch --agent-band` / `--multi-model`; children **medium**; **do not re-ask**). Wave budget, **not a spawn cap**. Leader RAM is not a **cloud** VM. Follow the sibling.
+Init **agent-band** once (store `of patch --agent-band` / `--multi-model`; children **medium**; **do not re-ask**). That store sets max_children to 4, 10, or 50. Leader RAM is not a **cloud** VM. Follow the sibling.
 
 After package installation, the full skill is normally at
 `../orderfield/SKILL.md` relative to this file. In a source checkout, it is at
