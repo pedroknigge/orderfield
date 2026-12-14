@@ -8,6 +8,15 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.9.23
+- **Proof:** `AgentBandCli`; `AdapterDetectCli` session cases; full `scripts/run_tests.py` (1,892 tests, 85 modules); `scripts/validate-skill.sh`.
+
+- **The agent-band answer sets the spawn cap.** `1-4` writes `caps.max_children` 4, `5-10` writes 10, `10-50` writes 50. A later `of patch --agent-band` with the same band repairs a field whose cap is still 4. Host RAM only suggests. Pack still refuses above `max_children`. The band does not launch the children.
+  **Proof:** `AgentBandCli`.
+
+- **Same harness is this process.** `of detect` prints `session:` from the nearest parent adapter binary, or from `OPENCODE_SESSION_ID` / `CLAUDECODE` when the walk finds none. Two identity vars, or no match, print `session: unknown`. `default:` follows `session:` only when that binary is on PATH. `ORDER.origin` stays provenance. The skill ask names `session:`. It does not copy a claude example, and it does not apply haiku/opus unless `session:` is claude.
+  **Proof:** `AdapterDetectCli` session cases.
+
 ## 0.9.22
 - **Proof:** `python3 scripts/of.py eval --strict --kernel` (62 evals, 416 manifest tests); `scripts/check_dead_defs.py`; `scripts/check_unused_imports.py`; full `scripts/run_tests.py`.
 

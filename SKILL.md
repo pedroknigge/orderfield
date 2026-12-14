@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v0.9.22. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v0.9.23. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "0.9.22"
+  version: "0.9.23"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -32,7 +32,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | InitAskSkip small | 1-2 exclusive slices; bump / obvious feature; owners known. Skip catalog + cheap/frontier + mix + evaluator + outcome. detect or HOLD. contrast → close `--checklist`. Never silent mix. No silent reviewers. |
 | Large init | Write `docs/plans/<owner>/sources.md` (SourcesList: tool + path or command; no host product). `--role explorer` first; proposals in `result_ref`. Do not pick tickets. Small skips. Appendix **Sources list**. |
 | multi-role pack plan | Large: **consult** `of models --adapter HARNESS --json` (`status=ok`); [catalog](docs/model-catalog.md): `last_checked`. **Must propose in chat first** — explorer cheap, implementer frontier. Not smarter=costlier. Yes → `of patch --model-hints field|wave`; pack `--model-tier`/`--model`. Cursor tier-only **refuses** (no alias; pass `--model`). Never silent switch. |
-| wave harness plan (once/field: init/first pack) | **InitAskSkip** Large: **consult** catalog, then **must ask in chat first** — same-harness **roles on one harness** vs multi-harness mix. Appendix **Multi-harness mix**. Same → `of patch --harness`. Mix → `of doctor`+`of detect` (present/missing/PATH≠auth). Before fan-out: `of models --headroom --json` `roster` (`sin dato` never blocks). Pack/spawn from **present** only. present:none → HOLD (`of detect` / CLI / `OF_AGENT`); do not pack a second child; handoff-to-self ≠ spawned wave. Never claim login from PATH. Never silent mix. |
+| wave harness plan (once/field: init/first pack) | **InitAskSkip** Large: **consult** catalog, then **must ask in chat first** — same-harness **roles on one harness** vs multi-harness mix. The same-harness name is the `session:` line of `of detect` (this leader process). `session: unknown` means ask which CLI this chat is. Do not copy an example name. Do not treat `default:` as this chat when `session:` is unknown. Claude haiku/opus aliases apply only when `session:` is claude. Same → `of patch --harness` that name. Mix → `of doctor`+`of detect` (present/missing/PATH≠auth). Before fan-out: `of models --headroom --json` `roster` (`sin dato` never blocks). Pack/spawn from **present** only. present:none → HOLD (`of detect` / CLI / `OF_AGENT`); do not pack a second child; handoff-to-self ≠ spawned wave. Never claim login from PATH. Never silent mix. |
 | slice looks huge | `of pack --explain --slice "…" --role explorer` — names why; no write. **Do not pack a whole phase as one slice.** |
 | learn text over 400 chars | `of learn` still stores; prints an **advisory** note — **Do not refuse**. Over 4 lines still refuse dumps (loud stderr). Long record: `work/scratch/leader/<file>.md` + short pointer. |
 | learn with no evidence cite | still stores; prints an **advisory** note — cite the path, test, fixture, or sha that proved it. A cite-less lesson is problem-only memory (design/wave-memory). |
@@ -55,7 +55,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | generic `OF_AGENT` | shell-quoted argv (`shlex.split`); dry-run prints `shlex.join` of the real list so a path with spaces is one token |
 | second implementer / `worker-start` / `of worktree add` | `--owns-path` ≠ HEAD/index: refuse `shared_worktree` (`of worktree add`, series). After collect/abandon: `worker-stop` then `worker-release`; `of worktree land` then `of worktree remove` if add used. Host: `orca worktree rm` (`terminal close --tab`). Not a supervisor |
 | init / first wave plan | **InitAskSkip** Large: **must ask** once (`of patch --evaluator-consent yes|no`; do not pack/spawn): "At the end, run fresh-context adversary + verifier (both)?" Never silent. Stored yes → after each wave settle pack+spawn both `--role adversary` and `--role verifier` before next-wave (fresh-context review packet; two packs / two children). Stored no → skip review; contrast → `of close --checklist`. Missing key → unset on Small; Large HOLDs the review pack. Not the review-role ask. Self-praise is not review. Not a new close gate. Not a second ask. Not after ordinary integrate. |
-| init agent-band (once/field) | **must ask** once: 1-4 / 5-10 / 10-50 + multi-model. Store `of patch --agent-band` / `--multi-model`. Children medium. Do not re-ask. RAM suggest not a spawn cap / not cloud. |
+| init agent-band (once/field) | **must ask** once: 1-4 / 5-10 / 10-50 + multi-model. Store `of patch --agent-band` / `--multi-model`. That store sets max_children to 4, 10, or 50. Children medium. Do not re-ask. RAM suggest is not the cap / not cloud. |
 | init outcome | **InitAskSkip** Large **must ask**: "What measurable outcome closes this, beyond the ticket?" `of spec --amend` / `of patch --constraints-add` `outcome: …`. `install.sh --from-release`, not "merge the PR". Children never rewrite it. Not a close gate. |
 | after close | leftover field `of learn` + reportable errors — **must ask** `--protocol`/`--promote` OR owned `docs/plans` OR keep/discard; defects → `of issue` HITL and/or PlanDocSync A/B. `of learn` / `--list` (protocol if no open field). Not auto-promote. Not a new close gate. Not between waves. |
 | FACTIBLE / schedule+invariants | check **published** artifact (not memory, not D). `published_artifact: <path>` (not scratch). Collect fail-closed if missing. Fail ⇒ INFACTIBLE or ROMPE. F covers occupancy window. Not `of prove`. |

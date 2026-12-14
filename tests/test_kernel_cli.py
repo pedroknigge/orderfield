@@ -939,6 +939,7 @@ class AdapterDetectCli(unittest.TestCase):
         self.assertIn("present: claude,cursor", blob)
         self.assertIn("missing:", blob)
         self.assertIn("honesty: PATH≠auth (Partial)", blob)
+        self.assertIn("session: unknown", blob)
         self.assertIn("default: claude", blob)
         self.assertIn("auth=not-verified", blob)
         self.assertNotIn("auth=ok", blob)
@@ -978,10 +979,57 @@ class AdapterDetectCli(unittest.TestCase):
         self.assertIn("present: claude", out)
         self.assertIn("missing:", out)
         self.assertIn("honesty: PATH≠auth (Partial)", out)
+        self.assertIn("session:", out)
         self.assertIn("default: claude", out)
         self.assertNotIn("auth=ok", out)
         self.assertNotIn("auth=verified", out)
         self.assertNotIn("ready=ok", out)
+
+    def test_session_name_is_the_leader_process(self) -> None:
+        self.assertEqual(
+            of.session_harness_from(["/bin/zsh", "opencode", "orca"], {}),
+            "opencode",
+        )
+        self.assertEqual(of.session_harness_from(["agent"], {}), "cursor")
+        self.assertIsNone(of.session_harness_from(["UserEventAgent", "zsh"], {}))
+        self.assertEqual(
+            of.session_harness_from([], {"OPENCODE_SESSION_ID": "ses_1"}),
+            "opencode",
+        )
+        self.assertEqual(
+            of.session_harness_from(["grok"], {"OPENCODE_SESSION_ID": "ses_1"}),
+            "grok",
+        )
+        self.assertIsNone(
+            of.session_harness_from(
+                [],
+                {"OPENCODE_SESSION_ID": "ses_1", "CLAUDECODE": "1"},
+            )
+        )
+
+    def test_session_beats_path_order(self) -> None:
+        detected = {name: None for name in of.ADAPTER_ORDER}
+        detected["claude"] = "/tmp/claude"
+        detected["opencode"] = "/tmp/opencode"
+        with mock.patch.dict(os.environ, {"OF_ADAPTER": ""}, clear=False):
+            with mock.patch("of_adapters.detect_adapters", return_value=detected):
+                self.assertEqual(of.pick_adapter(None, session="opencode"), "opencode")
+                self.assertEqual(
+                    of.pick_adapter(None, "claude", session="opencode"), "claude"
+                )
+                self.assertEqual(of.pick_adapter("codex", session="opencode"), "codex")
+        with mock.patch.dict(os.environ, {"OF_ADAPTER": "codex"}, clear=False):
+            self.assertEqual(of.pick_adapter(None, session="opencode"), "codex")
+        missing = dict(detected)
+        missing["opencode"] = None
+        with mock.patch.dict(os.environ, {"OF_ADAPTER": ""}, clear=False):
+            with mock.patch("of_adapters.detect_adapters", return_value=missing):
+                self.assertEqual(of.pick_adapter(None, session="opencode"), "claude")
+        rows = of.AdapterDetect.inventory(detected, "opencode")
+        blob = "\n".join(of.AdapterDetect.detect_lines(rows, session="opencode"))
+        self.assertIn("session: opencode", blob)
+        self.assertIn("default: opencode", blob)
+        self.assertIn("* opencode", blob)
 
     def test_doctor_reuses_present_missing(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-doctor-detect-"))

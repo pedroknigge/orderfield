@@ -996,6 +996,93 @@ def detect_adapters() -> dict[str, str | None]:
     return found
 
 
+def _adapter_by_bin() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for name in ADAPTER_ORDER:
+        for bin_name in ADAPTER_BINS.get(name, ()):
+            found.setdefault(bin_name, name)
+    return found
+
+
+# Identity vars the harness puts on its own agent process.
+# A config dir (CLAUDE_CONFIG_DIR, CURSOR_*) is not identity.
+# Two hits at once is unknown — do not guess.
+_SESSION_ENV = (
+    ("OPENCODE_SESSION_ID", "opencode"),
+    ("CLAUDECODE", "claude"),
+)
+
+
+def _env_marks_session(env: dict[str, str], key: str) -> bool:
+    value = str(env.get(key) or "").strip().lower()
+    return value not in ("", "0", "false", "no")
+
+
+def session_harness_from(
+    comms: list[str], env: dict[str, str] | None = None
+) -> str | None:
+    """Nearest ancestor binary, else one identity env var. None when unknown.
+
+    Not PATH order. Not ``ORDER.origin``. Not credentials.
+    """
+    bins = _adapter_by_bin()
+    for comm in comms:
+        base = Path(str(comm).strip().split()[0]).name
+        if base in bins:
+            return bins[base]
+    source = os.environ if env is None else env
+    hits = [
+        name
+        for key, name in _SESSION_ENV
+        if _env_marks_session(source, key)
+    ]
+    if len(hits) == 1:
+        return hits[0]
+    return None
+
+
+def parent_comms(limit: int = 16) -> list[str]:
+    """Executable names from the parent upward. Empty when ``ps`` fails."""
+    pid = os.getppid()
+    names: list[str] = []
+    for _ in range(limit):
+        if pid <= 1:
+            break
+        try:
+            proc = subprocess.run(
+                ["ps", "-p", str(pid), "-o", "ppid=", "-o", "comm="],
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            break
+        text = proc.stdout.strip()
+        if proc.returncode != 0 or not text:
+            break
+        ppid_text, sep, comm = text.partition(" ")
+        if not sep or not comm.strip():
+            break
+        try:
+            ppid = int(ppid_text)
+        except ValueError:
+            break
+        names.append(comm.strip())
+        if ppid <= 1 or ppid == pid:
+            break
+        pid = ppid
+    return names
+
+
+def session_harness() -> str | None:
+    """Adapter of this leader process. None when the walk and the env disagree or are empty."""
+    try:
+        comms = parent_comms()
+    except OSError:
+        comms = []
+    return session_harness_from(comms)
+
+
 class AdapterDetect:
     """PATH inventory. Not authentication. Not credentials or session authority. Not readiness.
 
@@ -1049,7 +1136,10 @@ class AdapterDetect:
         return not AdapterDetect.present_names(rows)
 
     @staticmethod
-    def detect_lines(rows: list[dict[str, Any]] | None = None) -> list[str]:
+    def detect_lines(
+        rows: list[dict[str, Any]] | None = None,
+        session: str | None = None,
+    ) -> list[str]:
         rows = AdapterDetect.inventory() if rows is None else rows
         lines: list[str] = []
         picked = "generic"
@@ -1066,6 +1156,7 @@ class AdapterDetect:
         lines.append(f"present: {','.join(present) or 'none'}")
         lines.append(f"missing: {','.join(missing) or '-'}")
         lines.append(f"honesty: {AdapterDetect.HONESTY} (Partial)")
+        lines.append(f"session: {session or 'unknown'}")
         lines.append(f"default: {picked}")
         if SpawnAdapterMissing.of(rows):
             lines.append(f"next: {SpawnAdapterMissing.LABEL}")
@@ -1158,10 +1249,23 @@ class SpawnAdapterMissing:
         die(SpawnAdapterMissing.SPAWN_REFUSE)
 
 
-def pick_adapter(explicit: str | None, preferred: str | None = None) -> str:
-    """--adapter > ORDER.harness > OF_ADAPTER > first detected.
+class _Missing:
+    pass
 
-    The disk pin outranks ambient env; spawn warns on the conflict.
+
+_MISSING = _Missing()
+
+
+def pick_adapter(
+    explicit: str | None,
+    preferred: str | None = None,
+    session: str | None | _Missing = _MISSING,
+) -> str:
+    """--adapter > ORDER.harness > OF_ADAPTER > session on PATH > first present.
+
+    ``session`` is the leader process (``session_harness``). The disk pin
+    outranks ambient env; spawn warns on the conflict. A session whose
+    binary is missing stays off the default.
     """
     if explicit:
         return explicit
@@ -1170,7 +1274,16 @@ def pick_adapter(explicit: str | None, preferred: str | None = None) -> str:
     env = os.environ.get("OF_ADAPTER")
     if env:
         return env
+    if isinstance(session, _Missing):
+        session = session_harness()
     detected = detect_adapters()
+    if (
+        isinstance(session, str)
+        and session in ADAPTER_ORDER
+        and session != "generic"
+        and detected.get(session)
+    ):
+        return session
     for name in ADAPTER_ORDER:
         if detected.get(name):
             return name

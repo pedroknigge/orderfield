@@ -13,7 +13,7 @@ Issue [#282](https://github.com/pedroknigge/orderfield/issues/282). Parent [#278
 | `10-50` | **scoped** | same as `5-10` | same as `5-10` |
 | unset | infer | `N≤4` implementers → full; `N>4` → scoped | same |
 
-`N` is this wave’s non-review packed children, not field history and not `caps.max_children`. Band is review policy, not a spawn hard-cap. Consent no → skip both roles. Do not drop either role at large N. Do not re-ask band/review mid-mission. Green scoped review still executes printed `next`.
+`N` is this wave’s non-review packed children, not field history. Review mode stays full on `1-4` and scoped on `5-10` / `10-50`. The stored band also sets `caps.max_children` to 4, 10, or 50. Consent no → skip both roles. Do not drop either role at large N. Do not re-ask band/review mid-mission. Green scoped review still executes printed `next`.
 
 ## Pack inherit (no new flag)
 
@@ -40,7 +40,7 @@ For published residuals, the witness reader and collect first use the file in th
 
 ## Eval fixture shape (N>4)
 
-1. Raise `caps.max_children` (kernel default 4 is not the band).
+1. Band `10-50` sets `caps.max_children` to 50. A fixture that writes ORDER by hand still sets that cap. Unset band keeps the kernel default 4.
 2. Wave 1: one implementer on `hist/old.py` (field history decoy); integrate; `next-wave`.
 3. Wave 2: five disjoint `--owns-path` implementers; settle; pack both review roles.
 4. Assert each review packet: `review_scope.mode=scoped`; `paths` == wave-2 owns-path union; `published` only `waves/002/residuals/…`; `OwnsPathCoverage.slice_paths(slice)` ⊆ that set; no `hist/old.py`; adversary `strata` length ≥1 and each group ≤4.
