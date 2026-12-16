@@ -44,6 +44,7 @@ from types import SimpleNamespace
 from of.host_ram import AgentBand
 
 from of.doctor import DoctorSkew
+from of.notify import notify
 from of.timeutil import sha256_text
 from of.field import (
     OF_CHILD_ENV,
@@ -1633,6 +1634,22 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         if "exit" not in meta:
             meta["exit"] = extra.get("exit")
         dump_json(meta_path, meta)
+        notify(
+            "spawn",
+            kind="spawn_settle",
+            child_id=child_id,
+            field=str(order.get("id") or ""),
+            order_id=str(order.get("id") or ""),
+            wave=int(wave),
+            adapter=adapter,
+            outcome=outcome,
+            ok=bool(meta.get("ok")),
+            exit=meta.get("exit"),
+            residual_present=bool(
+                meta.get("residual_present", residual_abs.exists())
+            ),
+            **({"timeout_s": meta["timeout_s"]} if "timeout_s" in meta else {}),
+        )
 
     def settle_session() -> None:
         with field_lock(root, "spawn"):
@@ -1708,9 +1725,10 @@ def cmd_spawn(args: argparse.Namespace) -> None:
 
     last_residual: dict[str, Any] | None = None
     last_session_id = ""
+    last_progress = ""
 
     def on_stdout_line(line: str) -> None:
-        nonlocal last_residual, last_session_id
+        nonlocal last_residual, last_session_id, last_progress
         event = StreamJson.parse_line(line)
         if event is None:
             return
@@ -1723,6 +1741,16 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         note = StreamJson.milestone(event)
         if note:
             PulseProgress.append(root, packet, note)
+            if note != last_progress:
+                last_progress = note
+                emit_event(
+                    "spawn_progress",
+                    child_id=child_id,
+                    wave=int(wave),
+                    kind="milestone",
+                    message=bounded_warning_message(note),
+                    ok=True,
+                )
 
     review_start = None
     if "review_start" in meta:
@@ -2038,6 +2066,7 @@ def cmd_collect(args: argparse.Namespace) -> None:
     ok = 0
     bad = 0
     lost = 0
+    collected_ids: list[str] = []
     scope_cache: dict[str, Any] = {}
     scope_skips: dict[str, list[str]] = {}
     for pkt in packets:
@@ -2108,6 +2137,7 @@ def cmd_collect(args: argparse.Namespace) -> None:
                 pass
         else:
             ok += 1
+            collected_ids.append(child)
             # A repaired residual drops the last attempt's INVALID sidecar.
             path.with_suffix(path.suffix + ".invalid.txt").unlink(missing_ok=True)
             denied = data.get("denied_actions") if isinstance(data, dict) else None
@@ -2156,6 +2186,20 @@ def cmd_collect(args: argparse.Namespace) -> None:
         # report exit 2. Aborting would leak the live writes (CS-7).
         _commit_open_generation()
         raise SystemExit(2)
+    notify(
+        "collect",
+        kind="collect_ok",
+        field=str(order.get("id") or ""),
+        order_id=str(order.get("id") or ""),
+        wave=int(wave),
+        ok=True,
+        child_id=collected_ids[0] if len(collected_ids) == 1 else None,
+        child_ids=collected_ids,
+        collected=ok,
+        invalid=bad,
+        missing=lost,
+        total=len(packets),
+    )
     DoctorSkew.emit_teardown(
         root,
         [str(pkt.get("child_id") or "").strip() for pkt in packets],

@@ -28,3 +28,8 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Issue | `of issue` | `tests/test_issue_cli.py` |
 | Field WAL | `of resume` | `tests/test_wal_chain.py`; `verify-of wal-resume` |
 | Repo rates | `of doctor` | `tests/test_repo_metrics.py`; `verify-of local-metrics` |
+| Doctor local-first | `of doctor` | `tests/test_hotpath_cuts.py` |
+| Closed-field archive hint | `of fields` | `tests/test_hotpath_cuts.py` |
+| Pulse bounded wait | `of pulse` | `tests/test_hotpath_cuts.py` |
+| Spawn progress + notify hook | `of spawn` | `tests/test_notify_cuts.py` |
+| WAL blob reuse | `of resume` | `tests/test_wal_incremental.py` |

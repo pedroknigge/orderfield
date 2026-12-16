@@ -8,6 +8,25 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.10.0
+
+The 100x quality cuts: local-first doctor, repo-walk-free pulse with bounded wait, lifecycle CLI help, live spawn progress events, opt-in notification hook, incremental WAL blob reuse, a curated fast test tier, closed-field archive hints, a stdlib bench harness, and a read-only HTML dashboard. Same 0.6 line. Not a new regime. `RUNTIME_OWNERSHIP` stays reserved.
+
+- **Doctor is local-first (CUT-001):** `of doctor` skips repo metrics, `gh`, and network calls by default; `--online` adds the repo revert/rewrite/PR block. The local path finishes in under 0.5s on this repo. Proof: `tests/test_hotpath_cuts.py::DoctorLocalOnly`.
+- **Pulse does not walk the repo (CUT-002):** child verdicts use spawn metadata and scratch only; no `repo_newest_mtime` / `git ls-files` scan and no shared-repo product line in output. Proof: `tests/test_hotpath_cuts.py::PulseNoRepoWalk`.
+- **Bounded pulse wait (CUT-003):** `of pulse --wait [--timeout N]` polls until no children are in flight or the timeout expires; exit 0 on idle/settled, exit 2 on timeout while in flight; not a daemon. Proof: `tests/test_hotpath_cuts.py::PulseWaitBounded`.
+- **Live spawn progress events (CUT-004):** `of spawn` emits `spawn_progress` JSON events on stderr under `--json` / `OF_JSON=1` during wait (bounded, redacted milestones), before the existing final events. Proof: `tests/test_notify_cuts.py::SpawnProgressJson`.
+- **Opt-in notification hook (CUT-005):** `OF_NOTIFY_CMD` receives one bounded, redacted JSON event on stdin after spawn settle, successful collect, and successful close; `shlex.split` without a shell, 5s timeout, best-effort warning on failure, never runs under `OF_CHILD` / `OF_HANDOFF_CHILD`, secrets redacted. Proof: `tests/test_notify_cuts.py::NotifyDirect` / `NotifyIntegration`.
+- **WAL reuses unchanged parent blobs (CUT-006):** a generation hardlinks an unchanged parent blob with `os.link` only after verifying a regular non-symlink file and matching parent manifest digest; otherwise it falls back to write + fsync. Causal chain, HMAC, recovery, materialize, and prune are unchanged. Measured with `scripts/bench_of.py`: baseline mean 19.3 KB written/commit (0 linked) -> after mean 4.2 KB written/commit (15.0 KB reused, 44 linked file entries over 7 commits); steady checkpoint 426 B written / 26.9 KB reused. Proof: `tests/test_wal_incremental.py::WalIncremental`.
+- **Lifecycle CLI help and fix-argv errors (CUT-007):** `of --help` groups verbs by lifecycle (start/plan, run/wave, close/verify, admin); an unknown verb suggests the closest verb and `next: of <verb> --help`; rejections keep an actionable next. Proof: `tests/test_hotpath_cuts.py::CliLifecycleHelp`.
+- **Fast smoke test tier (CUT-008):** `scripts/run_tests.py --fast` runs the curated 8-module tier (55 tests, ~3.1s); default/full, `--shard`, `--jobs`, `--top`, and module filters are unchanged. Proof: `tests/test_tools_cuts.py::FastTierTests`.
+- **Closed unarchived field hint (CUT-009):** `of doctor` and `of fields` report closed fields still under `fields/` with `next: of gc --archive-field <id>`; informational only, no delete or move. Proof: `tests/test_hotpath_cuts.py::ClosedFieldArchiveHint`.
+- **Benchmark harness (CUT-011):** `scripts/bench_of.py` measures doctor / pulse / resume `--json` / `--help`, WAL bytes per commit, and optional `--with-repo` / `--with-fast-tier`; stdlib only, outside the kernel. Proof: `tests/test_tools_cuts.py::BenchOfTests`.
+- **Read-only HTML dashboard (CUT-012):** `scripts/of_dashboard.py` renders one self-contained HTML file from `of fields --json` + `of status --json` (`--root`, `--out`, `--of`), inline CSS, no JavaScript, `html.escape` on every value; outside the kernel. Proof: `tests/test_tools_cuts.py::DashboardTests`.
+- **Tests follow the new defaults (CUT-013):** existing pulse / doctor tests updated for repo-free pulse and `doctor --online` (`PulseActivity`, `DoctorRepoBlock`). Proof: `tests/test_kernel_field.py::PulseActivity`; `tests/test_repo_metrics.py::DoctorRepoBlock`.
+- **Proof:** `python3 -m unittest tests.test_hotpath_cuts tests.test_notify_cuts tests.test_tools_cuts tests.test_wal_incremental`; `python3 scripts/run_tests.py --fast` (55 tests, ~3.1s); `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/bench_of.py --quick --json`.
+- Packaging: VERSION 0.10.0; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 1,761,049 B (measured dest 1,760,849 B, 61 files, cap 80).
+
 ## 0.9.23
 - **Proof:** `AgentBandCli`; `AdapterDetectCli` session cases; full `scripts/run_tests.py` (1,892 tests, 85 modules); `scripts/validate-skill.sh`.
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from of.doctor import DoctorSkew
+from of.notify import notify
 from of.retain import AuditPressure, ClosedScratch, Deliverable
 from of.timeutil import sha256_text
 from of.citation import digest as citation_digest
@@ -3003,6 +3004,20 @@ def cmd_close(args: argparse.Namespace) -> None:
         written=True,
         residual_empty=True,
         in_flight=0,
+        scratch_wiped=wiped,
+    )
+    notify(
+        "close",
+        kind="close_ok",
+        field=str(order.get("id") or ""),
+        order_id=str(order.get("id") or ""),
+        rev=int(order["rev"]),
+        spec_hash=str(order.get("spec_hash") or "")[:12],
+        ok=True,
+        done_when_closed=True,
+        checklist=False,
+        written=True,
+        parent=returned,
         scratch_wiped=wiped,
     )
     label = "REPAIRED" if repaired else "CLOSED"

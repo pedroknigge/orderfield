@@ -1,6 +1,6 @@
 # Executable invariants — audit and counterexample log
 
-Date: 2026-11-29. Tip: 0.9.20 release. Mode: hardcore
+Date: 2026-11-29. Tip: 0.10.0 release. Mode: hardcore
 minimization audit, read-mostly, verified batches.
 
 This file is the human index of the laws the kernel claims. The executable
@@ -93,6 +93,12 @@ mutation of a signed field changes the HMAC input. A listed file is covered
 by its SHA-256; a manifest byte is covered by the HMAC. The test samples six
 random single-bit flips across `MANIFEST.json` and every listed file, and
 asserts the next write refuses and `CURRENT.seq` does not move.
+
+### 1–2 addendum: WAL blob reuse (0.10.0, tested; honest limits)
+
+The 0.10.0 WAL still stages one complete generation, writes a MANIFEST over every listed file's SHA-256, signs it, and flips CURRENT. Only the physical copy step changes: an unchanged parent blob (same relative path and equal parent-manifest digest) is hardlinked with `os.link` after `_link_reused_blob` rejects symlink components/non-regular files (`lstat`) and re-hashes the source against the digest; any `OSError` falls back to write + fsync. `tests/test_wal_incremental.py::WalIncremental` checks shared inodes for unchanged blobs, fresh inodes for changed/new blobs, recovery/materialize over hardlinked bytes, survival when the parent generation or an old generation is removed, and the `EXDEV` copy fallback. Laws 1–2 are unchanged because manifest content digests and the HMAC still cover the committed bytes.
+
+Honest limits: the link shares an inode, so a same-OS-user process with write permission under `wal/<generation>/` could change parent and child bytes through that link (the kernel never writes generation blobs in place; tamper evidence and the C-155 same-user caveat still apply). Links work only inside one filesystem; cross-device/permission errors take the write + fsync fallback. This is byte reuse for unchanged blobs, not compression or content-defined dedup, and it is not a security boundary. Measured with `scripts/bench_of.py`: baseline mean 19,266.7 B written/commit (0 linked) → after mean 4,225.7 B written/commit, 15,041 B reused/commit, 44 linked file entries over 7 commits; steady checkpoint ~426 B written / ~26,857 B reused (`docs/plans/quality-100x/`).
 
 ### 3. One writer (construction)
 
@@ -265,14 +271,20 @@ line count.
 |---|---|---|---|
 | `of resume` (12 fields, warm) | ~60 ms | unchanged | ~40 ms interpreter + import floor |
 | `of help` | ~60 ms | unchanged | same floor |
-| `of doctor` | 4.0–5.2 s | unchanged | 2.4 s is two `gh` network calls |
+| `of doctor` | 4.0–5.2 s | ~0.1–0.25 s warm local default | 0.10.0 local-only default skips `gh`/network/repo metrics; `--online` brings back the repo block. Target <0.5 s |
+| `of pulse` | repo mtime walk | spawn metadata + scratch only | no `git ls-files` / `repo_newest_mtime`; bounded `--wait` is not a daemon |
+| WAL bytes / commit | 19,266.7 B mean (0 linked) | 4,225.7 B mean written + 15,041 B reused | unchanged parent blobs hardlinked after regular/digest check with copy fallback; steady checkpoint 426 B written / 26,857 B reused |
 | `rewrite_rate` (90 days) | 0.79 s | 0.54 s (1.46x) | git log parse + 132k lines |
-| Full test suite wall | 572 s (contended) | 360.7 s, green | 84 modules, 1,880 subprocess-heavy tests |
+| Fast smoke tier | full suite only | `scripts/run_tests.py --fast` 55 tests / ~3.1 s | 8-module smoke gate, not a replacement for the full suite |
+| Full test suite wall | 572 s (contended) | 360.7 s, green (0.9.20 line) | 84 modules, 1,880 subprocess-heavy tests |
 
-A 100x gain would need a persistent daemon (not this product), deletion of
-the suite, or removal of the WAL/close guarantees. The honest optimization
-is the algorithmic one: the hunk shift is now `O(lines log hunks)` instead
-of `O(lines × hunks)`, proven identical by the differential property.
+A 100x latency gain at the CLI would need a persistent daemon (not this
+product), deletion of the suite, or removal of the WAL/close guarantees. The
+honest optimizations are the algorithmic one (`_apply_hunks` is
+`O(lines log hunks)` instead of `O(lines × hunks)`, proven identical by the
+differential property), removing the repo walk/network from the default hot
+paths, and reusing unchanged WAL blobs with hardlinks (with the honest
+inode-sharing limit above).
 
 ## Rerun
 

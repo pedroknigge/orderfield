@@ -75,6 +75,28 @@ python3 -c "import time; print('elapsed_s', round(time.time()-float('$START'), 3
 
 Repeat with N=16 only after raising `caps.max_children` via `of patch` (or a test ORDER). Record wall-clock for **pack→collect**. That optional loop is not CI-gated.
 
+## 0.10.0 measurements (before / after)
+
+Measured with `scripts/bench_of.py` (stdlib only, outside the kernel). The evidence directory is `docs/plans/quality-100x/` (`before.json`, `after.json`, and the leader's `after.md`). The probe uses a throwaway git repo, `N=50` runs and `N=50` packs:
+
+```bash
+python3 scripts/bench_of.py --runs 50 --packs 50 --label probe50 --json
+```
+
+| Surface | Before (0.9.23) | After (0.10.0) | Notes |
+|---|---|---|---|
+| `of doctor` (default) | ~4–5 s when repo metrics ran | ~0.1–0.25 s warm | Local-only by default: no `gh`, no repo metrics, no network. Target <0.5 s. `--online` adds the repo block. |
+| `of pulse` verdict | repo mtime walk (`repo_newest_mtime` / `git ls-files`) | spawn metadata + scratch only | No repo walk, no subprocess; bounded `--wait [--timeout N]` (default 60 s; exit 0 idle/settled, exit 2 timeout while in flight; not a daemon). |
+| WAL bytes written / commit (pack) | mean 19,266.7 B, 0 linked file entries | mean 4,225.7 B written, 15,041 B reused, 44 linked file entries over 7 commits | Unchanged parent blobs are hardlinked with `os.link` only after a regular non-symlink file check and a matching parent-manifest digest; otherwise write + fsync. |
+| Steady checkpoint | full parent snapshot rewritten | ~426 B written / ~26,857 B reused | Same hardlink path; MANIFEST/HMAC/recovery/materialize/prune unchanged. |
+| `scripts/run_tests.py --fast` | full suite only | 8-module curated tier, 55 tests, ~3.1 s | Default / full / `--shard` / `--jobs` / `--top` / module filters are unchanged. |
+
+`bench_of.py` reports `commands` for `doctor`, `pulse`, `resume_json`, and `help` (`n`, `samples_s`, `median_s`, `best_s`, `worst_s`, `ok`, `exit_codes`), plus `wal` (`packs`, `commits[]`, median written/new-generation bytes). `wal.commits[].written_bytes` counts WAL files with new inodes, so hardlink reuse is excluded from written bytes; `new_generation_bytes` is the logical size of the new generation and stays comparable across baseline and optimized runs. Flags: `--json`, `--quick` (2 runs / 1 pack), `--label`, `--repo`, `--with-repo`, `--with-fast-tier`, `--runs N`, `--packs N`. `scripts/of_dashboard.py` is the read-only HTML view over the same `of fields --json` / `of status --json` JSON; it does not write into the field and has no JavaScript.
+
+The fast tier names `test_cli_parser`, `test_field_form`, `test_schema_subset`, `test_python_floor`, `test_version_stamp`, `test_claims_honesty`, `test_gb_protocol`, `test_sources_triage`. It is a smoke gate, not a replacement for the full suite or the invariant properties.
+
+Hardlink honesty limits: reuse is per unchanged relative path with equal manifest SHA-256 and a same-filesystem regular file. A cross-device / permission / filesystem error falls back to the normal write + fsync path. Hardlinked generations share one inode, so a same-user process that can write inside `wal/<generation>/` could change both parent and child bytes through the link; the kernel never mutates generation blobs in place and still verifies digests + HMAC on recovery. This is byte reuse, not compression, not content-defined dedup, and not a security boundary.
+
 ## Product note
 
 Realistic load for this package is “a handful of parallel children,” not thousands of rows. Caps in `ORDER.caps` are the primary throttle.

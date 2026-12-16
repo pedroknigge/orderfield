@@ -952,11 +952,13 @@ WAIT_ALLOW = (
     WaitAllow(
         "scripts/of/cli/ops.py",
         "cmd_pulse",
-        1,
+        3,
         0,
-        "of pulse --watch sleeps for the operator --interval (at least 5 seconds) "
-        "between disk reads while a child is in flight. Idle returns without sleeping. "
-        "The interval is the watch contract.",
+        "of pulse --wait polls until no children are in flight or --timeout expires "
+        "(default 60s) with a bounded PULSE_WAIT_POLL_SECONDS tick per loop; idle "
+        "returns without sleeping. of pulse --watch sleeps for the operator --interval "
+        "(at least 5 seconds) between disk reads while a child is in flight. Idle "
+        "returns without sleeping. The ticks are the wait/watch contracts, not retries.",
     ),
 )
 

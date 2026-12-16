@@ -7,6 +7,13 @@ subprocess (cwd = repo root, so ``tests.<mod>`` imports resolve), up to
 modules and every failing test name; exits nonzero on any failure,
 error, or timeout. Same tests as ``python3 -m unittest discover -s tests``,
 only wall-clock differs: modules are subprocess-bound, not CPU-bound.
+
+``--fast`` runs the curated smoke tier (``FAST_TIER``): a small subset of
+low-cost kernel/contract modules for a quick local gate. Full/default
+behavior is unchanged; explicit modules, ``--shard``, ``--jobs`` and
+``--top`` still apply, with ``--fast`` filtering the selected set first.
+
+    python3 scripts/run_tests.py --fast
 """
 from __future__ import annotations
 
@@ -29,6 +36,26 @@ _RAN_RE = re.compile(r"^Ran (\d+) tests? in", re.M)
 # 1800s is 2× that cap and ~6× the standalone time, and it still fits the
 # 45-minute CI job: the module is the long pole, not a serial add-on.
 MODULE_TIMEOUT_FLOOR = {"test_kernel_cli": 1800.0}
+
+# Curated smoke tier for --fast: existing low-cost modules (each well under
+# 2s standalone here) covering CLI parsing, field form, schema, python floor,
+# version stamp, claims honesty, file protocol, and sources triage. Keep this
+# a subset of existing modules; the full suite stays the default.
+FAST_TIER = (
+    "test_cli_parser",
+    "test_field_form",
+    "test_schema_subset",
+    "test_python_floor",
+    "test_version_stamp",
+    "test_claims_honesty",
+    "test_gb_protocol",
+    "test_sources_triage",
+)
+
+
+def fast_mods(mods: list[str]) -> list[str]:
+    """Keep only curated fast-tier modules, preserving ``discover`` order."""
+    return [m for m in mods if m in FAST_TIER]
 
 
 def module_timeout(mod: str, default: float) -> float:
@@ -125,9 +152,16 @@ def main(argv: list[str] | None = None) -> int:
                     help="run size-balanced subset I of N (1-based); CI splits the matrix")
     ap.add_argument("--top", type=int, default=20, help="slowest modules to print (default 20)")
     ap.add_argument("--verbose", "-v", action="store_true", help="print every module's output")
+    ap.add_argument("--fast", action="store_true",
+                    help="run the curated fast smoke tier (subset of modules; default stays full)")
     args = ap.parse_args(argv)
 
     mods = discover(args.modules)
+    if args.fast:
+        mods = fast_mods(mods)
+        if not mods:
+            raise SystemExit("run_tests: --fast: no selected module is in the fast tier")
+        print(f"run_tests: fast tier: {len(mods)} modules", flush=True)
     if args.shard:
         mods = shard_mods(mods, args.shard)
         print(f"run_tests: shard {args.shard}: {len(mods)} modules", flush=True)

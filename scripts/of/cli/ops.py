@@ -98,7 +98,6 @@ from of.field import (
     load_session,
     load_state,
     load_worktrees,
-    newest_mtime,
     EscalateUnblock,
     next_legal_action,
     of_dir,
@@ -106,10 +105,9 @@ from of.field import (
     parse_utc,
     physical_artifact_path,
     physical_field_rel,
-    probe_adapter_version,
     probe_lock_capability,
     proc_pcpu,
-    repo_newest_mtime,
+    pulse_verdict,
     require_nonsymlink_kernel_root,
     run_git,
     save_worktrees,
@@ -418,14 +416,61 @@ def _skill_surface_doctor(root: Path) -> tuple[list[str], bool]:
     return module.SkillSurface.doctor_lines(root)
 
 
+def unarchived_closed_fields(root: Path) -> list[str]:
+    """Closed field homes still in fields/ (not moved to archive/)."""
+    from of.doctor import DoctorSkew
+    from of.retain import ClosedFieldArchive
+
+    archived = {fid for fid, _home, _order in ClosedFieldArchive.homes(root)}
+    rows: list[str] = []
+    for fid, home, order in list_field_homes(root):
+        if fid in archived:
+            continue
+        if DoctorSkew.home_closed(home, order):
+            rows.append(fid)
+    return sorted(set(rows))
+
+
+DOCTOR_ADAPTER_PROBE_TIMEOUT_S = 0.25
+
+
+def _doctor_adapter_version(bin_path: str) -> str:
+    """Bounded best-effort adapter --version for doctor's local path."""
+    import subprocess
+
+    from of.redact import redact_text
+
+    for flag in ("--version", "-v"):
+        try:
+            proc = subprocess.run(
+                [bin_path, flag],
+                capture_output=True,
+                text=True,
+                timeout=DOCTOR_ADAPTER_PROBE_TIMEOUT_S,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        text = (proc.stdout or proc.stderr or "").strip()
+        if not text:
+            continue
+        line = text.splitlines()[0].strip()
+        if not line or "unknown" in line.lower():
+            continue
+        return redact_text(line)[:80]
+    return "-"
+
+
 def cmd_doctor(args: argparse.Namespace) -> None:
     """Local prereqs. PATH presence is not auth, credentials, session authority, or readiness."""
     # Doctor-only weight stays off the every-invocation import path
     # (repo_metrics pulls asyncio; model_catalog pulls its sheet).
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
     from of.host_ram import AgentBand, HostRam
     from of.model_catalog import ModelCatalog
-    from of.repo_metrics import repo_report
 
+    online = bool(getattr(args, "online", False))
     failed = False
     py = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     py_ok = sys.version_info[:2] >= PYTHON_FLOOR
@@ -456,6 +501,37 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         # Field checks below read through field_home(); bind the inspected
         # home so a sibling layout is not read as the legacy root.
         set_field_home(field)
+
+    homes = list_field_homes(root)
+    detected = detect_adapters()
+    pool = ThreadPoolExecutor(
+        max_workers=max(4, sum(1 for p in detected.values() if p) + 4)
+    )
+
+    def _bg(fn: Any, *call_args: Any) -> Any:
+        # Pool threads do not inherit the bound field_home contextvar.
+        ctx = contextvars.copy_context()
+        return pool.submit(ctx.run, fn, *call_args)
+
+    f_field = _bg(DoctorSkew.field, root)
+    f_open = _bg(DoctorSkew.open_siblings, root)
+    f_audit = (
+        _bg(AuditPressure.doctor_lines, root)
+        if has_order or homes
+        else None
+    )
+    f_docs = _bg(PlanDocSync.doctor_lines, root) if has_order else None
+    f_cover = _bg(PlanCoverage.doctor_lines, root) if has_order else None
+    f_fid = _bg(PlanIngress.doctor_lines, root) if has_order else None
+    f_wt = _bg(DoctorSkew.worktrees, root) if has_order else None
+    f_ob = _bg(DoctorSkew.over_budget, root) if has_order else None
+    f_probes = {
+        name: _bg(_doctor_adapter_version, found)
+        for name, found in detected.items()
+        if found
+    }
+    f_session = _bg(session_harness)
+
     print("field")
     drift: list[str] = []
     if has_order:
@@ -487,34 +563,39 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     else:
         print("  path          -  missing (of init --mission '...')")
         print("  scratch       -  missing")
-    skew_lines, field_skew = DoctorSkew.field(root)
+    skew_lines, field_skew = f_field.result()
     for line in skew_lines:
         print(line)
     if field_skew:
         failed = True
-    _, open_warn = DoctorSkew.open_siblings(root)
+    _, open_warn = f_open.result()
+    for fid in unarchived_closed_fields(root):
+        print(
+            f"  unarchived    {fid}  closed, not archived  "
+            f"next: of gc --archive-field {fid}"
+        )
     audit_warn = False
-    if has_order or list_field_homes(root):
-        audit_lines, audit_warn = AuditPressure.doctor_lines(root)
+    if f_audit is not None:
+        audit_lines, audit_warn = f_audit.result()
         for line in audit_lines:
             print(line)
     docs_warn = False
     cover_warn = False
     fid_warn = False
-    if has_order:
-        docs_lines, docs_warn = PlanDocSync.doctor_lines(root)
+    if f_docs is not None and f_cover is not None and f_fid is not None:
+        docs_lines, docs_warn = f_docs.result()
         for line in docs_lines:
             print(line)
-        cover_lines, cover_warn = PlanCoverage.doctor_lines(root)
+        cover_lines, cover_warn = f_cover.result()
         for line in cover_lines:
             print(line)
-        fid_lines, fid_warn = PlanIngress.doctor_lines(root)
+        fid_lines, fid_warn = f_fid.result()
         for line in fid_lines:
             print(line)
-    wt_lines, wt_warn = DoctorSkew.worktrees(root) if has_order else ([], False)
+    wt_lines, wt_warn = f_wt.result() if f_wt is not None else ([], False)
     for line in wt_lines:
         print(line)
-    ob_lines, ob_warn = DoctorSkew.over_budget(root) if has_order else ([], False)
+    ob_lines, ob_warn = f_ob.result() if f_ob is not None else ([], False)
     for line in ob_lines:
         print(line)
 
@@ -543,8 +624,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     if lock["status"] in {"not-writable"}:
         failed = True
 
-    detected = detect_adapters()
-    session = session_harness()
+    session = f_session.result()
     picked = pick_adapter(None, None, session)
     print("adapters  (PATH is not auth, credentials, or session authority; not readiness)")
     for row in AdapterDetect.inventory(detected, picked):
@@ -552,7 +632,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         if found:
             print(
                 AdapterDetect.doctor_line(
-                    row, version=probe_adapter_version(found)
+                    row, version=f_probes[str(row["name"])].result()
                 )
             )
         else:
@@ -597,9 +677,19 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     print("headroom")
     print("  read of models --headroom --json before fan-out "
           "(smallest-window margin, earliest reset; sin dato never blocks)")
-    repo_lines, repo_fields = repo_report(root)
-    for line in repo_lines:
-        print(line)
+    pool.shutdown(wait=True)
+    if online:
+        from of.repo_metrics import repo_report
+
+        repo_lines, repo_fields = repo_report(root)
+        for line in repo_lines:
+            print(line)
+    else:
+        repo_fields = {
+            "repo": "skipped",
+            "pr": "skipped",
+            "pr_note": "PR data was skipped (local-only; of doctor --online)",
+        }
     emit_event(
         "doctor",
         ok=not failed,
@@ -3033,6 +3123,11 @@ def cmd_fields(args: argparse.Namespace) -> None:
         show_all=bool(getattr(args, "list_all", False)),
         cursor=str(getattr(args, "list_cursor", "") or ""),
     )
+    for fid in unarchived_closed_fields(root):
+        print(
+            f"{'unarchived':12} {fid}  closed, not archived  "
+            f"next: of gc --archive-field {fid}"
+        )
     RootStub.emit(root)
     print_audit_block(root)
     emit_event("fields", **PackRoster.event_fields(doc))
@@ -3185,6 +3280,72 @@ def cmd_resume(args: argparse.Namespace) -> None:
     emit_event("resume", ok=True, **payload)
 
 
+PULSE_WAIT_POLL_SECONDS = 0.25
+PULSE_WAIT_DEFAULT_SECONDS = 60.0
+
+
+def _pulse_scratch_newest(path: Path) -> tuple[float, str] | None:
+    """Newest scratch file mtime without invoking git or scanning the repo."""
+    if not path.is_dir():
+        return None
+    best: tuple[float, str] | None = None
+    try:
+        for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+            dirnames[:] = [
+                d
+                for d in dirnames
+                if not os.path.islink(os.path.join(dirpath, d))
+            ]
+            for name in filenames:
+                f = Path(dirpath) / name
+                try:
+                    m = f.stat().st_mtime
+                except OSError:
+                    continue
+                if best is None or m > best[0]:
+                    best = (m, str(f.relative_to(path)))
+    except OSError:
+        return best
+    return best
+
+
+def _pulse_scratch(root: Path, packet: dict[str, Any]) -> tuple[float, str] | None:
+    rel = packet.get("scratch_dir")
+    if not rel:
+        return None
+    return _pulse_scratch_newest(
+        root / physical_field_rel(root, str(rel))
+    )
+
+
+def _pulse_verdict_for(
+    root: Path,
+    packet: dict[str, Any],
+    meta: dict[str, Any] | None,
+    now: float,
+    stale_minutes: float,
+    scratch: tuple[float, str] | None,
+) -> str:
+    """Same verdict rules as child_pulse_verdict without repo git walks."""
+    from of.pack import packet_residual_missing
+
+    if SpawnRecord.settled(meta) and packet_residual_missing(root, packet):
+        return SpawnRecord.ENDED_WITHOUT_RESIDUAL
+    signals: list[float] = []
+    started = SpawnRecord.started_ts(root, packet)
+    if started is not None:
+        signals.append(started)
+    if scratch:
+        signals.append(scratch[0])
+    if not signals:
+        return SpawnRecord.LABEL
+    return pulse_verdict(
+        now - max(signals),
+        stale_minutes,
+        live_pid=SpawnRecord.live_pid(meta),
+    )
+
+
 def pulse_once(
     root: Path,
     order: dict[str, Any],
@@ -3198,8 +3359,7 @@ def pulse_once(
     (open idle or closed). Exit 2 when any flying child is STALE.
     Idle and ALIVE both used to return 0 — watch could not stop.
 
-    Child verdicts use only packet and scratch activity. The newest shared-repo
-    product mtime is shown separately as wave context, never child evidence.
+    Child verdicts use spawn metadata and scratch activity only; no repo walk.
     A closed field is terminal: leftover scratch is not ALIVE.
     """
     print(
@@ -3207,8 +3367,7 @@ def pulse_once(
         f"regime={state.get('last_regime') or '-'}"
     )
     print(
-        "activity    mtime heuristic; child scratch decides verdict, "
-        "product repo is shared wave context"
+        "activity    mtime heuristic; child scratch and spawn meta decide verdict"
     )
     if order.get("spec_closed"):
         print("in_flight   0 — closed (not a live spawn surface)")
@@ -3224,11 +3383,25 @@ def pulse_once(
         print("in_flight   0 — idle (nothing to watch)")
         return 0, True
     now = time.time()
-    pulse_verdicts = {
-        str(pkt.get("child_id") or "?"): child_pulse_verdict(
-            root, pkt, now, stale_minutes
+    rows: list[
+        tuple[
+            Path,
+            dict[str, Any],
+            dict[str, Any] | None,
+            tuple[float, str] | None,
+            str,
+        ]
+    ] = []
+    for pkt_file, pkt in flying:
+        meta = SpawnRecord.load(root, pkt)
+        scratch = _pulse_scratch(root, pkt)
+        verdict = _pulse_verdict_for(
+            root, pkt, meta, now, stale_minutes, scratch
         )
-        for _f, pkt in flying
+        rows.append((pkt_file, pkt, meta, scratch, verdict))
+    pulse_verdicts = {
+        str(pkt.get("child_id") or "?"): verdict
+        for _f, pkt, _meta, _scratch, verdict in rows
     }
     print(
         InFlightSignal.count_banner(
@@ -3236,9 +3409,8 @@ def pulse_once(
             packed_only=InFlightSignal.packed_only(pulse_verdicts),
         )
     )
-    repo = repo_newest_mtime(root)
     exit_code = 0
-    for pkt_file, pkt in flying:
+    for pkt_file, pkt, meta, scratch, verdict in rows:
         child = str(pkt.get("child_id") or "?")
         role = str(pkt.get("role") or "?")
         packed_ts = parse_utc(pkt.get("packed_at"))
@@ -3255,12 +3427,6 @@ def pulse_once(
         started = SpawnRecord.started_ts(root, pkt)
         if started is not None:
             signals.append((started, "spawned (no writes yet)"))
-        scratch_rel = pkt.get("scratch_dir")
-        scratch = (
-            newest_mtime(root / physical_field_rel(root, str(scratch_rel)))
-            if scratch_rel
-            else None
-        )
         if scratch:
             print(f"    scratch: last write {fmt_age(now - scratch[0])} ago ({scratch[1]})")
             signals.append((scratch[0], f"scratch/{scratch[1]}"))
@@ -3268,20 +3434,11 @@ def pulse_once(
             print("    scratch: empty")
         for line in PulseProgress.lines(root, pkt):
             print(f"    progress: {line}")
-        if repo:
-            print(
-                f"    shared repo: last product write "
-                f"{fmt_age(now - repo[0])} ago ({repo[1]})"
-            )
         if not signals:
             signals.append((packed_ts, "packed (no writes yet)"))
         freshest_ts, freshest_src = max(signals, key=lambda s: s[0])
         age = now - freshest_ts
-        meta = SpawnRecord.load(root, pkt)
         live = SpawnRecord.live_pid(meta)
-        verdict = pulse_verdicts.get(child) or child_pulse_verdict(
-            root, pkt, now, stale_minutes
-        )
         if verdict == SpawnRecord.LABEL:
             line = (
                 f"    -> {verdict} (not spawned; freshest evidence "
@@ -3312,6 +3469,18 @@ def pulse_once(
     return exit_code, False
 
 
+def _pulse_has_flying(root: Path, order: dict[str, Any], wave: int) -> bool:
+    if order.get("spec_closed"):
+        return False
+    pdir = wave_dir(wave, root) / "packets"
+    if not pdir.is_dir():
+        return False
+    for f in sorted(pdir.glob("*.json")):
+        if SpawnRecord.flying(root, load_packet(f)):
+            return True
+    return False
+
+
 def cmd_pulse(args: argparse.Namespace) -> None:
     root = find_root()
     from of.field import (
@@ -3330,12 +3499,40 @@ def cmd_pulse(args: argparse.Namespace) -> None:
         return
     stale_minutes = float(getattr(args, "stale_min", None) or PULSE_STALE_MINUTES)
     interval = max(5, int(getattr(args, "interval", 30) or 30))
+    wait = bool(getattr(args, "wait", False))
+    raw_timeout = getattr(args, "timeout", PULSE_WAIT_DEFAULT_SECONDS)
+    timeout = (
+        PULSE_WAIT_DEFAULT_SECONDS
+        if raw_timeout is None
+        else float(raw_timeout)
+    )
+    if wait and timeout <= 0:
+        die("of pulse --wait needs a positive --timeout in seconds")
+    deadline = time.monotonic() + timeout if wait else 0.0
+    first_tick = True
     while True:
         # re-read every tick: pulse is a lens, the disk is the truth
         order = load_order(root)
         state = load_state(root)
         wave = int(args.wave or state.get("wave") or 1)
+        if wait and not first_tick and _pulse_has_flying(root, order, wave):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                print(f"wait         timeout after {timeout:g}s; still in flight")
+                raise SystemExit(2)
+            time.sleep(min(PULSE_WAIT_POLL_SECONDS, remaining))
+            continue
         code, idle = pulse_once(root, order, state, wave, stale_minutes)
+        first_tick = False
+        if wait:
+            if idle:
+                raise SystemExit(code)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                print(f"wait         timeout after {timeout:g}s; still in flight")
+                raise SystemExit(2)
+            time.sleep(min(PULSE_WAIT_POLL_SECONDS, remaining))
+            continue
         if not getattr(args, "watch", False):
             raise SystemExit(code)
         if idle:

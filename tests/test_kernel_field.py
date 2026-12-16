@@ -1333,18 +1333,19 @@ class PulseActivity(unittest.TestCase):
         r = run_of(self.tmp, "pulse", "--help")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("activity heuristic", r.stdout)
-        self.assertIn("shared-repo mtimes", r.stdout)
+        self.assertIn("No shared-repo mtimes scan", r.stdout)
+        self.assertIn("spawn metadata and packet/scratch evidence", r.stdout)
         self.assertNotIn("liveness", r.stdout.lower())
 
-    def test_shared_repo_signal_is_not_presented_as_child_attribution(self) -> None:
+    def test_product_repo_activity_is_not_displayed(self) -> None:
         self._pack()
         (self.tmp / "product.txt").write_text("shared write", encoding="utf-8")
         r = run_of(self.tmp, "pulse")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("product repo is shared wave context", r.stdout)
-        self.assertIn("shared repo: last product write", r.stdout)
-        self.assertIn("product.txt", r.stdout)
-        self.assertNotIn(": shared repo/", r.stdout)
+        self.assertNotIn("product repo is shared wave context", r.stdout)
+        self.assertNotIn("shared repo: last product write", r.stdout)
+        self.assertNotIn("product.txt", r.stdout)
+        self.assertNotIn("shared repo", r.stdout)
 
     def test_shared_repo_activity_cannot_refresh_a_stale_child(self) -> None:
         self._pack()
@@ -1354,11 +1355,12 @@ class PulseActivity(unittest.TestCase):
         r = run_of(self.tmp, "pulse")
 
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("shared repo: last product write", r.stdout)
-        self.assertIn("product.txt", r.stdout)
         self.assertIn("STALE", r.stdout)
         self.assertIn("freshest evidence", r.stdout)
-        self.assertNotIn(": shared repo/", r.stdout)
+        self.assertIn("spawned (no writes yet)", r.stdout)
+        self.assertNotIn("shared repo: last product write", r.stdout)
+        self.assertNotIn("product.txt", r.stdout)
+        self.assertNotIn("shared repo", r.stdout)
 
     def test_pulse_does_not_mutate_order_state_session_or_wave(self) -> None:
         self._pack()
