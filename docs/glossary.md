@@ -70,6 +70,26 @@ The child moves freely inside the packet. It does not redefine mission, phase, c
 
 **Field** (`of learn TEXT`, the default): this ORDER only. Dropped when the mission or a closed phase no longer applies. A child may write a field note (`source=child`); it cannot stamp `source=leader` or promote itself. At wave-end / before `of close`, leftover field notes and reportable errors are a HITL ask (promote OF-runtime, write product findings, keep, or discard) — not auto-promote-all. Skill: appendix **Wave-end / pre-close surplus**.
 
+## verb-split skill appendix
+
+Hosts load the short `SKILL.md` core (≤19,000 B target, ≤20,000 B cap). The rest of the leader procedure is a router index (`references/skill-appendix.md`) plus one file per verb under `references/verbs/` (`resume`, `pack`, `spawn`, `collect`, `close`, `reference`). A verb reads the index and its one routed file; each load is ≤30KB (`SkillSurface.verb_errors`; before 0.11.0 the single appendix was 117,666 B). `evals/fixtures/skill-half-life.md` bounds the combined appendix surface; `LivingMap` and `SkillArtifactProve` scan the combined surface. Not a second contract and not a second skill. Proof: `tests/test_skill_half_life.py`; `python3 scripts/skill_surface.py`.
+
+## transient read cache
+
+One authenticated WAL snapshot (`CURRENT` + MANIFEST + verified bytes) cached for a single command invocation and invalidated on write/commit (0.11.0, SCL-001). `newest_mtime` uses filesystem stats without spawning `git ls-files`, and `packed_children`, verdicts, `load_packet`, and `require_packet_artifact_paths` read once per command. At 50 packed children `of resume` stays under 4 KB (`--json` keeps full detail). Proof: `tests/test_hotpath_cuts.py::HotPathCutTests`; `tests/test_read_path_total.py`.
+
+## scale gate
+
+`python3 scripts/bench_of.py --scale-gate --json` (0.11.0, SCL-002): packs 50 children in a throwaway git field, times `of resume`, `of status`, `of doctor`, and `of pulse`, and exits 1 when a median exceeds 0.20 / 0.20 / 0.25 / 0.20 s. Stdlib only, outside the kernel; baseline and after numbers in `docs/plans/scale-100x/`. Proof: `tests/test_bench_scale.py`.
+
+## case-folded owns-path collision
+
+On case-insensitive hosts (Darwin/Windows), `owns_paths_overlap` folds both spellings with `casefold()` so `Src/a.py` and `src/a.py` collide fail-closed on pack (#459, SCL-008); Linux keeps lexical comparison. Proof: `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `docs/audit/invariants.md` law 8.
+
+## dir_fd containment
+
+POSIX writes under `.orderfield/` (`write_field_bytes`, `append_field_text`, `dump_bytes`) traverse with `dir_fd` + `O_NOFOLLOW` and temp+rename inside the pinned parent directory, so a symlink swap cannot redirect bytes outside (#460, SCL-009). Platforms without `dir_fd` keep the documented check-only fallback. Proof: `tests/test_hotpath_cuts.py::HotPathCutTests.test_write_field_bytes_pins_dir_fd_across_symlink_swap`; `docs/audit/invariants.md` law 5.
+
 ## skill beats child
 
 Same identity plus a procedure already on the agent = invoke the skill, do not spawn. A harness name alone is not a trigger. One ordinary subagent, or work a single skill can close, is theater for a field.

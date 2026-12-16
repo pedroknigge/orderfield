@@ -258,8 +258,8 @@ class InstallScript(unittest.TestCase):
         files = [p for p in dest.rglob("*") if p.is_file()]
         self.assertLessEqual(len(files), 80, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 1760849
-        self.assertLessEqual(size, 1_761_049, size)
+        # measured_dest: 1801544
+        self.assertLessEqual(size, 1_801_744, size)
 
     def test_generic_only_flag(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-install-g-"))
@@ -1031,7 +1031,7 @@ class ReadmeProductSurface(unittest.TestCase):
         self.assertIn("authority kernel through `of`", compared)
         self.assertIn("cooperative CLI, not a jail", compared)
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        appendix = (ROOT / "references" / "skill-appendix.md").read_text(encoding="utf-8")
+        appendix = SkillSurface.appendix(ROOT)
         self.assertIn("typical problems", skill.casefold())
         self.assertIn("mid-flight", skill.casefold())
         self.assertIn("planning-with-files", skill.casefold())
@@ -1183,7 +1183,11 @@ class SkillModelCatalogConsult(unittest.TestCase):
         for path in ("SKILL.md", "references/skill-appendix.md", "references/adapters.md",
                      "docs/model-catalog.md", "README.md"):
             with self.subTest(path=path):
-                text = (ROOT / path).read_text(encoding="utf-8")
+                text = (
+                    SkillSurface.appendix(ROOT)
+                    if path == "references/skill-appendix.md"
+                    else (ROOT / path).read_text(encoding="utf-8")
+                )
                 self.assertIn("of models --adapter HARNESS --json", text)
                 self.assertIn("last_checked", text)
         doc = (ROOT / "docs/model-catalog.md").read_text(encoding="utf-8")
@@ -1342,7 +1346,12 @@ class HardnessDetectAuthWorktree(unittest.TestCase):
             "docs/architecture.md",
             "CHILD.md",
         ):
-            folded = self.folded((ROOT / rel).read_text(encoding="utf-8"))
+            body = (
+                SkillSurface.appendix(ROOT)
+                if rel == "references/skill-appendix.md"
+                else (ROOT / rel).read_text(encoding="utf-8")
+            )
+            folded = self.folded(body)
             self.assertIn("security guarantee", folded, rel)
 
     def test_doctor_names_credentials_not_session(self) -> None:
@@ -1950,6 +1959,7 @@ occupancy 08:00-12:00
             ArtifactProve.teaching_errors(core, alias, appendix),
             [],
         )
+        self.assertEqual(ArtifactProve.appendix_text(ROOT), appendix)
         table = core.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         self.assertIn("published_artifact", table)
         self.assertIn("collect fail-closed", table.casefold())

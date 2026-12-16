@@ -424,5 +424,55 @@ class ReplayPolicy(unittest.TestCase):
         self.assertNotIn("Read this file in full", text)
 
 
+    def test_superseded_requirement_does_not_stay_red(self) -> None:
+        for rid, text in (
+            ("CLI-001", "charge command prints the price table"),
+            ("HEALTH-001", "GET /health returns 200"),
+        ):
+            added = run_of(self.tmp, "spec", "--add", rid, "--text", text)
+            self.assertEqual(added.returncode, 0, added.stderr)
+        self._pack("e1", "probe health", "HEALTH-001")
+        self._close_wave(
+            "e1", 1, status="blocked", evidence="scripts/health.py missing route",
+        )
+        before = of.replay.DiscoveryReplay.decide(self.tmp)
+        self.assertIsNotNone(before)
+        assert before is not None
+        self.assertEqual(before["label"], "CONTINUE")
+        self.assertIn("HEALTH-001", before["detail"])
+        superseded = run_of(self.tmp, "spec", "--supersede", "HEALTH-001")
+        self.assertEqual(superseded.returncode, 0, superseded.stderr)
+        after = of.replay.DiscoveryReplay.decide(self.tmp)
+        self.assertIsNotNone(after)
+        assert after is not None
+        self.assertEqual(after["label"], "OPEN")
+        self.assertIn("CLI-001", after["detail"])
+        self.assertNotIn("HEALTH-001", after["detail"])
+        self.assertIsNone(of.replay.DiscoveryReplay.unstable(self.tmp))
+
+    def test_non_binding_requirement_does_not_stay_red(self) -> None:
+        added = run_of(
+            self.tmp, "spec", "--add", "ADVIS-001", "--text",
+            "advisory check returns a note", "--non-binding",
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        added = run_of(
+            self.tmp, "spec", "--add", "CLI-001", "--text",
+            "charge command prints the price table",
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        self._pack("e1", "advisory probe", "ADVIS-001")
+        self._close_wave(
+            "e1", 1, status="blocked", evidence="advisory probe needs follow-up",
+        )
+        decision = of.replay.DiscoveryReplay.decide(self.tmp)
+        self.assertIsNotNone(decision)
+        assert decision is not None
+        self.assertEqual(decision["label"], "OPEN")
+        self.assertIn("CLI-001", decision["detail"])
+        self.assertNotIn("ADVIS-001", decision["detail"])
+        self.assertIsNone(of.replay.DiscoveryReplay.unstable(self.tmp))
+
+
 if __name__ == "__main__":
     unittest.main()

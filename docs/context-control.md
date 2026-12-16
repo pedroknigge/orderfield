@@ -8,7 +8,7 @@ Reasoning may compress. The contract does not. Origin is a pointer, not a transc
 
 A cut, a resume, a different model — come back to disk. The results do not have to change.
 
-> Hub: [SKILL.md](../SKILL.md) (always-loaded core) · Appendix: [references/skill-appendix.md](../references/skill-appendix.md) · Eve analog: [context control](https://eve.dev/docs/concepts/context-control)
+> Hub: [SKILL.md](../SKILL.md) (always-loaded core) · Appendix index: [references/skill-appendix.md](../references/skill-appendix.md) → `references/verbs/` · Eve analog: [context control](https://eve.dev/docs/concepts/context-control)
 
 Orderfield is a contract kernel, not a model harness. Control context by putting information in the narrowest surface that needs it.
 
@@ -20,7 +20,7 @@ Orderfield is a contract kernel, not a model harness. Control context by putting
 | Binding requirement IDs | `.orderfield/REQUIREMENTS.json` | Index over SPEC; contrast cites `SPEC.md:N` |
 | Optional procedure | Harness skill (same identity) | Skill beats child — do not spawn |
 | Always-loaded leader verbs | `SKILL.md` short core | Hosts inject this file; table names every `of` verb |
-| Full leader procedure | `references/skill-appendix.md` | Load by verb (pack / spawn / contrast / close); not a second skill |
+| Full leader procedure | `references/skill-appendix.md` index + `references/verbs/<verb>.md` | Load by verb (pack / spawn / collect / close); index + one verb file ≤30KB each; not a second skill |
 | Ac bounded slice | Packet (`of pack`) | Slaving function: fresh context, no parent history |
 | Tools and what sits behind them (CI, logs, dogfood, board) | `docs/plans/<owner>/sources.md` (SourcesList) | Wave-0 explorer reads the file; leader packs its `result_ref`. Not SPEC |
 | Exclusive product writes | `--owns-path` on packet | Same-wave overlap dies; cross-wave reuse is a note; pack WARNs when `--slice` names a path outside the write set (`owns_path_incomplete`) or an implementer omits `--owns-path` (`owns_path_empty`) |
@@ -55,3 +55,22 @@ Eve compacts model context inside the harness. Orderfield compacts **reasoning**
 ## Out of scope (by design)
 
 Orderfield does not park compute, run Workflow SDK steps, or host NDJSON session streams. Harnesses own process lifecycle; the field owns the contract on disk. `ORDER.origin` is a pointer to the opening harness session, not a transcript store and not resume authority.
+
+## Surface diet (0.11.0, SCL-006)
+
+`SKILL.md` stays the always-loaded core: 18,948 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index plus six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
+
+| Verb route | File | Load bytes (index + file) |
+|---|---|---:|
+| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 25,811 B |
+| pack | `references/verbs/pack.md` | 24,677 B |
+| spawn, pulse | `references/verbs/spawn.md` | 18,341 B |
+| collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 14,883 B |
+| close, close --checklist, issue | `references/verbs/close.md` | 28,711 B |
+| flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,515 B |
+
+Before (one file): every verb read 117,666 B. After: max verb load 28,711 B (close), 75.6% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (117,798 B) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,801,544 B / 67 files measured, 1,801,744 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it).
+
+## Read path and resume size (0.11.0, SCL-001/SCL-005)
+
+One authenticated WAL snapshot per command removes repeated manifest reads and the per-child `git ls-files` call from `newest_mtime`; at 50 packed children `of resume` text is 2,613 B (summary plus action rows, vs 20,651 B baseline) and `--json` retains the full 20,171 B detail. Measurements: `docs/plans/scale-100x/after.md`; gate: `python3 scripts/bench_of.py --scale-gate --json`.

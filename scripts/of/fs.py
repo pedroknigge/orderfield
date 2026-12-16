@@ -40,25 +40,155 @@ def _field_base_for(path: Path) -> Path | None:
     return None
 
 
-def dump_bytes(
+_DIR_FD_OPEN = (
+    os.open in os.supports_dir_fd
+    and hasattr(os, "O_NOFOLLOW")
+    and hasattr(os, "O_DIRECTORY")
+)
+_DIR_FD_REPLACE = os.name == "posix" and hasattr(os, "replace")
+
+
+def _invalidate_read_cache() -> None:
+    """Drop the per-invocation WAL read cache after any write."""
+    mod = sys.modules.get("of.wal")
+    clear = getattr(mod, "clear_read_cache", None) if mod is not None else None
+    if clear is not None:
+        clear()
+
+
+_CACHE_MISSING = object()
+
+
+def _read_cache_get(key: Any, default: Any = None) -> Any:
+    mod = sys.modules.get("of.wal")
+    getter = getattr(mod, "read_cache_get", None) if mod is not None else None
+    if getter is None:
+        return default
+    return getter(key, default)
+
+
+def _read_cache_set(key: Any, value: Any) -> None:
+    mod = sys.modules.get("of.wal")
+    setter = getattr(mod, "read_cache_set", None) if mod is not None else None
+    if setter is not None:
+        setter(key, value)
+
+
+def _read_scope_active() -> bool:
+    mod = sys.modules.get("of.wal")
+    checker = getattr(mod, "read_scope_active", None) if mod is not None else None
+    return bool(checker()) if checker is not None else False
+
+
+def _open_verified_parent(base: Path, target: Path) -> tuple[int, str]:
+    """Open base and every parent of target by dir_fd with O_NOFOLLOW.
+
+    Returns (dir_fd, leaf_name). The descriptor pins the directory inode, so
+    a symlink swap after this call cannot redirect the write outside base.
+    Missing intermediate directories are created through the open dir_fd.
+    """
+    if base.is_symlink():
+        die(f"unsafe field write: base {base} is a symlink")
+    base.mkdir(parents=True, exist_ok=True)
+    try:
+        base_fd = os.open(str(base), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        die(f"unsafe field write: base {base} is not a real directory ({exc.strerror or exc})")
+    try:
+        rel = target.relative_to(base)
+    except ValueError:
+        os.close(base_fd)
+        die(f"unsafe field write: {target} is not under {base}")
+    if not rel.parts or any(part in ("", ".", "..") for part in rel.parts):
+        os.close(base_fd)
+        die(f"unsafe field write: {target!r} is not a canonical path under {base}")
+    cur = base_fd
+    try:
+        for part in rel.parts[:-1]:
+            try:
+                os.mkdir(part, 0o755, dir_fd=cur)
+            except FileExistsError:
+                pass
+            try:
+                nxt = os.open(
+                    part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=cur,
+                )
+            except OSError as exc:
+                die(
+                    f"unsafe field write: component {base / Path(*rel.parts[: rel.parts.index(part) + 1])} "
+                    f"is not a real directory ({exc.strerror or exc})"
+                )
+            os.close(cur)
+            cur = nxt
+        leaf = rel.parts[-1]
+        try:
+            info = os.lstat(leaf, dir_fd=cur)
+        except FileNotFoundError:
+            info = None
+        except OSError as exc:
+            die(f"unsafe field write: cannot inspect {target}: {exc}")
+        if info is not None and stat.S_ISLNK(info.st_mode):
+            die(f"unsafe field write: symlink leaf {target}")
+        return cur, leaf
+    except BaseException:
+        os.close(cur)
+        raise
+
+
+def _write_atomic_dirfd(
+    base: Path,
+    target: Path,
+    payload: bytes,
+    *,
+    sync: Any,
+    skip_dir_fsync: bool,
+) -> Path:
+    """Atomic temp+rename inside the dir_fd verified by _open_verified_parent."""
+    dir_fd, leaf = _open_verified_parent(base, target)
+    tmp_name = f".{leaf}.{os.urandom(8).hex()}.tmp"
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        try:
+            fd = os.open(tmp_name, flags, 0o600, dir_fd=dir_fd)
+        except OSError as exc:
+            die(f"unsafe field write: cannot create temp for {target}: {exc}")
+        try:
+            view = memoryview(payload)
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError(errno.EIO, "short write")
+                view = view[written:]
+            sync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp_name, leaf, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        if not skip_dir_fsync:
+            try:
+                sync(dir_fd)
+            except OSError:
+                pass
+    finally:
+        try:
+            os.unlink(tmp_name, dir_fd=dir_fd)
+        except OSError:
+            pass
+        os.close(dir_fd)
+    _invalidate_read_cache()
+    return base / target.relative_to(base)
+
+
+def _write_atomic_fallback(
+    base: Path | None,
     path: Path,
     payload: bytes,
-    skip_dir_fsync: bool = False,
     *,
-    durable: bool = False,
+    sync: Any,
+    skip_dir_fsync: bool,
 ) -> None:
-    """Durably replace a file without exposing a partial write. Per-file fsync+replace.
-
-    durable=True is the power-loss barrier (F_FULLFSYNC on darwin) for the
-    few pointer files nothing re-derives (ACTIVE, a restore). Live caches
-    of a committed generation stay plain fsync: CURRENT is the truth and
-    the next command re-materializes them.
-    """
-    sync = durable_fsync if durable else os.fsync
-    base = _field_base_for(path)
     if base is not None:
-        # The target is under a child-writable .orderfield/; refuse a planted
-        # symlink at the leaf or any parent so the write cannot land outside it.
         verify_no_symlink_under(base, path)
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,6 +215,33 @@ def dump_bytes(
             tmp.unlink()
         except FileNotFoundError:
             pass
+    _invalidate_read_cache()
+
+
+def dump_bytes(
+    path: Path,
+    payload: bytes,
+    skip_dir_fsync: bool = False,
+    *,
+    durable: bool = False,
+) -> None:
+    """Durably replace a file without exposing a partial write. Per-file fsync+replace.
+
+    durable=True is the power-loss barrier (F_FULLFSYNC on darwin) for the
+    few pointer files nothing re-derives (ACTIVE, a restore). Live caches
+    of a committed generation stay plain fsync: CURRENT is the truth and
+    the next command re-materializes them.
+    """
+    sync = durable_fsync if durable else os.fsync
+    base = _field_base_for(path)
+    if base is not None and _DIR_FD_OPEN and _DIR_FD_REPLACE:
+        _write_atomic_dirfd(
+            base, path, payload, sync=sync, skip_dir_fsync=skip_dir_fsync
+        )
+        return
+    _write_atomic_fallback(
+        base, path, payload, sync=sync, skip_dir_fsync=skip_dir_fsync
+    )
 
 
 def verify_no_symlink_under(base: Path, target: Path) -> Path:
@@ -145,9 +302,22 @@ def require_physical_under(base: Path, target: Path) -> Path:
     return cur
 
 
+def _no_sync(_fd: int) -> None:
+    return None
+
+
 def write_field_bytes(base: Path, target: Path, payload: bytes) -> Path:
     """Replace ``target`` (under ``base``) with ``payload`` without following a
-    symlinked leaf or any planted parent. Atomic temp+rename inside the verified dir."""
+    symlinked leaf or any planted parent. Atomic temp+rename inside the verified dir.
+
+    POSIX opens base and every parent through dir_fd/O_NOFOLLOW, creating
+    missing dirs through the pinned descriptor; the write and rename stay in
+    that directory inode, closing the check/write TOCTOU (#460).
+    """
+    if _DIR_FD_OPEN and _DIR_FD_REPLACE:
+        return _write_atomic_dirfd(
+            base, target, payload, sync=_no_sync, skip_dir_fsync=True
+        )
     leaf = verify_no_symlink_under(base, target)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{leaf.name}.", suffix=".tmp", dir=str(leaf.parent))
     tmp = Path(tmp_name)
@@ -160,6 +330,7 @@ def write_field_bytes(base: Path, target: Path, payload: bytes) -> Path:
             tmp.unlink()
         except FileNotFoundError:
             pass
+    _invalidate_read_cache()
     return leaf
 
 
@@ -220,11 +391,28 @@ def create_private_nofollow(
         os.fsync(fd)
     finally:
         os.close(fd)
+    _invalidate_read_cache()
 
 
 def append_field_text(base: Path, target: Path, text: str) -> None:
     """Append one line to ``target`` (under ``base``) opening the leaf no-follow, so a
     child-planted symlink at the leaf or a parent cannot redirect the append."""
+    if _DIR_FD_OPEN:
+        dir_fd, leaf = _open_verified_parent(base, target)
+        try:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+            try:
+                fd = os.open(leaf, flags, 0o644, dir_fd=dir_fd)
+            except OSError as exc:
+                die(f"unsafe field write: cannot append {target}: {exc}")
+            try:
+                os.write(fd, text.encode("utf-8"))
+            finally:
+                os.close(fd)
+        finally:
+            os.close(dir_fd)
+        _invalidate_read_cache()
+        return
     leaf = verify_no_symlink_under(base, target)
     flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(str(leaf), flags, 0o644)
@@ -232,6 +420,7 @@ def append_field_text(base: Path, target: Path, text: str) -> None:
         os.write(fd, text.encode("utf-8"))
     finally:
         os.close(fd)
+    _invalidate_read_cache()
 
 
 _WINDOWS_LOCK_OFFSET = 0x40000000
@@ -364,25 +553,51 @@ def safe_relative_path(
         or rel.as_posix() != text
     ):
         die(f"unsafe {label} {text!r}: expected a canonical project-relative path")
-    project = root.resolve()
+    scoped = _read_scope_active()
+    cache_key = (
+        "safe_relative_path",
+        str(root),
+        text,
+        bool(must_exist),
+        bool(reject_symlinks),
+    )
+    if scoped:
+        cached = _read_cache_get(cache_key, _CACHE_MISSING)
+        if cached is not _CACHE_MISSING:
+            return cached
+    project = _read_cache_get(("root_resolved", str(root))) if scoped else None
+    if project is None:
+        project = root.resolve()
+        if scoped:
+            _read_cache_set(("root_resolved", str(root)), project)
     if reject_symlinks:
         require_nonsymlink_kernel_root(root)
         candidate = project
         for part in rel.parts:
             candidate = candidate / part
-            if candidate.is_symlink():
+            try:
+                info = os.lstat(candidate)
+            except FileNotFoundError:
+                break
+            if stat.S_ISLNK(info.st_mode):
                 die(
                     f"unsafe {label} {text!r}: kernel artifact path contains "
                     f"symlink component {candidate.relative_to(project)}"
                 )
-    try:
-        resolved = (project / rel).resolve(strict=must_exist)
-    except FileNotFoundError:
-        die(f"missing {label} at {text}")
+        if must_exist and not os.path.exists(project / rel):
+            die(f"missing {label} at {text}")
+        resolved = project / rel
+    else:
+        try:
+            resolved = (project / rel).resolve(strict=must_exist)
+        except FileNotFoundError:
+            die(f"missing {label} at {text}")
     try:
         resolved.relative_to(project)
     except ValueError:
         die(f"unsafe {label} {text!r}: path escapes the project")
+    if scoped:
+        _read_cache_set(cache_key, resolved)
     return resolved
 
 

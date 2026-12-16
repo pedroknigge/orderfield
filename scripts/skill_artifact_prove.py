@@ -14,6 +14,18 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+# Installed dests copy this oracle without scripts/skill_surface.py. Keep the
+# canonical order in sync with SkillSurface.APPENDIX_PAGES; import lazily.
+APPENDIX_FALLBACK_PAGES = (
+    "references/skill-appendix.md",
+    "references/verbs/close.md",
+    "references/verbs/pack.md",
+    "references/verbs/spawn.md",
+    "references/verbs/resume.md",
+    "references/verbs/collect.md",
+    "references/verbs/reference.md",
+)
+
 FIXTURE = Path("evals/fixtures/skill-artifact-prove-bed-overlap.md")
 
 ROW_RE = re.compile(
@@ -52,6 +64,29 @@ class SkillArtifactProve:
         "not `of prove`",
     )
     TEACH_APPENDIX = TEACH_CORE + ("collect", "product bytes")
+    APPENDIX = "references/skill-appendix.md"
+
+    @staticmethod
+    def _appendix_pages() -> tuple[str, ...]:
+        scripts = str(Path(__file__).resolve().parent)
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        try:
+            from skill_surface import SkillSurface  # noqa: PLC0415
+        except ImportError:
+            return APPENDIX_FALLBACK_PAGES
+        return tuple(SkillSurface.APPENDIX_PAGES)
+
+    @staticmethod
+    def appendix_text(root: Path) -> str:
+        """Combined split appendix surface: index plus verb files."""
+        path = Path(root)
+        parts = []
+        for rel in SkillArtifactProve._appendix_pages():
+            item = path / rel
+            if item.is_file():
+                parts.append(item.read_text(encoding="utf-8"))
+        return "\n".join(parts)
 
     @staticmethod
     def parse_rows(text: str) -> list[tuple[str, str, int, int]]:
@@ -208,7 +243,11 @@ class SkillArtifactProve:
         if "not a second contract" not in alias.casefold():
             errors.append("of/SKILL.md missing 'not a second contract'")
         for rel, text, needles in (
-            ("references/skill-appendix.md", appendix, SkillArtifactProve.TEACH_APPENDIX),
+            (
+                SkillArtifactProve.APPENDIX + " surface",
+                appendix,
+                SkillArtifactProve.TEACH_APPENDIX,
+            ),
         ):
             folded = text.casefold()
             for needle in needles:

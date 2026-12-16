@@ -15,6 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+from _harness import install_inprocess_shim  # noqa: E402
+
+# Modules importing the kernel fixtures get the in-process CLI shim under
+# run_tests.py (idempotent; opt-out is OF_TEST_REAL_SUBPROCESS=1).
+install_inprocess_shim()
 
 import of  # noqa: E402
 from of import load_json  # noqa: E402

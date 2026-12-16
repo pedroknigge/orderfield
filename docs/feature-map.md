@@ -33,3 +33,11 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Pulse bounded wait | `of pulse` | `tests/test_hotpath_cuts.py` |
 | Spawn progress + notify hook | `of spawn` | `tests/test_notify_cuts.py` |
 | WAL blob reuse | `of resume` | `tests/test_wal_incremental.py` |
+| Transient read cache | `of resume` | `tests/test_hotpath_cuts.py`; `tests/test_read_path_total.py` |
+| N=50 scale gate | `of status` | `tests/test_bench_scale.py` |
+| Fast in-process test runner | `of eval` | `tests/test_fast_runner.py` |
+| Compact resume at scale | `of resume` | `tests/test_hotpath_cuts.py` |
+| One-batch child-forge guard | `of patch` | `tests/test_kernel_cli.py`; `tests/test_security_run1.py` |
+| Read-only dirty baseline | `of collect` | `tests/test_kernel_field.py` |
+| Case-folded owns-path collision | `of pack` | `tests/test_kernel_pack.py` |
+| dir_fd containment | `of pack` | `tests/test_hotpath_cuts.py`; `tests/test_security_run1.py` |

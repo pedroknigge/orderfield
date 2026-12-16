@@ -1,8 +1,8 @@
 # Skill half-life
 
-Paired fixture for `references/skill-appendix.md` (#393). `bound_bytes` is the appendix size. `bed_markers` is the marker floor after this volatile section leaves the appendix. Growing the appendix without updating `bound_bytes` fails `SkillSurface` and `of doctor` warns.
+Paired fixture for `references/skill-appendix.md` plus `references/verbs/*.md` (#393). `bound_bytes` is the total appendix surface size (index + verb files). `bed_markers` is the marker floor after this volatile section leaves the appendix. Growing the appendix without updating `bound_bytes` fails `SkillSurface` and `of doctor` warns.
 
-bound_bytes: 117666
+bound_bytes: 117798
 bed_markers: 33
 volatile: half-life
 

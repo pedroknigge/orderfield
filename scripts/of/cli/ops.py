@@ -83,6 +83,8 @@ from of.field import (
     die,
     field_is_file,
     field_read_bytes,
+    begin_read_command,
+    end_read_command,
     emit_event,
     json_events_enabled,
     refuse_child_forge,
@@ -460,6 +462,22 @@ def _doctor_adapter_version(bin_path: str) -> str:
     return "-"
 
 
+def _read_scoped(fn: Any) -> Any:
+    """Give a direct in-process command call its own per-invocation read cache."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(args: argparse.Namespace) -> Any:
+        token = begin_read_command()
+        try:
+            return fn(args)
+        finally:
+            end_read_command(token)
+
+    return wrapper
+
+
+@_read_scoped
 def cmd_doctor(args: argparse.Namespace) -> None:
     """Local prereqs. PATH presence is not auth, credentials, session authority, or readiness."""
     # Doctor-only weight stays off the every-invocation import path
@@ -2133,6 +2151,7 @@ class HandoffReport:
         HandoffReport.emit(HandoffReport.live(root), machine=machine)
 
 
+@_read_scoped
 def cmd_status(args: argparse.Namespace) -> None:
     machine = bool(getattr(args, "status_json", False))
     root = find_root()
@@ -3133,6 +3152,155 @@ def cmd_fields(args: argparse.Namespace) -> None:
     emit_event("fields", **PackRoster.event_fields(doc))
 
 
+RESUME_COMPACT_THRESHOLD = 10
+RESUME_COMPACT_MAX_BYTES = 4096
+
+
+def _compact_child_action(row: dict[str, Any]) -> str:
+    argv = NextPlan.child_argv(row, [])
+    if not argv:
+        return "wait"
+    if len(argv) >= 2 and argv[0] == "of":
+        return argv[1]
+    return argv[0]
+
+
+def _compact_residual(row: dict[str, Any]) -> str:
+    return str(row.get("residual") or "MISSING").upper()
+
+
+def _resume_compact_text(
+    *,
+    order: dict[str, Any],
+    state: dict[str, Any],
+    wave: int,
+    session: dict[str, Any],
+    plan: dict[str, Any],
+    flying: list[dict[str, Any]],
+    completed: list[dict[str, Any]],
+    verdicts: dict[str, str],
+    rows: dict[str, dict[str, Any]],
+    homes: list[Any],
+    packets: list[Any],
+    ac_label: str,
+    ac_detail: str,
+    repaired: list[str],
+    closed: bool,
+    now: float,
+    home_rel: Any,
+) -> str:
+    """Compact resume: summary + one row per in-flight child, <=4KB at N=50."""
+    lines: list[str] = []
+    if repaired:
+        shown = ", ".join(repaired[:5]) + (" …" if len(repaired) > 5 else "")
+        lines.append(f"repaired live from CURRENT (crash after commit): {shown}")
+    lines.append(f"id            {order['id']}")
+    lines.append(f"home          {home_rel}")
+    lines.append(f"rev           {order['rev']}")
+    lines.append(f"phase         {order['phase']}")
+    mission = str(order.get("mission") or "")
+    if len(mission) > 96:
+        mission = mission[:93] + "..."
+    lines.append(f"mission       {mission}")
+    lines.append(f"wave          {wave}")
+    lines.append(f"last_regime   {state.get('last_regime')}")
+    lines.append(f"spawn_blocked {bool(state.get('spawn_blocked'))}")
+    lines.append(f"last_cmd      {session.get('last_cmd') or '-'}")
+    if closed or not order.get("spec_closed"):
+        lines.append(f"field         {'closed' if closed else 'open'}")
+    else:
+        lines.append("field         open (spec_closed does not verify)")
+    drift = list(plan.get("drift") or [])
+    for rel in drift[:5]:
+        lines.append(f"LIVE!=CURRENT {rel}")
+    if len(drift) > 5:
+        lines.append(f"LIVE!=CURRENT +{len(drift) - 5} more")
+    signal = FieldSignal.of(order, state, packets, session)
+    if signal:
+        lines.append(f"signal        {signal}")
+    origin_line = format_origin_line(order)
+    if origin_line:
+        lines.append(origin_line)
+    parent_line = NestedField.format_line(order, key_width=14)
+    if parent_line:
+        lines.append(parent_line)
+    lines.append(f"auto_continue {ac_label} — {ac_detail}")
+    if not flying:
+        status = "idle"
+    elif InFlightSignal.packed_only(verdicts):
+        status = "packed (not spawned)"
+    else:
+        status = "in-flight"
+    lines.append(f"status        {status}")
+    lines.append(f"in_flight     {len(flying)}")
+    if completed:
+        ids = ", ".join(
+            str(p.get("child_id") or "?") for p in completed[:8]
+        )
+        extra = f" +{len(completed) - 8}" if len(completed) > 8 else ""
+        lines.append(
+            f"completed     {len(completed)}  ({ids}{extra}; of resume --json)"
+        )
+    if flying:
+        lines.append(InFlightSignal.banner(verdicts, key_width=14))
+    tail: list[str] = []
+    if InFlightSignal.speak_applies(verdicts):
+        tail.append(InFlightSignal.speak_line(key_width=14))
+    tail.append("next")
+    tail.extend(NextPlan.lines(plan))
+    if len(plan.get("targets") or []) > 3:
+        tail = [
+            line
+            for line in tail
+            if not line.strip().startswith("target ")
+        ]
+        target_count = len(plan.get("targets") or [])
+        # Keep next label/detail/reason/hint/digest; point at --json for rows.
+        tail.insert(
+            len(tail) - 1,
+            f"  targets     {target_count} action rows (of resume --json)",
+        )
+    summary = session.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        text = " ".join(summary.split())
+        if len(text) > 160:
+            text = text[:157] + "..."
+        tail.extend(["summary", text])
+    tail.extend(["detail        of resume --json"])
+    head_text = "\n".join(lines)
+    tail_text = "\n".join(tail)
+    base = head_text + "\n" + tail_text + "\n"
+    remaining = RESUME_COMPACT_MAX_BYTES - len(base.encode("utf-8"))
+    row_lines: list[str] = []
+    if flying and remaining > 0:
+        rows_for = []
+        for pkt in flying:
+            cid = str(pkt.get("child_id") or "?")
+            row = rows.get(cid) or {}
+            pulse = verdicts.get(cid, "?")
+            action = _compact_child_action(row)
+            rows_for.append(
+                f"  {cid}  {pulse}  {_compact_residual(row)}  {action}"
+            )
+        overflow = 0
+        for idx, row_line in enumerate(rows_for):
+            left = len(rows_for) - idx - 1
+            reserve = 64 if left > 0 else 0
+            if len(row_line.encode("utf-8")) + 1 + reserve > remaining:
+                overflow = len(rows_for) - idx
+                break
+            row_lines.append(row_line)
+            remaining -= len(row_line.encode("utf-8")) + 1
+        if overflow:
+            note = f"  ... +{overflow} more children (of resume --json)"
+            if len(note.encode("utf-8")) + 1 <= remaining:
+                row_lines.append(note)
+    if row_lines:
+        return head_text + "\n" + "\n".join(row_lines) + "\n" + tail_text + "\n"
+    return head_text + "\n" + tail_text + "\n"
+
+
+@_read_scoped
 def cmd_resume(args: argparse.Namespace) -> None:
     root = find_root()
     from of.field import (
@@ -3142,12 +3310,16 @@ def cmd_resume(args: argparse.Namespace) -> None:
         list_field_homes,
     )
 
+    from of.field import bound_field_home
+
     homes = list_field_homes(root)
-    bound = bind_active_field(
-        root,
-        getattr(args, "field_id", None),
-        cmd="resume",
-    )
+    bound = bound_field_home()
+    if bound is None:
+        bound = bind_active_field(
+            root,
+            getattr(args, "field_id", None),
+            cmd="resume",
+        )
     if not homes:
         print("no ORDER. of init --mission '...'")
         return
@@ -3200,6 +3372,10 @@ def cmd_resume(args: argparse.Namespace) -> None:
     # The one write resume makes: live restored from CURRENT after a crash
     # past the CURRENT flip (MATERIALIZED != CURRENT). Said, never silent.
     repaired = repaired_live()
+    try:
+        home_rel = field_home(root).resolve().relative_to(root.resolve())
+    except ValueError:
+        home_rel = field_home(root)
     payload = {
         "wave": wave,
         "field": "closed" if closed else "open",
@@ -3208,20 +3384,41 @@ def cmd_resume(args: argparse.Namespace) -> None:
         "next": nxt,
         "auto_continue": ac_label,
         "repaired": repaired,
+        "children": plan.get("children") or [],
+        "pulse_verdicts": verdicts,
         **NextPlan.machine(plan),
     }
-    if repaired and not bool(getattr(args, "resume_json", False)):
-        shown = ", ".join(repaired[:5]) + (" …" if len(repaired) > 5 else "")
-        print(f"repaired live from CURRENT (crash after commit): {shown}")
     if bool(getattr(args, "resume_json", False)):
         print(json.dumps({"v": 1, "ok": True, "id": order["id"], **payload}, sort_keys=True))
         emit_event("resume", ok=True, **payload)
         return
+    if len(flying) > RESUME_COMPACT_THRESHOLD:
+        text = _resume_compact_text(
+            order=order,
+            state=state,
+            wave=wave,
+            session=session,
+            plan=plan,
+            flying=flying,
+            completed=completed,
+            verdicts=verdicts,
+            rows=rows,
+            homes=homes,
+            packets=packets,
+            ac_label=ac_label,
+            ac_detail=ac_detail,
+            repaired=repaired,
+            closed=closed,
+            now=now,
+            home_rel=home_rel,
+        )
+        sys.stdout.write(text)
+        emit_event("resume", ok=True, **payload)
+        return
+    if repaired:
+        shown = ", ".join(repaired[:5]) + (" …" if len(repaired) > 5 else "")
+        print(f"repaired live from CURRENT (crash after commit): {shown}")
     print(f"id            {order['id']}")
-    try:
-        home_rel = field_home(root).resolve().relative_to(root.resolve())
-    except ValueError:
-        home_rel = field_home(root)
     print(f"home          {home_rel}")
     RootStub.emit(root)
     print(f"rev           {order['rev']}")

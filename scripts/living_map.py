@@ -26,6 +26,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+from skill_surface import SkillSurface  # noqa: E402
 
 
 class LivingMap:
@@ -50,7 +54,15 @@ class LivingMap:
 
     @staticmethod
     def text(root: Path, rel: str) -> str:
-        return LivingMap.path(root, rel).read_text(encoding="utf-8")
+        path = Path(root)
+        if rel == "references/skill-appendix.md":
+            parts = []
+            for entry in SkillSurface.APPENDIX_PAGES:
+                item = LivingMap.path(path, entry)
+                if item.is_file():
+                    parts.append(item.read_text(encoding="utf-8"))
+            return "\n".join(parts)
+        return LivingMap.path(path, rel).read_text(encoding="utf-8")
 
     @staticmethod
     def page_errors(text: str, rel: str) -> list[str]:
@@ -76,7 +88,7 @@ class LivingMap:
             if not page.is_file():
                 errors.append(f"missing {rel}")
                 continue
-            errors.extend(LivingMap.page_errors(page.read_text(encoding="utf-8"), rel))
+            errors.extend(LivingMap.page_errors(LivingMap.text(path, rel), rel))
         errors.extend(SkillHarnessMix.errors(path))
         errors.extend(SkillRunbookPath.errors(path))
         return errors
@@ -122,9 +134,7 @@ class SkillRunbookPath:
                 errors.append(f"missing {rel}")
                 continue
             errors.extend(
-                SkillRunbookPath.mention_errors(
-                    page.read_text(encoding="utf-8"), rel
-                )
+                SkillRunbookPath.mention_errors(LivingMap.text(path, rel), rel)
             )
         return errors
 
@@ -212,7 +222,7 @@ class SkillHarnessMix:
             if not page.is_file():
                 errors.append(f"missing {rel}")
                 continue
-            body = page.read_text(encoding="utf-8")
+            body = LivingMap.text(path, rel)
             errors.extend(SkillHarnessMix.mention_errors(body, rel))
             if rel == "references/skill-appendix.md":
                 errors.extend(SkillHarnessMix.playbook_errors(body, rel))

@@ -47,6 +47,7 @@ from of.field import (
 from of.spec import (
     REQ_ID_SEARCH_RE,
 )
+from of.wal import read_cache_get, read_cache_set, read_scope_active
 
 SLICE_WARN_CHARS = 800
 SLICE_BRIEF_CHARS = 80
@@ -653,6 +654,56 @@ def load_packet(path: Path) -> dict[str, Any]:
     return packet
 
 
+def _cached_physical_field_rel(root: Path, canonical: str) -> str:
+    text = str(canonical or "")
+    if not read_scope_active():
+        return physical_field_rel(root, canonical)
+    map_key = ("physical_field_map", str(root), str(field_home(root)))
+    mapping = read_cache_get(map_key)
+    if mapping is None:
+        home = field_home(root).resolve()
+        of = of_dir(root).resolve()
+        rel = ""
+        if home != of:
+            try:
+                rel = home.relative_to(Path(root).resolve()).as_posix()
+            except ValueError:
+                rel = ""
+        mapping = (home == of, rel)
+        read_cache_set(map_key, mapping)
+    prefix = ".orderfield/"
+    if not text.startswith(prefix) or text.startswith(".orderfield/fields/"):
+        return text
+    if mapping[0] or not mapping[1]:
+        return text
+    return f"{mapping[1]}/{text[len(prefix):]}"
+
+
+def _cached_artifact_path(
+    root: Path, canonical: str, label: str, *, reject_symlinks: bool = False
+) -> Path:
+    if read_scope_active():
+        key = (
+            "physical_artifact_path",
+            str(root),
+            str(field_home(root)),
+            canonical,
+            label,
+            reject_symlinks,
+        )
+        cached = read_cache_get(key)
+        if cached is not None:
+            return cached
+        value = physical_artifact_path(
+            root, canonical, label, reject_symlinks=reject_symlinks
+        )
+        read_cache_set(key, value)
+        return value
+    return physical_artifact_path(
+        root, canonical, label, reject_symlinks=reject_symlinks
+    )
+
+
 def require_packet_artifact_paths(
     root: Path,
     packet: dict[str, Any],
@@ -662,6 +713,27 @@ def require_packet_artifact_paths(
     if isinstance(wave, bool) or not isinstance(wave, int) or wave < 1:
         die("packet wave must be a positive integer")
     child_id = require_child_id(packet.get("child_id"), "packet child_id")
+    core_key: Any = None
+    if read_scope_active():
+        core_key = (
+            "artifact_paths_core",
+            str(root),
+            str(field_home(root)),
+            wave,
+            child_id,
+            str(packet.get("residual_path") or ""),
+            str(packet.get("scratch_dir") or ""),
+        )
+        if read_cache_get(core_key):
+            if source is None:
+                return
+            source_key = ("artifact_paths_source", core_key, str(source))
+            if read_cache_get(source_key):
+                return
+        else:
+            source_key = None
+    else:
+        source_key = None
     expected_packet = canonical_packet_rel(wave, child_id)
     expected_residual = canonical_residual_rel(wave, child_id)
     expected_scratch = canonical_scratch_rel(child_id)
@@ -671,22 +743,27 @@ def require_packet_artifact_paths(
         )
     if packet.get("scratch_dir") != expected_scratch:
         die(f"noncanonical scratch_dir for {child_id}: expected {expected_scratch}")
-    safe_relative_path(
-        root,
-        physical_field_rel(root, expected_residual),
-        "packet residual_path",
-        reject_symlinks=True,
-    )
-    safe_relative_path(
-        root,
-        physical_field_rel(root, expected_scratch),
-        "packet scratch_dir",
-        reject_symlinks=True,
-    )
+    if core_key is None or not read_cache_get(core_key):
+        safe_relative_path(
+            root,
+            _cached_physical_field_rel(root, expected_residual),
+            "packet residual_path",
+            reject_symlinks=True,
+        )
+        safe_relative_path(
+            root,
+            _cached_physical_field_rel(root, expected_scratch),
+            "packet scratch_dir",
+            reject_symlinks=True,
+        )
+        if core_key is not None:
+            read_cache_set(core_key, True)
     if source is not None:
+        if source_key is not None and read_cache_get(source_key):
+            return
         expected = safe_relative_path(
             root,
-            physical_field_rel(root, expected_packet),
+            _cached_physical_field_rel(root, expected_packet),
             "canonical packet",
             reject_symlinks=True,
         )
@@ -698,6 +775,8 @@ def require_packet_artifact_paths(
             die(
                 f"unregistered packet location {source}; expected {expected_packet}"
             )
+        if source_key is not None:
+            read_cache_set(source_key, True)
 
 
 def require_registered_packet(
@@ -768,8 +847,15 @@ def spawn_is_blocked(
 
 
 def packed_children(root: Path, wave: int) -> list[dict[str, Any]]:
-    pdir = wave_dir(int(wave), root) / "packets"
-    prefix = f"waves/{int(wave):03d}/packets/"
+    w = int(wave)
+    cache_key: Any = None
+    if read_scope_active():
+        cache_key = ("packed_children", str(root), str(field_home(root)), w)
+        cached = read_cache_get(cache_key)
+        if cached is not None:
+            return list(cached)
+    pdir = wave_dir(w, root) / "packets"
+    prefix = f"waves/{w:03d}/packets/"
     paths: dict[str, Path] = {}
     if pdir.is_dir():
         for path in pdir.glob("*.json"):
@@ -784,14 +870,16 @@ def packed_children(root: Path, wave: int) -> list[dict[str, Any]]:
         path = paths[name]
         packet = load_packet(path)
         if "wave" not in packet and not packet_has_identity(packet):
-            packet["wave"] = int(wave)
+            packet["wave"] = w
         require_packet_artifact_paths(root, packet, path)
-        if packet.get("wave") != int(wave):
+        if packet.get("wave") != w:
             die(
                 f"packet {packet.get('child_id')} claims wave {packet.get('wave')} "
                 f"inside wave {wave}"
             )
         packets.append(packet)
+    if cache_key is not None:
+        read_cache_set(cache_key, tuple(packets))
     return packets
 
 
@@ -1245,11 +1333,24 @@ def posix_owns_path(text: str) -> str:
     return str(text).replace("\\", "/").strip().rstrip("/")
 
 
+def case_insensitive_host() -> bool:
+    """Hosts whose default filesystem folds path case (Darwin / Windows).
+
+    Fail closed for conflict detection (#459): a case-folded collision may
+    over-refuse on a case-sensitive APFS volume, but never silently shares a
+    path between two owned spellings on a case-insensitive host.
+    """
+    return sys.platform == "darwin" or os.name == "nt"
+
+
 def owns_paths_overlap(left: str, right: str) -> bool:
     a = posix_owns_path(left)
     b = posix_owns_path(right)
     if not a or not b:
         return False
+    if case_insensitive_host():
+        a = a.casefold()
+        b = b.casefold()
     if a == b:
         return True
     return a.startswith(b + "/") or b.startswith(a + "/")
@@ -2198,32 +2299,70 @@ class ScopeWrite:
         return hashlib.sha1(b"blob %d\0" % len(listing) + listing).hexdigest()
 
     @staticmethod
+    def _git_layout(root: Path) -> tuple[Path, Path, Path, str] | None:
+        """(top, git_dir, common_dir, prefix) from the filesystem, no git process."""
+        cur = Path(root).resolve()
+        top = gitdir = None
+        for parent in (cur, *cur.parents):
+            dot = parent / ".git"
+            if dot.is_dir() and not dot.is_symlink():
+                top, gitdir = parent, dot
+                break
+            if dot.is_file() and not dot.is_symlink():
+                try:
+                    first = dot.read_text(encoding="utf-8", errors="replace").splitlines()[0]
+                except (OSError, IndexError):
+                    continue
+                marker = "gitdir:"
+                if first.startswith(marker):
+                    raw = first[len(marker) :].strip()
+                    if raw:
+                        top = parent
+                        gitdir = Path(raw) if os.path.isabs(raw) else (parent / raw).resolve()
+                        break
+        if top is None or gitdir is None:
+            return None
+        try:
+            gitdir = gitdir.resolve()
+            common = gitdir
+            commondir = gitdir / "commondir"
+            if commondir.is_file():
+                text = commondir.read_text(encoding="utf-8").strip()
+                if text:
+                    common = (gitdir / text).resolve()
+            prefix = cur.relative_to(top).as_posix()
+            prefix = "" if prefix == "." else prefix + "/"
+        except (OSError, ValueError):
+            return None
+        return top, gitdir, common, prefix
+
+    @staticmethod
     def _config_listing(root: Path) -> list[tuple[str, bool, bytes]] | None:
         """``(origin file, repository-owned, key\\nvalue)`` per entry git
         reads here, includes followed. Repository-owned = the file sits in
         the work tree or the git dir (local config, ``config.worktree``,
         an include inside the repository); global, XDG, system and an
         include outside are the operator's. ``-c`` entries are dropped.
-        None when git cannot answer."""
-        raw = ScopeWrite._git(root, "config", "--show-origin", "--null", "--list")
-        dirs = ScopeWrite._git(
-            root, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"
-        )
-        if raw is None or dirs is None:
+        Git resolves system/global/GIT_CONFIG_GLOBAL/GIT_CONFIG_SYSTEM,
+        includeIf and symlinks. None when git cannot answer."""
+        layout = ScopeWrite._git_layout(root)
+        if layout is None:
             return None
-        homes = [
-            os.path.realpath(root / os.fsdecode(line).strip())
-            for line in dirs.splitlines()
-            if line.strip()
-        ]
-        top = Path(homes[0]) if homes else root
+        top, gitdir, common, _prefix = layout
+        raw = ScopeWrite._git(root, "config", "--show-origin", "--null", "--list")
+        if raw is None:
+            return None
+        homes = [os.path.realpath(p) for p in (top, gitdir, common)]
         parts = raw.split(b"\0")
         out: list[tuple[str, bool, bytes]] = []
         for origin, entry in zip(parts[0::2], parts[1::2]):
             if not origin.startswith(b"file:"):
                 continue
             path = os.path.realpath(top / os.fsdecode(origin[5:]))
-            owned = any(path == h or path.startswith(h.rstrip(os.sep) + os.sep) for h in homes)
+            owned = any(
+                path == h or path.startswith(h.rstrip(os.sep) + os.sep)
+                for h in homes
+            )
             out.append((path, owned, entry))
         return out
 
@@ -2380,39 +2519,62 @@ class ScopeWrite:
     @staticmethod
     def snapshot(root: Path) -> dict[str, Any] | None:
         """{head, dirty: {path: blob id}} for the product tree, or None (no git)."""
-        prefix_raw = ScopeWrite._git(root, "rev-parse", "--show-prefix")
-        if prefix_raw is None:
+        layout = ScopeWrite._git_layout(root)
+        if layout is None:
             return None
-        prefix = os.fsdecode(prefix_raw).strip()
-        head_raw = ScopeWrite._git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
-        status = ScopeWrite._git(
+        _top, gitdir, common, prefix = layout
+        proc = ScopeWrite._git_proc(
             root,
             "status",
-            "--porcelain=v1",
+            "--porcelain=v2",
+            "--branch",
             "-z",
             "--untracked-files=all",
+            "--ignored=matching",
             "--no-renames",
             "--",
             ".",
             ScopeWrite.EXCLUDE,
         )
-        if status is None:
+        if proc is None or proc.returncode != 0:
             return None
+        head: str | None = None
         dirty: dict[str, str] = {}
-        for entry in status.split(b"\0"):
-            full = os.fsdecode(entry[3:]) if len(entry) > 3 else ""
-            if not full or not full.startswith(prefix):
+        ignored: list[str] = []
+        for entry in proc.stdout.split(b"\0"):
+            if not entry:
                 continue
-            rel = full[len(prefix) :]
-            if ScopeWrite._os_junk(rel) or ScopeWrite._harness_sync(rel):
+            if entry.startswith(b"# "):
+                if entry.startswith(b"# branch.oid "):
+                    oid = os.fsdecode(entry[len(b"# branch.oid ") :]).strip()
+                    head = None if oid in ("(initial)", "") else oid
                 continue
-            dirty[rel] = ScopeWrite._blob_id(root / rel)
-        capped = ScopeWrite._unseen(root, dirty)
-        ids = ScopeWrite._config_ids(root)  # None: git cannot answer
+            kind = entry[:1]
+            if kind in (b"?", b"!", b"1"):
+                if kind == b"1":
+                    parts = entry.split(b" ", 8)
+                    if len(parts) < 9:
+                        continue
+                    full = os.fsdecode(parts[8])
+                else:
+                    full = os.fsdecode(entry[2:])
+                if not full.startswith(prefix):
+                    continue
+                rel = full[len(prefix) :]
+                if not rel:
+                    continue
+                if kind == b"!":
+                    ignored.append(rel)
+                    continue
+                if ScopeWrite._os_junk(rel) or ScopeWrite._harness_sync(rel):
+                    continue
+                dirty[rel] = ScopeWrite._blob_id(root / rel)
+        capped = ScopeWrite._record_ignored(root, ignored, dirty)
+        capped += ScopeWrite._record_hooks(root, common, dirty)
+        ids = ScopeWrite._config_ids(root)
         if ids is None:
             return None
         dirty[ScopeWrite.CONFIG] = ids[0]
-        head = os.fsdecode(head_raw).strip() if head_raw else None
         snap: dict[str, Any] = {
             "head": head or None,
             "dirty": dirty,
@@ -2420,8 +2582,61 @@ class ScopeWrite:
             "operator": ids[1],
         }
         if capped:
-            snap["capped"] = capped  # files not watched (count / size cap)
+            snap["capped"] = capped
         return snap
+
+    @staticmethod
+    def _record_ignored(
+        root: Path, ignored: list[str], dirty: dict[str, str]
+    ) -> int:
+        """Hash ignored files/dirs outside HEAVY with the existing cap."""
+        files: list[tuple[str, Path]] = []
+        for rel in sorted(ignored):
+            if ScopeWrite._heavy(rel.rstrip("/").split("/")) or ScopeWrite._os_junk(rel):
+                continue
+            target = root / rel
+            if not rel.endswith("/"):
+                if target.is_file() or target.is_symlink():
+                    files.append((rel, target))
+                continue
+            if not target.is_dir() or target.is_symlink():
+                continue
+            for dirpath, dirnames, names in os.walk(target):
+                dirnames[:] = sorted(
+                    n
+                    for n in dirnames
+                    if not ScopeWrite._heavy([n]) and not ScopeWrite._os_junk(n)
+                )
+                base = Path(dirpath)
+                files.extend(
+                    ((base / n).relative_to(root).as_posix(), base / n)
+                    for n in sorted(names)
+                    if not ScopeWrite._heavy([n]) and not ScopeWrite._os_junk(n)
+                )
+        capped = max(0, len(files) - ScopeWrite.MAX_IGNORED)
+        for key, path in files[: ScopeWrite.MAX_IGNORED]:
+            try:
+                if path.stat().st_size > ScopeWrite.MAX_BYTES:
+                    capped += 1
+                    continue
+            except OSError:
+                continue
+            dirty.setdefault(key, ScopeWrite._blob_id(path))
+        return capped
+
+    @staticmethod
+    def _record_hooks(
+        root: Path, common: Path, dirty: dict[str, str]
+    ) -> int:
+        hooks = common / "hooks"
+        if not hooks.is_dir() or hooks.is_symlink():
+            return 0
+        for dirpath, _dirs, names in os.walk(hooks):
+            base = Path(dirpath)
+            for n in sorted(names):
+                key = ".git/" + (base / n).relative_to(common).as_posix()
+                dirty[key] = ScopeWrite._blob_id(base / n)
+        return 0
 
     @staticmethod
     def _heavy(parts: list[str]) -> bool:
@@ -2438,55 +2653,6 @@ class ScopeWrite:
         return any(
             part in ScopeWrite.OS_JUNK for part in PurePosixPath(rel.rstrip("/")).parts
         )
-
-    @staticmethod
-    def _unseen(root: Path, dirty: dict[str, str]) -> int:
-        """Add what ``git status`` hides: ignored files outside HEAVY dirs
-        and ``.git/hooks/**``. Returns how many were capped."""
-        raw = ScopeWrite._git(
-            root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard",
-            "--directory", "--", ".", ScopeWrite.EXCLUDE,
-        )
-        listed = [os.fsdecode(x) for x in (raw or b"").split(b"\0") if x]
-        files: list[tuple[str, Path]] = []
-        for rel in listed:
-            if ScopeWrite._heavy(rel.rstrip("/").split("/")) or ScopeWrite._os_junk(rel):
-                continue
-            if not rel.endswith("/"):
-                files.append((rel, root / rel))
-            elif rel != "./" and not any(o != rel and o.startswith(rel) for o in listed):
-                # A wholly ignored dir: git collapsed it, walk it here.
-                for dirpath, dirnames, names in os.walk(root / rel):
-                    dirnames[:] = sorted(
-                        n
-                        for n in dirnames
-                        if not ScopeWrite._heavy([n]) and not ScopeWrite._os_junk(n)
-                    )
-                    base = Path(dirpath)
-                    files.extend(
-                        ((base / n).relative_to(root).as_posix(), base / n)
-                        for n in sorted(names)
-                        if not ScopeWrite._heavy([n]) and not ScopeWrite._os_junk(n)
-                    )
-        capped = max(0, len(files) - ScopeWrite.MAX_IGNORED)
-        for key, path in files[: ScopeWrite.MAX_IGNORED]:
-            try:
-                if path.stat().st_size > ScopeWrite.MAX_BYTES:
-                    capped += 1
-                    continue
-            except OSError:
-                continue
-            dirty.setdefault(key, ScopeWrite._blob_id(path))
-        # Hooks run code: always watched, outside the count and size caps.
-        common = ScopeWrite._git(root, "rev-parse", "--git-common-dir")
-        if common is not None:
-            gdir = root / os.fsdecode(common).strip()
-            for dirpath, _dirs, names in os.walk(gdir / "hooks"):
-                base = Path(dirpath)
-                for n in sorted(names):
-                    key = ".git/" + (base / n).relative_to(gdir).as_posix()
-                    dirty[key] = ScopeWrite._blob_id(base / n)
-        return capped
 
     @staticmethod
     def _literal(paths: list[str]) -> list[str]:
@@ -2708,10 +2874,7 @@ class ScopeWrite:
     def _in_git(root: Path) -> bool:
         """A git work tree even when git cannot answer: ``.git`` here or in
         a parent directory (the field root may be a repo subdirectory)."""
-        here = Path(os.path.abspath(root))
-        if any(os.path.lexists(p / ".git") for p in (here, *here.parents)):
-            return True
-        return ScopeWrite._git(root, "rev-parse", "--is-inside-work-tree") == b"true\n"
+        return ScopeWrite._git_layout(root) is not None
 
     @staticmethod
     def since(
@@ -2810,7 +2973,9 @@ class ScopeWrite:
         ``concurrent`` = siblings that ran in this child's window (None: all).
 
         A concurrent sibling that owns the path keeps it. Evidence text is
-        not a write. Paths stay structured: a path may contain " (".
+        not a write. Paths stay structured: a path may contain " (". A
+        baseline-dirty path is accepted only while unchanged (absent from
+        ``changed``); churn is a violation even for read-only roles (#464).
         """
         child = str(packet.get("child_id") or "")
         role = str(packet.get("role") or "")
@@ -3472,8 +3637,24 @@ def packet_residual_missing(root: Path, packet: dict[str, Any]) -> bool:
     rel = packet.get("residual_path")
     if not rel:
         return True
+    key: Any = None
+    if read_scope_active():
+        key = (
+            "packet_residual_missing",
+            str(root),
+            str(field_home(root)),
+            str(packet.get("child_id") or ""),
+            str(packet.get("packet_hash") or ""),
+            str(rel),
+        )
+        cached = read_cache_get(key, _CACHE_MISSING)
+        if cached is not _CACHE_MISSING:
+            return bool(cached)
     require_packet_artifact_paths(root, packet)
-    return packet_residual_file(root, packet) is None
+    result = packet_residual_file(root, packet) is None
+    if key is not None:
+        read_cache_set(key, result)
+    return result
 
 
 def in_flight_children(root: Path, wave: int) -> list[dict[str, Any]]:
@@ -3481,19 +3662,37 @@ def in_flight_children(root: Path, wave: int) -> list[dict[str, Any]]:
     return [p for p in packed_children(root, wave) if SpawnRecord.flying(root, p)]
 
 
+_CACHE_MISSING = object()
+
+
 def scratch_nonempty(root: Path, packet: dict[str, Any]) -> bool:
     rel = packet.get("scratch_dir")
     if not rel:
         return False
+    key: Any = None
+    if read_scope_active():
+        key = (
+            "scratch_nonempty",
+            str(root),
+            str(field_home(root)),
+            str(packet.get("child_id") or ""),
+            str(rel),
+        )
+        cached = read_cache_get(key, _CACHE_MISSING)
+        if cached is not _CACHE_MISSING:
+            return bool(cached)
     require_packet_artifact_paths(root, packet)
-    path = physical_artifact_path(root, rel, "packet scratch_dir")
-    if not path.is_dir():
-        return False
-    try:
-        next(path.iterdir())
-    except StopIteration:
-        return False
-    return True
+    path = _cached_artifact_path(root, rel, "packet scratch_dir")
+    result = False
+    if path.is_dir():
+        try:
+            next(path.iterdir())
+            result = True
+        except StopIteration:
+            result = False
+    if key is not None:
+        read_cache_set(key, result)
+    return result
 
 
 class ScratchBind:
@@ -3548,9 +3747,25 @@ class ScratchBind:
         rel = packet.get("scratch_dir")
         if not rel:
             return ScratchBind._of_entries([])
+        key: Any = None
+        if read_scope_active():
+            key = (
+                "scratch_digest",
+                str(root),
+                str(field_home(root)),
+                str(packet.get("child_id") or ""),
+                str(packet.get("packet_hash") or ""),
+                str(rel),
+            )
+            cached = read_cache_get(key, _CACHE_MISSING)
+            if cached is not _CACHE_MISSING:
+                return str(cached)
         require_packet_artifact_paths(root, packet)
-        path = physical_artifact_path(root, str(rel), "packet scratch_dir")
-        return ScratchBind.digest_tree(path)
+        path = _cached_artifact_path(root, str(rel), "packet scratch_dir")
+        result = ScratchBind.digest_tree(path)
+        if key is not None:
+            read_cache_set(key, result)
+        return result
 
     @staticmethod
     def blocks(root: Path, packet: dict[str, Any]) -> bool:

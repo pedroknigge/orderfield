@@ -2545,5 +2545,47 @@ class MalformedResidualSuite(unittest.TestCase):
         self.assertIn("wave=1 ok=1 invalid=0", col2.stdout)
 
 
+class CaseFoldOwnsPathCollision(unittest.TestCase):
+    """#459 (SCL-008): case-folded owns-path spellings collide on CI hosts."""
+
+    def test_case_insensitive_host_folds_overlap_and_conflict(self) -> None:
+        import of.pack as pack_mod
+
+        with mock.patch.object(pack_mod, "case_insensitive_host", return_value=True):
+            self.assertTrue(pack_mod.owns_paths_overlap("Src/a.py", "src/a.py"))
+            self.assertTrue(pack_mod.owns_paths_overlap("Src/dir", "src/DIR/file.py"))
+            packets = [{"child_id": "a", "owns_paths": ["src/app.py"]}]
+            conflict = pack_mod.same_wave_owns_path_conflict(
+                packets, "b", ["SRC/App.py"]
+            )
+            self.assertEqual(conflict, ("a", "SRC/App.py", "src/app.py"))
+        with mock.patch.object(pack_mod, "case_insensitive_host", return_value=False):
+            self.assertFalse(pack_mod.owns_paths_overlap("Src/a.py", "src/a.py"))
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" or os.name == "nt",
+        "requires a case-insensitive host filesystem",
+    )
+    def test_pack_refuses_casefolded_owns_collision(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-casefold-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "src").mkdir()
+        (tmp / "src" / "app.py").write_text("print(1)\n", encoding="utf-8")
+        init = run_of(tmp, "init", "--mission", "casefold", "--phase", "build")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        first = run_of(
+            tmp, "pack", "--slice", "first", "--role", "implementer",
+            "--child-id", "i1", "--owns-path", "src/app.py",
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = run_of(
+            tmp, "pack", "--slice", "second", "--role", "implementer",
+            "--child-id", "i2", "--owns-path", "SRC/App.py",
+        )
+        self.assertNotEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("overlaps", second.stderr)
+        self.assertIn("i1", second.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

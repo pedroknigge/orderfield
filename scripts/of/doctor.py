@@ -90,6 +90,15 @@ class DoctorSkew:
     def wave_packet_files(
         home: Path,
     ) -> tuple[int, list[tuple[Path, dict[str, Any]]]]:
+        from of.wal import read_cache_get, read_cache_set, read_scope_active
+
+        cache_key: Any = None
+        if read_scope_active():
+            cache_key = ("doctor_wave_packet_files", str(home))
+            cached = read_cache_get(cache_key)
+            if cached is not None:
+                wave, files = cached
+                return wave, list(files)
         state = _read_json_object(home / "state.json") or {}
         try:
             wave = int(state.get("wave") or 1)
@@ -106,6 +115,8 @@ class DoctorSkew:
                 data = _read_json_object(path)
                 if isinstance(data, dict):
                     files.append((path, data))
+        if cache_key is not None:
+            read_cache_set(cache_key, (wave, tuple(files)))
         return wave, files
 
     @staticmethod

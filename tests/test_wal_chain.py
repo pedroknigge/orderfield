@@ -650,14 +650,26 @@ class WalChainInProcess(unittest.TestCase):
         self.assertEqual((outside / "keep.txt").read_text(encoding="utf-8"), "stay\n")
 
     def test_durable_fsync_accepts_a_file_descriptor(self) -> None:
+        from of import fs as fs_mod  # noqa: PLC0415
+
+        self.assertIs(wal.durable_fsync, fs_mod.durable_fsync)
+        self.assertIs(wal.FieldWal.durable_fsync, wal.durable_fsync)
         path = self.tmp / "probe"
         fd = os.open(str(path), os.O_WRONLY | os.O_CREAT, 0o600)
         try:
             os.write(fd, b"x")
-            wal.durable_fsync(fd)
+            if sys.platform == "darwin":
+                import fcntl  # noqa: PLC0415
+
+                with mock.patch.object(fcntl, "fcntl", wraps=fcntl.fcntl) as called:
+                    wal.durable_fsync(fd)
+                called.assert_called_once_with(fd, fcntl.F_FULLFSYNC)
+            else:
+                with mock.patch.object(os, "fsync", wraps=os.fsync) as called:
+                    wal.durable_fsync(fd)
+                called.assert_called_once_with(fd)
         finally:
             os.close(fd)
-        self.assertIs(wal.FieldWal.durable_fsync, wal.durable_fsync)
 
 
 if __name__ == "__main__":

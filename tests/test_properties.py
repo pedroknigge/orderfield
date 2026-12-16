@@ -194,10 +194,13 @@ class OwnsPathProperties(PropertyCase):
             if not norm or not right_norm:
                 expected = False  # an empty owns set owns nothing
             else:
+                a, b = norm, right_norm
+                if pack.case_insensitive_host():
+                    a, b = a.casefold(), b.casefold()
                 expected = (
-                    norm == right_norm
-                    or norm.startswith(right_norm + "/")
-                    or right_norm.startswith(norm + "/")
+                    a == b
+                    or a.startswith(b + "/")
+                    or b.startswith(a + "/")
                 )
             return (idempotent and symmetric and pack.owns_paths_overlap(left, right) == expected,
                     {"norm": norm, "expected": expected})
@@ -207,6 +210,11 @@ class OwnsPathProperties(PropertyCase):
         self.assertTrue(pack.owns_paths_overlap("a", "a/b"))
         self.assertFalse(pack.owns_paths_overlap("a/b", "a/bc"))
         self.assertFalse(pack.owns_paths_overlap("a/b", "a/c"))
+        with mock.patch.object(pack, "case_insensitive_host", return_value=True):
+            self.assertTrue(pack.owns_paths_overlap("Src/a.py", "src/a.py"))
+            self.assertTrue(pack.owns_paths_overlap("Src", "src/file.py"))
+        with mock.patch.object(pack, "case_insensitive_host", return_value=False):
+            self.assertFalse(pack.owns_paths_overlap("Src/a.py", "src/a.py"))
 
     def test_conflict_detection_is_exactly_pairwise_overlap(self) -> None:
         paths = ("a", "a/b", "a/bc", "src/x.py", "src/y.py", "docs/z.md", "")

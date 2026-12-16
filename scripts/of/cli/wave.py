@@ -5,6 +5,7 @@ import argparse
 import errno
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -51,6 +52,8 @@ from of.field import (
     OF_FIELD_ENV,
     OF_SPAWN_REGISTRY_ENV,
     ROLES,
+    fields_dir,
+    of_dir,
     set_field_home,
     argv_preview,
     bounded_warning_message,
@@ -303,12 +306,19 @@ class ChildForge:
 
     @staticmethod
     def refuse(root: Path, action: str) -> None:
+        from of.field import _child_forge_verified, _mark_child_forge_verified
+
+        if _child_forge_verified():
+            return
         cid = spawned_child_id()
         if not cid:
             if (os.environ.get("OF_HANDOFF_CHILD") or "").strip():
                 refuse_child_forge(action)
+                return
+            _mark_child_forge_verified()
             return
         if CHILD_ID_RE.fullmatch(cid) and ChildForge._granted(root, cid):
+            _mark_child_forge_verified()
             return
         refuse_child_forge(action)
 
@@ -1478,6 +1488,97 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     )
 
 
+def _relocate_promoted_child(
+    old_home: Path, new_home: Path, wave: int, child_id: str
+) -> None:
+    """Move artifacts an in-flight child wrote to the stale legacy home.
+
+    ``of new`` promotes ``.orderfield/`` to ``.orderfield/fields/<id>/`` while
+    the spawn wrapper waits. Anything the child wrote afterwards under the old
+    canonical path is moved to the same place in the new home, never copied
+    twice (#464).
+    """
+    wold = old_home / "waves" / f"{int(wave):03d}"
+    wnew = new_home / "waves" / f"{int(wave):03d}"
+    rels = (
+        f"residuals/{child_id}.json",
+        f"scope/{child_id}.json",
+        f"spawns/{child_id}.json",
+        f"logs/{child_id}.log",
+        f"prompts/{child_id}.md",
+        f"prompts/{child_id}.RESIDUAL.template.json",
+        f"packets/{child_id}.json",
+    )
+    for rel in rels:
+        src = wold / rel
+        dst = wnew / rel
+        if not (src.is_file() or src.is_symlink()):
+            continue
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                shutil.move(str(src), str(dst))
+            else:
+                src.unlink()
+        except OSError:
+            continue
+    old_scratch = old_home / "work" / "scratch" / child_id
+    new_scratch = new_home / "work" / "scratch" / child_id
+    if old_scratch.is_dir() and not old_scratch.is_symlink():
+        for dirpath, _dirnames, names in os.walk(old_scratch):
+            base = Path(dirpath)
+            rel_dir = base.relative_to(old_scratch)
+            (new_scratch / rel_dir).mkdir(parents=True, exist_ok=True)
+            for name in names:
+                src = base / name
+                dst = new_scratch / rel_dir / name
+                try:
+                    if not dst.exists():
+                        shutil.move(str(src), str(dst))
+                    else:
+                        src.unlink()
+                except OSError:
+                    continue
+        try:
+            shutil.rmtree(old_scratch)
+        except OSError:
+            pass
+    for parent in (
+        wold / "residuals", wold / "scope", wold / "spawns",
+        wold / "logs", wold / "prompts", wold / "packets", wold,
+        old_home / "waves", old_home / "work" / "scratch", old_home / "work",
+    ):
+        try:
+            parent.rmdir()
+        except OSError:
+            pass
+
+
+def _normalize_promoted_result_ref(root: Path, residual: Path) -> None:
+    """A mid-flight promotion moves scratch; keep the child's result_ref valid."""
+    if not residual.is_file():
+        return
+    try:
+        data = load_json(residual)
+    except (OSError, SystemExit, ValueError, TypeError):
+        return
+    if not isinstance(data, dict):
+        return
+    ref = data.get("result_ref")
+    if not isinstance(ref, str) or not ref.startswith(".orderfield/"):
+        return
+    if ref.startswith(".orderfield/fields/"):
+        return
+    mapped = physical_field_rel(root, ref)
+    if mapped == ref or not (root / mapped).is_file() or (root / ref).is_file():
+        return
+    data["result_ref"] = mapped
+    try:
+        dump_json(residual, data, skip_dir_fsync=True)
+    except OSError:
+        pass
+
+
 def cmd_spawn(args: argparse.Namespace) -> None:
     ctx = _spawn_preflight(args)
     root = ctx.root
@@ -1594,6 +1695,37 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     if model_name:
         meta["model_hint"] = model_name
     log_path = wdir / "logs" / f"{child_id}.log"
+
+    def refresh_layout() -> None:
+        """Resolve the new nested home if ``of new`` promoted mid-flight."""
+        nonlocal wdir, residual_abs, prompt_path, meta_path, log_path
+        home = field_home(root)
+        of_root = of_dir(root)
+        try:
+            home_res = home.resolve()
+            of_res = of_root.resolve()
+        except OSError:
+            return
+        if home_res != of_res:
+            return
+        fid = str(order.get("id") or "")
+        if not fid:
+            return
+        new_home = fields_dir(root) / fid
+        if not (new_home / "ORDER.json").is_file():
+            return
+        if (of_root / "ORDER.json").is_file():
+            return
+        old_home = home
+        set_field_home(new_home)
+        _relocate_promoted_child(old_home, new_home, int(wave), str(child_id))
+        wdir = wave_dir(int(wave), root)
+        residual_abs = field_artifact_path(root, residual_rel, "packet residual_path")
+        _normalize_promoted_result_ref(root, residual_abs)
+        prompt_path = wdir / "prompts" / f"{child_id}.md"
+        meta_path = wdir / "spawns" / f"{child_id}.json"
+        log_path = wdir / "logs" / f"{child_id}.log"
+
     if args.dry_run:
         meta.update(outcome="dry_run", ok=True, ended_at=utc_now(), exit=None)
     elif packet.get("role") in ReviewScope.REVIEW_ROLES:
@@ -1620,6 +1752,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
 
     def finalize(outcome: str, *, reused_result: bool | None = None, **extra: Any) -> None:
         """Every spawn outcome lands here: never leave started-only metadata."""
+        refresh_layout()
         if reused_result is None:
             reused_result = review_result_unchanged()
         if reused_result:
@@ -1652,6 +1785,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         )
 
     def settle_session() -> None:
+        refresh_layout()
         with field_lock(root, "spawn"):
             snapshot_session(root, "spawn")
     print(f"adapter={adapter} child_id={child_id}")
@@ -1675,6 +1809,8 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     ScopeWrite.rebase(root, packet)
 
     def write_log(stdout: Any, stderr: Any) -> None:
+        refresh_layout()
+
         def text_of(chunk: Any) -> str:
             if chunk is None:
                 return ""

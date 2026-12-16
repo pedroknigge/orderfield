@@ -40,11 +40,7 @@ class ClaimsHonestyGate(unittest.TestCase):
         shutil.copy(ROOT / "SKILL.md", tmp / "SKILL.md")
         shutil.copy(ROOT / "of" / "SKILL.md", tmp / "of" / "SKILL.md")
         shutil.copy(ROOT / "README.md", tmp / "README.md")
-        (tmp / "references").mkdir()
-        shutil.copy(
-            ROOT / "references" / "skill-appendix.md",
-            tmp / "references" / "skill-appendix.md",
-        )
+        shutil.copytree(ROOT / "references", tmp / "references")
         return tmp
 
     def test_repo_passes(self) -> None:
@@ -78,6 +74,36 @@ class ClaimsHonestyGate(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn("theater", proc.stderr)
+
+    def test_theater_in_every_appendix_page_fails(self) -> None:
+        pages = [
+            ROOT / "references" / "skill-appendix.md",
+            *sorted((ROOT / "references" / "verbs").glob("*.md")),
+        ]
+        self.assertGreaterEqual(len(pages), 7)
+        for page in pages:
+            rel = page.relative_to(ROOT).as_posix()
+            with self.subTest(rel=rel):
+                tmp = self._stage()
+                target = tmp / rel
+                target.write_text(
+                    target.read_text(encoding="utf-8")
+                    + "\n\nThis appendix is mission complete.\n",
+                    encoding="utf-8",
+                )
+                errs = ClaimsHonesty.errors(tmp)
+                self.assertTrue(
+                    any(rel in e and "mission complete" in e for e in errs),
+                    errs,
+                )
+                proc = subprocess.run(
+                    [sys.executable, str(CHECK), str(tmp)],
+                    cwd=str(ROOT),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertIn("theater", proc.stderr)
 
     def test_ready_to_close_is_not_theater(self) -> None:
         """Instructional 'ready to close' on SKILL is not a product-finished slogan."""

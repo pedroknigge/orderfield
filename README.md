@@ -13,19 +13,19 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v0.10.0</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v0.11.0</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.10.0-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.11.0-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v0.10.0**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v0.11.0**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v0.10.0 bash install.sh --global --from-release
+ORDERFIELD_REF=v0.11.0 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
@@ -131,7 +131,7 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v0.10.0 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v0.11.0 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project
@@ -354,7 +354,7 @@ The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` �
 
 Other verbs (`unpack`, `render`, `phase`, `next-wave`, `pulse`, `checkpoint`, `learn`, `wave`, `validate`, `retain`, `gc`, `migrate`, `worktree`, `spec-diff`, `eval`) stay in `of --help` and [SKILL.md](SKILL.md). `of learn --checks` proposes actions when a claim recurs in two fields. Claims with a measurable repair can generate a check. `of learn --accept ID` writes the selected proposal.
 
-Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe), and `python3 scripts/of_dashboard.py --root . --out dashboard.html` (read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values). Release 0.10.0 is documented in [CHANGELOG.md](CHANGELOG.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
+Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe; `--scale-gate` enforces the N=50 read thresholds), and `python3 scripts/of_dashboard.py --root . --out dashboard.html` (read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values). Release 0.11.0 is documented in [CHANGELOG.md](CHANGELOG.md): one authenticated WAL snapshot per command (50 children: `resume` 1.14 s → 0.087 s, `status` 2.18 s → 0.093 s, `doctor` 0.79 s → 0.136 s), compact `of resume` at scale (2,613 B, full detail in `--json`), one-batch child-forge ancestry guard, fast in-process CLI test runner, verb-split skill appendix, and #464/#459/#460 fixes. Before/after measurements are in [docs/plans/scale-100x/after.md](docs/plans/scale-100x/after.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
 
 CLI mutations in `MUTATING_COMMANDS` (`init`, `new`, `pack`, `unpack`, `collect`, `integrate`, `phase`, `patch`, `next-wave`, `migrate`, `spec`, `checkpoint`, `close`, `gc`) hold `.orderfield/field.lock`. `spawn` / `handoff` / `learn` / `worktree` write artifacts without that wrapper. A field residual (`mission` / `phase` / `constraints` / `done_when` / `workspace`) → `escalate_up`. Spawn of that wave is forbidden until you patch and `of next-wave`.
 

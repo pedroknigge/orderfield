@@ -2,6 +2,9 @@
 """LOCK-001 — spec and checkpoint hold the field lock; spec vs patch race loses no write."""
 from __future__ import annotations
 
+# Signals, locks, argv0 and the shell quickstart need a real process.
+INPROCESS_OPT_OUT = True
+
 import json
 import os
 import shutil

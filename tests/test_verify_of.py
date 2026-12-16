@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -66,6 +67,38 @@ class VerifyOfSkill(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
         self.assertNotIn("verify_of", workflow)
         self.assertNotIn("Evidence (real run)", workflow)
+
+    def test_artifact_prove_oracle_runs_without_skill_surface(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="verify-of-oracle-") as tmp:
+            lone = Path(tmp) / "skill_artifact_prove.py"
+            shutil.copy2(ROOT / "scripts" / "skill_artifact_prove.py", lone)
+            proc = subprocess.run(
+                [sys.executable, str(lone), "--help"],
+                cwd=tmp,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Usage:", proc.stdout)
+            body = (
+                "import importlib.util, pathlib, sys\n"
+                "spec = importlib.util.spec_from_file_location('oracle', sys.argv[1])\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                "text = mod.SkillArtifactProve.appendix_text(pathlib.Path(sys.argv[2]))\n"
+                "assert 'checklist → of contrast' in text\n"
+            )
+            imported = subprocess.run(
+                [sys.executable, "-c", body, str(lone), str(ROOT)],
+                cwd=tmp,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+            self.assertEqual(imported.returncode, 0, imported.stderr)
 
     def test_close_field_evidence_survives_cleanup(self) -> None:
         with tempfile.TemporaryDirectory(prefix="verify-of-evidence-") as tmp:

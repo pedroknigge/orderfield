@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+# Signals, locks, argv0 and the shell quickstart need a real process.
+INPROCESS_OPT_OUT = True
+
 import hashlib
 import json
 import os

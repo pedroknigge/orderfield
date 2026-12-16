@@ -18,6 +18,7 @@ from of.process_origin import (
     _proc_ppid,
     _proc_sid,
     _proc_starttime,
+    process_table,
 )
 
 LOCK_WAIT_SECONDS = 10.0
@@ -132,12 +133,31 @@ def _registry_match_pid(
     return recorded == starttime
 
 
-def _registry_match_session(item: dict[str, Any], sid: int) -> bool:
+def _table_ppid(table: dict[int, tuple[int, str | None]], pid: int) -> int:
+    entry = table.get(int(pid))
+    return entry[0] if entry is not None else (0 if table else _proc_ppid(pid))
+
+
+def _table_starttime(
+    table: dict[int, tuple[int, str | None]], pid: int
+) -> str | None:
+    entry = table.get(int(pid))
+    if entry is not None:
+        return entry[1]
+    return None if table else _proc_starttime(pid)
+
+
+def _registry_match_session(
+    item: dict[str, Any],
+    sid: int,
+    table: dict[int, tuple[int, str | None]] | None = None,
+) -> bool:
     if not item.get("session") or not sid:
         return False
     if int(item.get("pid") or 0) != int(sid):
         return False
-    live = _proc_starttime(int(item["pid"]))
+    table = process_table() if table is None else table
+    live = _table_starttime(table, int(item["pid"]))
     return live is None or live == item.get("starttime")
 
 
@@ -149,8 +169,9 @@ def _registry_child_id_for_self() -> str | None:
         return None
     if not items:
         return None
+    table = process_table()
     my_pid = os.getpid()
-    my_start = _proc_starttime(my_pid)
+    my_start = _table_starttime(table, my_pid)
     my_sid = _proc_sid(0)
     ancestors: list[tuple[int, str | None]] = []
     pid = os.getppid()
@@ -159,15 +180,15 @@ def _registry_child_id_for_self() -> str | None:
         if pid <= 1 or pid in seen:
             break
         seen.add(pid)
-        ancestors.append((pid, _proc_starttime(pid)))
-        pid = _proc_ppid(pid)
+        ancestors.append((pid, _table_starttime(table, pid)))
+        pid = _table_ppid(table, pid)
     for item in items:
         cid = str(item.get("child_id") or "").strip()
         if not cid:
             continue
         if _registry_match_pid(item, my_pid, my_start):
             return cid
-        if _registry_match_session(item, my_sid):
+        if _registry_match_session(item, my_sid, table):
             return cid
         for anc_pid, anc_start in ancestors:
             if _registry_match_pid(item, anc_pid, anc_start):
@@ -183,12 +204,32 @@ def _remember_spawned_self(child_id: str) -> None:
         return
 
 
-def spawned_child_id() -> str | None:
-    """Spawned identity. Missing live OF_CHILD is not proof of leader.
+_SPAWNED_CACHE_KEY = ("spawned_child_id",)
+_CACHE_MISSING = object()
 
-    LEARN-002: pid/starttime registry (survives exec) plus ancestor exec-env.
-    Inspection failure is not a spawned-context signal.
-    """
+
+def _scope_cached() -> Any:
+    try:
+        from of.wal import read_cache_get, read_scope_active
+
+        if read_scope_active():
+            return read_cache_get(_SPAWNED_CACHE_KEY, _CACHE_MISSING)
+    except Exception:
+        pass
+    return _CACHE_MISSING
+
+
+def _scope_store(value: str | None) -> None:
+    try:
+        from of.wal import read_cache_set, read_scope_active
+
+        if read_scope_active():
+            read_cache_set(_SPAWNED_CACHE_KEY, value)
+    except Exception:
+        pass
+
+
+def _resolve_spawned_child_id() -> str | None:
     if OF_CHILD_ENV in os.environ:
         raw = str(os.environ.get(OF_CHILD_ENV) or "").strip()
         live = raw or "<empty>"
@@ -207,6 +248,7 @@ def spawned_child_id() -> str | None:
         if inherited:
             _remember_spawned_self(inherited)
             return inherited
+    table = process_table()
     pid = os.getppid()
     seen = {os.getpid()}
     for _ in range(_MAX_SPAWN_ANCESTORS):
@@ -216,5 +258,20 @@ def spawned_child_id() -> str | None:
         inherited = _marker_from_env_map(_proc_exec_environ(pid))
         if inherited:
             return inherited
-        pid = _proc_ppid(pid)
+        pid = _table_ppid(table, pid)
     return _ANCESTRY_UNBOUNDED
+
+
+def spawned_child_id() -> str | None:
+    """Spawned identity. Missing live OF_CHILD is not proof of leader.
+
+    LEARN-002: pid/starttime registry (survives exec) plus ancestor exec-env.
+    Inspection failure is not a spawned-context signal. Resolved once per
+    command invocation (one batch ancestry snapshot, no per-ancestor probes).
+    """
+    cached = _scope_cached()
+    if cached is not _CACHE_MISSING:
+        return cached
+    value = _resolve_spawned_child_id()
+    _scope_store(value)
+    return value

@@ -261,7 +261,17 @@ class FirstPrinciplesUpgradesE2E(unittest.TestCase):
             self.assertEqual(res["reason_code"], "close_verified")
 
             fields_doc = json.loads(self.ok("fields", "--json", cwd=target).stdout)
-            self.assertEqual(fields_doc["open"], 0)
+            if target == ROOT:
+                # The checkout can host a live mission field alongside closed
+                # history; only the synthetic home is guaranteed all-closed.
+                live_open = sum(
+                    1
+                    for order_file in (ROOT / ".orderfield" / "fields").glob("*/ORDER.json")
+                    if not json.loads(order_file.read_text(encoding="utf-8")).get("spec_closed")
+                )
+                self.assertEqual(fields_doc["open"], live_open)
+            else:
+                self.assertEqual(fields_doc["open"], 0)
             self.assertGreaterEqual(fields_doc["closed"], 1)
 
             doc_proc = run_of(target, "doctor")
@@ -269,6 +279,11 @@ class FirstPrinciplesUpgradesE2E(unittest.TestCase):
             if pin is None:
                 # synthetic one-field home: the ACTIVE pointer names the field
                 self.assertIn("active        ord_0ba66127  closed", doc_proc.stdout)
+            elif live_open:
+                # A live mission field stays active; closed historical packs
+                # still reconcile below it.
+                self.assertIn(f"active        {fields_doc['active']}", doc_proc.stdout)
+                self.assertIn("packs         ord_0ba66127 ", doc_proc.stdout)
             else:
                 # #450: the live ROOT roster binds no field once all are closed;
                 # the historical pack rows prove the reconciliation instead.

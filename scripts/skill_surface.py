@@ -2,17 +2,19 @@
 """Skill core vs appendix surface. Hosts load SKILL.md; procedure lives next door.
 
 Reuse: validate-skill.sh + claims honesty already treat SKILL.md / /of as the
-published skill. This class names the always-loaded core, the on-disk appendix,
-and the combined leader contract so tests do not invent a second source of truth.
+published skill. This class names the always-loaded core, the split appendix
+index plus one file per verb (each verb reads <=30KB), and the combined leader
+contract so tests do not invent a second source of truth.
 
 No new CLI verb. No new schema. Stdlib only.
 
 Half-life (#393): ``evals/fixtures/skill-half-life.md`` is the paired fixture.
-Appendix size must match ``bound_bytes``. The volatile section there is the
-subtracted appendix closer ``## It's working if``. Putting that paragraph
-back, or growing the appendix without updating the fixture, fails this gate.
-``of doctor`` warns on a size mismatch when this file sits beside the kernel.
-Installed dests omit this file, so the warn is repo-local.
+The total appendix surface (index + verb files) must match ``bound_bytes``. The
+volatile section there is the subtracted appendix closer ``## It's working if``.
+Putting that paragraph back, or growing the appendix without updating the
+fixture, fails this gate. ``of doctor`` warns on a size mismatch when this file
+sits beside the kernel. Installed dests omit this file, so the warn is
+repo-local.
 """
 from __future__ import annotations
 
@@ -27,6 +29,56 @@ class SkillSurface:
 
     CORE = "SKILL.md"
     APPENDIX = "references/skill-appendix.md"
+    APPENDIX_MAX_BYTES = 30_000
+    VERBS_DIR = "references/verbs"
+    APPENDIX_PAGES = (
+        "references/skill-appendix.md",
+        "references/verbs/close.md",
+        "references/verbs/pack.md",
+        "references/verbs/spawn.md",
+        "references/verbs/resume.md",
+        "references/verbs/collect.md",
+        "references/verbs/reference.md",
+    )
+    VERB_FILES = {
+        "resume": "references/verbs/resume.md",
+        "pack": "references/verbs/pack.md",
+        "spawn": "references/verbs/spawn.md",
+        "collect": "references/verbs/collect.md",
+        "close": "references/verbs/close.md",
+        "reference": "references/verbs/reference.md",
+    }
+    VERB_ROUTES = {
+        "resume": "resume",
+        "status": "resume",
+        "init": "resume",
+        "new": "resume",
+        "spec": "resume",
+        "spec-diff": "resume",
+        "doctor": "resume",
+        "fields": "resume",
+        "handoff": "resume",
+        "learn": "resume",
+        "gc": "resume",
+        "migrate": "resume",
+        "worktree": "resume",
+        "checkpoint": "resume",
+        "validate": "resume",
+        "models": "resume",
+        "eval": "resume",
+        "pack": "pack",
+        "spawn": "spawn",
+        "pulse": "spawn",
+        "collect": "collect",
+        "integrate": "collect",
+        "contrast": "collect",
+        "patch": "collect",
+        "phase": "collect",
+        "next-wave": "collect",
+        "close": "close",
+        "issue": "close",
+        "reference": "reference",
+    }
     ALIAS = "of/SKILL.md"
     CHILD = "CHILD.md"
     # Hosts inject SKILL.md. 0.7.65 was 62477 bytes. Cap is the cut.
@@ -109,8 +161,93 @@ class SkillSurface:
         return SkillSurface.text(root, SkillSurface.CORE)
 
     @staticmethod
+    def appendix_pages(root: Path) -> list[str]:
+        """Combined leader surface order: section headings stay adjacent to their bodies."""
+        return list(SkillSurface.APPENDIX_PAGES)
+
+    @staticmethod
     def appendix(root: Path) -> str:
-        return SkillSurface.text(root, SkillSurface.APPENDIX)
+        """Full on-disk leader procedure: index plus every verb file."""
+        parts = []
+        for rel in SkillSurface.appendix_pages(root):
+            path = SkillSurface.path(root, rel)
+            if path.is_file():
+                parts.append(path.read_text(encoding="utf-8"))
+        return "\n".join(parts)
+
+    @staticmethod
+    def appendix_bytes(root: Path) -> int:
+        """Total appendix surface bytes: index plus every verb file."""
+        total = 0
+        for rel in SkillSurface.appendix_pages(root):
+            path = SkillSurface.path(root, rel)
+            if path.is_file():
+                total += path.stat().st_size
+        return total
+
+    @staticmethod
+    def verb_text(root: Path, verb: str) -> str:
+        rel = SkillSurface.VERB_FILES.get(verb)
+        if rel is None or not SkillSurface.path(root, rel).is_file():
+            return ""
+        return SkillSurface.text(root, rel)
+
+    @staticmethod
+    def verb_bytes(root: Path) -> dict[str, int]:
+        found: dict[str, int] = {}
+        for name, rel in SkillSurface.VERB_FILES.items():
+            path = SkillSurface.path(root, rel)
+            found[name] = path.stat().st_size if path.is_file() else 0
+        return found
+
+    @staticmethod
+    def verb_load_bytes(root: Path, verb: str) -> int:
+        """Bytes one verb reads: the index plus its routed verb file."""
+        group = SkillSurface.VERB_ROUTES.get(verb, "reference")
+        index = SkillSurface.path(root, SkillSurface.APPENDIX)
+        body = SkillSurface.path(root, SkillSurface.VERB_FILES[group])
+        size = 0
+        if index.is_file():
+            size += index.stat().st_size
+        if body.is_file() and body != index:
+            size += body.stat().st_size
+        return size
+
+    @staticmethod
+    def verb_errors(root: Path) -> list[str]:
+        path = Path(root)
+        errors: list[str] = []
+        index = SkillSurface.path(path, SkillSurface.APPENDIX)
+        if index.is_file() and index.stat().st_size > SkillSurface.APPENDIX_MAX_BYTES:
+            errors.append(
+                f"{SkillSurface.APPENDIX} {index.stat().st_size} bytes > "
+                f"{SkillSurface.APPENDIX_MAX_BYTES} (appendix index must stay a route)"
+            )
+        index_text = index.read_text(encoding="utf-8") if index.is_file() else ""
+        for name, rel in SkillSurface.VERB_FILES.items():
+            file = SkillSurface.path(path, rel)
+            if not file.is_file():
+                errors.append(f"missing {rel}")
+                continue
+            size = file.stat().st_size
+            if size > SkillSurface.APPENDIX_MAX_BYTES:
+                errors.append(
+                    f"{rel} {size} bytes > {SkillSurface.APPENDIX_MAX_BYTES} "
+                    f"(verb {name} read budget)"
+                )
+            if f"verbs/{name}.md" not in index_text:
+                errors.append(
+                    f"{SkillSurface.APPENDIX} missing route to verbs/{name}.md"
+                )
+        for verb in SkillSurface.VERB_ROUTES:
+            size = SkillSurface.verb_load_bytes(path, verb)
+            if size > SkillSurface.APPENDIX_MAX_BYTES:
+                errors.append(
+                    f"verb {verb} reads {size} bytes > "
+                    f"{SkillSurface.APPENDIX_MAX_BYTES} "
+                    "(index + verb file budget)"
+                )
+        return errors
 
     @staticmethod
     def alias(root: Path) -> str:
@@ -148,6 +285,7 @@ class SkillSurface:
         for rel in (
             SkillSurface.CORE,
             SkillSurface.APPENDIX,
+            *SkillSurface.VERB_FILES.values(),
             SkillSurface.ALIAS,
             SkillSurface.CHILD,
         ):
@@ -196,9 +334,11 @@ class SkillSurface:
         appendix = SkillSurface.appendix(path)
         for needle in SkillSurface.APPENDIX_MARKERS:
             if needle not in appendix:
-                errors.append(f"{SkillSurface.APPENDIX} missing {needle!r}")
+                errors.append(f"{SkillSurface.APPENDIX} surface missing {needle!r}")
         if "not a second contract" not in appendix.casefold():
-            errors.append(f"{SkillSurface.APPENDIX} missing 'not a second contract'")
+            errors.append(
+                f"{SkillSurface.APPENDIX} surface missing 'not a second contract'"
+            )
         if SkillSurface.APPENDIX not in alias:
             errors.append(f"{SkillSurface.ALIAS} missing appendix pointer")
         if "read the whole appendix" in alias.casefold():
@@ -207,6 +347,7 @@ class SkillSurface:
             errors.append(
                 f"{SkillSurface.CORE} still says read the whole appendix before pack"
             )
+        errors.extend(SkillSurface.verb_errors(path))
         errors.extend(SkillSurface.half_life_errors(path))
         return errors
 
@@ -253,12 +394,12 @@ class SkillSurface:
 
     @staticmethod
     def growth_warning(root: Path) -> str | None:
-        """Appendix grew, or the fixture allows growth, without a matched bound."""
+        """Appendix surface grew, or the fixture allows growth, without a matched bound."""
         path = Path(root)
         appendix = SkillSurface.path(path, SkillSurface.APPENDIX)
         if not appendix.is_file():
             return f"missing {SkillSurface.APPENDIX}"
-        size = appendix.stat().st_size
+        size = SkillSurface.appendix_bytes(path)
         fixture = SkillSurface.fixture_text(path)
         if fixture is None:
             return f"no paired fixture {SkillSurface.HALF_LIFE}"
@@ -267,13 +408,13 @@ class SkillSurface:
             return f"paired fixture {SkillSurface.HALF_LIFE} missing bound_bytes"
         if size > bound:
             return (
-                f"{SkillSurface.APPENDIX} {size}B > bound {bound}B "
+                f"{SkillSurface.APPENDIX} surface {size}B > bound {bound}B "
                 f"without a fixture update ({SkillSurface.HALF_LIFE})"
             )
         if size < bound:
             return (
                 f"{SkillSurface.HALF_LIFE} bound {bound}B > "
-                f"{SkillSurface.APPENDIX} {size}B (fixture allows growth)"
+                f"{SkillSurface.APPENDIX} surface {size}B (fixture allows growth)"
             )
         return None
 
@@ -306,7 +447,7 @@ class SkillSurface:
         if body in appendix:
             errors.append(
                 f"volatile {SkillSurface.VOLATILE} is still in "
-                f"{SkillSurface.APPENDIX}"
+                f"{SkillSurface.APPENDIX} surface"
             )
         bed = SkillSurface.labeled_int(fixture, "bed_markers")
         after = SkillSurface.marker_count(appendix)
@@ -350,11 +491,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     size = SkillSurface.core_bytes(root)
     alias_size = SkillSurface.alias_bytes(root)
-    appendix_size = SkillSurface.path(root, SkillSurface.APPENDIX).stat().st_size
+    appendix_size = SkillSurface.appendix_bytes(root)
+    verb_sizes = SkillSurface.verb_bytes(root)
+    max_verb = max(verb_sizes.values()) if verb_sizes else 0
     print(
         f"OK skill surface core={size}B "
         f"alias={alias_size}B "
         f"appendix={appendix_size}B "
+        f"verbs={len(verb_sizes)} max_verb={max_verb}B "
+        f"verb_budget={SkillSurface.APPENDIX_MAX_BYTES}B "
         f"bound={appendix_size} "
         f"cap={SkillSurface.CORE_MAX_BYTES} "
         f"target={SkillSurface.CORE_TARGET_BYTES}"

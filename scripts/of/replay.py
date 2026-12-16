@@ -286,8 +286,9 @@ class DiscoveryReplay:
             return None
         waves = DiscoveryReplay.waves(root)
         green = DiscoveryReplay._green(root)
+        active = set(DiscoveryReplay._active_ids(root))
         last = DiscoveryReplay._last(waves)
-        reds = [rid for rid in last if rid not in green]
+        reds = [rid for rid in last if rid in active and rid not in green]
         reds.sort(key=lambda rid: int(last[rid]["wave"]), reverse=True)
         for rid in reds:
             if DiscoveryReplay._red_streak(waves, rid, green=green) >= 2:
@@ -301,10 +302,11 @@ class DiscoveryReplay:
         waves = DiscoveryReplay.waves(root)
         green = DiscoveryReplay._green(root)
         last = DiscoveryReplay._last(waves)
+        active = set(DiscoveryReplay._active_ids(root))
         unowned = [
             rid for rid in DiscoveryReplay._unowned(root) if rid not in green
         ]
-        reds = [rid for rid in last if rid not in green]
+        reds = [rid for rid in last if rid in active and rid not in green]
         reds.sort(key=lambda rid: int(last[rid]["wave"]), reverse=True)
 
         def pack(
