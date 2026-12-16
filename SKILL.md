@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v0.11.0. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v0.11.1. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "0.11.0"
+  version: "0.11.1"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -86,7 +86,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | leader HITL `of issue` | TTY y/N or `HITL.md`+`--confirm`. Bare `--confirm` off-TTY/cloud refuses. `--dry-run` is **not HITL**. `--search [QUERY]` lists open issues (empty=all; query filters). `--body-file` `.orderfield/work/scratch/<child_id>/` (leader: `ISSUE.md`/`ISSUE-*.md`). Children never post. |
 | status/resume/pulse says `PACKED` / not spawned / `next SPAWN` | no spawn record / no live pid. `of spawn` if detect present. present:none → HOLD. `of handoff --packet` ≠ spawned child / dogfood. Do not HOLD or quote-PULSE as if running. `spawned` counts spawn metadata |
 | residual / `OF_TRUST` | write-floor default. unsupported WARN + next. `conservative` opt-out. `OF_TRUST=yolo` / `OF_SPAWN_ENV=inherit` **must ask** — not silent defaults; operator action; never invent. `plan` → `--mode plan` / grok `--sandbox read-only`. agy/grok isolate MCP (`OF_SPAWN_MCP=inherit`). Pulse `cpu=` on `no writes yet`. |
-| 0.11.0 cuts | O(1) reads at 50 children (WAL snapshot cache); `of resume` compact ≤4KB (`--json` full detail); one-batch child-forge guard; verb-split appendix (load by verb); #464/#459/#460 closed; `bench_of.py --scale-gate`. |
+| 0.11.1 cuts | #464 tracked/untracked/ignored dirty-baseline collect + churn refusal; #459 case-folded owns-path dedupe + collect matching; #460 dir_fd pinned leader-key + WAL synced/blob/hardlink writes; 0.11.0 scale cuts stay. |
 | full procedure (steps 0–7, Forbidden, Roles, Orca teardown, stay-on-the-run) | **Load by verb:** [references/skill-appendix.md](references/skill-appendix.md) → one verb file ≤30KB; the index names the file |
 
 ## When to use

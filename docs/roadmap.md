@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.11.0. This cut is the scale 100x line: one authenticated WAL snapshot per command makes `of resume` / `of status` / `of doctor` O(1) reads at 50 children (0.087 s / 0.093 s / 0.136 s vs 1.14 s / 2.18 s / 0.79 s), `scripts/bench_of.py --scale-gate` enforces the N=50 thresholds, the child-forge guard resolves ancestry in one cached batch (mutating verbs ≤0.12 s), `scripts/run_tests.py` runs safe CLI tests in-process and finishes the full suite in ≤60 s, `of resume` stays compact at 50 children (2,613 B, `--json` keeps detail), the skill appendix is split by verb (≤30 KB each), and #464/#459/#460 are closed. Deferred work is still deferred.
+The current line is 0.11.1. This cut closes the #464/#459/#460 audit gaps on top of the 0.11.0 scale line: unchanged tracked, untracked, and ignored dirty baselines collect for read-only explorers while churn still fails `ScopeWrite`; case-folded owns-path dedupe and collect matching apply consistently on Darwin/Windows (Linux stays case-sensitive); leader-key create and WAL synced/blob/hardlink writes stay inside `dir_fd` + `O_NOFOLLOW` pinned parents. The 0.11.0 line remains: one authenticated WAL snapshot per command makes `of resume` / `of status` / `of doctor` O(1) reads at 50 children (0.087 s / 0.093 s / 0.136 s vs 1.14 s / 2.18 s / 0.79 s), `scripts/bench_of.py --scale-gate` enforces the N=50 thresholds, the child-forge guard resolves ancestry in one cached batch (mutating verbs ≤0.12 s), `scripts/run_tests.py` runs safe CLI tests in-process and finishes the full suite in ≤60 s, `of resume` stays compact at 50 children (2,613 B, `--json` keeps detail), and the skill appendix is split by verb (≤30 KB each). Deferred work is still deferred.
 
 This page keeps the current line, deferred work, and the protocol decisions. Shipped lines before 0.9.21 live in [roadmap-history.md](roadmap-history.md). Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md) · [Roadmap history](roadmap-history.md)
 
-**Status:** Shipped · **Current release line:** `0.11.0`
+**Status:** Shipped · **Current release line:** `0.11.1`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 
@@ -21,11 +21,14 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **W9 — leader authority (external key / epoch takeover).** `.orderfield/wal/.leader_key` (`0600`) and `OF_LEADER_KEY` HMAC-SHA256 signing over WAL `MANIFEST.json`, `CURRENT.json`, `CLOSE.json`, and kernel-attested receipts shipped in `0.9.1` along with `OF_HANDOFF_CHILD` refusal; moving the default key outside the repo (`~/.config/orderfield/keys/<order_id>`), `.orderfield/LEADER.json {holder_harness, session, epoch}`, `of patch --takeover`, and `--if-rev` compare-and-swap stay deferred. Honest limit even after external keys: a child running as the same OS user can read the key unless the host sandbox hides it.
 - **W7b — deletions.** DONE in 0.9.12: `AdapterBalance`, `EfficiencySignal`, `UpdateAsk`; `contest.py` / `contend_cmd.py`; `scale_across` / `scale_up`, the across caps and counters, `budget.tokens`, `local_budget_pct`, and inherited depth, with an `of migrate` step. Deferred (moves, not deletions): `Plan*` extraction from `regime.py`; `host_ram.py` / `model_catalog.py` / `model_discovery.py` behind `doctor --advice`. Decision: `learn` and `issue` stay in the runtime.
 - **`OF_FIELD_STRICT` default-on.** Today strict field binding is opt-in (`OF_FIELD_STRICT=1`); default-on would make every mutation in a multi-field tree name its field.
-- **Invariants #460 and #459 closed.** Check/write TOCTOU on POSIX is closed
-  via dir_fd / `O_NOFOLLOW` traversal; case-folded path collisions (#459) are
-  closed/verified by fail-closed conflict detection (`case_insensitive_host`);
-  see [audit/invariants.md](audit/invariants.md). Not a new cut.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
+
+## 0.11.1 — audit closure for #464/#459/#460
+
+- **#464 dirty-baseline collect:** `collect` accepts a read-only explorer residual when the worktree held unchanged tracked, untracked, or ignored generated paths at baseline; churn on any of those still fails `rule=ScopeWrite`; `of new` mid-flight keeps the finisher home with one residual. Proof: `tests/test_kernel_field.py::ReadOnlyExplorerDirtyBaseline`; `tests/test_kernel_new.py::NewMidFlightFinisher`.
+- **#459 case-folded owns-path enforcement:** `require_owns_paths` dedupes case-folded spellings on case-insensitive hosts (Linux keeps both); `ScopeWrite._within` and collect match owned and pinned-contract paths case-folded on Darwin/Windows while Linux stays case-sensitive. Proof: `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `tests/test_reaudit_gaps.py::CaseFoldCollectMatching`.
+- **#460 dir_fd pinned field writes:** leader-key create (`create_private_nofollow`), synced `CURRENT`/`MANIFEST`/`MATERIALIZED` writes (`_write_synced`), WAL generation blobs (`_write_generation_blob`), and hardlink reuse traverse via `dir_fd` + `O_NOFOLLOW` pinned parents on POSIX so a symlink swap cannot redirect bytes outside; non-`dir_fd` platforms keep the documented check-only fallback. Proof: `tests/test_hotpath_cuts.py::HotPathCutTests`; `tests/test_security_run1.py::NoFollowWrites`; `tests/test_properties.py::PathContainmentProperties`.
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/alias/PUBLISH/docs/claims at 0.11.1; `bash scripts/validate-skill.sh`, `python3 scripts/run_tests.py`, `python3 docs/audit/check-claims.py`, `python3 scripts/check_packaging_bump.py` green; install payload measured in `tests/test_packaging.py` (≤ measured + 200 B). Tag/release publication is the leader's step.
 
 ## 0.11.0 — scale 100x cuts (SCL-001..SCL-011)
 

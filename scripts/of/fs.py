@@ -360,12 +360,51 @@ def _symlink_component(base: Path, target: Path) -> Path | None:
     return None
 
 
+def _create_private_dirfd(
+    base: Path, target: Path, payload: bytes, *, mode: int
+) -> None:
+    """Exclusive create inside the dir_fd pinned by _open_verified_parent."""
+    dir_fd, leaf = _open_verified_parent(base, target)
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        try:
+            fd = os.open(leaf, flags, mode, dir_fd=dir_fd)
+        except OSError as exc:
+            die(
+                f"unsafe private create: refusing {target.name}: "
+                f"{exc.strerror or exc.__class__.__name__}"
+            )
+        try:
+            os.fchmod(fd, mode)
+            view = memoryview(payload)
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError(errno.EIO, "short write")
+                view = view[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dir_fd)
+    _invalidate_read_cache()
+
+
 def create_private_nofollow(
     path: Path, payload: bytes, *, mode: int = 0o600, base: Path | None = None
 ) -> None:
-    """Exclusive create under base (default: parent). O_EXCL|O_NOFOLLOW, mode 0600."""
+    """Exclusive create under base (default: parent). O_EXCL|O_NOFOLLOW, mode 0600.
+
+    POSIX opens the enclosing .orderfield root and every parent component through
+    dir_fd/O_NOFOLLOW, so a symlink swap cannot redirect the key outside (#460).
+    """
     path = Path(path)
     root = Path(base) if base is not None else path.parent
+    if _DIR_FD_OPEN and _DIR_FD_REPLACE:
+        _create_private_dirfd(
+            _field_base_for(path) or root, path, payload, mode=mode
+        )
+        return
     link = _symlink_component(root, path)
     if link is not None:
         die(f"unsafe private create: symlink component {link}")

@@ -1,6 +1,6 @@
 # Executable invariants — audit and counterexample log
 
-Date: 2026-11-29. Tip: 0.10.0 release. Mode: hardcore
+Date: 2026-11-29. Tip: 0.11.1 release. Mode: hardcore
 minimization audit, read-mostly, verified batches.
 
 This file is the human index of the laws the kernel claims. The executable
@@ -18,10 +18,15 @@ example) or **protocol** (the kernel cannot enforce it).
   All 3 are fixed and pinned by example and property tests.
 - No open counterexample remains: case-folded path collisions on
   case-insensitive hosts (#459) are closed by fail-closed conflict detection
-  (`case_insensitive_host` folds `owns_paths_overlap` on Darwin/Windows;
-  `CaseFoldOwnsPathCollision` + `OwnsPathProperties`). The check/write TOCTOU
-  under `.orderfield/` (#460) is closed on POSIX platforms with dir_fd/O_NOFOLLOW
-  traversal (fallback platforms keep the check-only path; see law 5).
+  (`case_insensitive_host` folds `owns_paths_overlap`, `require_owns_paths`
+  dedupe, and `ScopeWrite` collect matching on Darwin/Windows;
+  `CaseFoldOwnsPathCollision`, `CaseFoldCollectMatching`, `OwnsPathProperties`).
+  The check/write TOCTOU under `.orderfield/` (#460) is closed on POSIX
+  platforms with dir_fd/O_NOFOLLOW traversal across field bytes, leader-key
+  create, synced CURRENT/MANIFEST/MATERIALIZED writes, WAL blobs, and hardlink
+  reuse (fallback platforms keep the check-only path; see law 5). The #464
+  read-only dirty baseline accepts unchanged tracked, untracked, and ignored
+  generated paths and still refuses churn (`ReadOnlyExplorerDirtyBaseline`).
 - The 50% deletion target is **rejected on evidence**: 45,373 production
   Python lines, 774 module constants, 0 dead definitions, 0 duplicate
   function bodies (>= 6 statements), 14/14 top-level scripts referenced, 83 test
@@ -65,10 +70,10 @@ example) or **protocol** (the kernel cannot enforce it).
 | 2 | A single flipped byte in the head manifest or a listed head file refuses the next write | generation hash check + HMAC | **proven** by construction (SHA-256 covers every listed byte) | `WalChainProperties.test_one_flipped_byte...` (6 sampled flips) |
 | 3 | Mutating commands are serialized by one field lock | `field_lock`; dispatch wraps every `MUTATING_COMMANDS` verb | **proven** by single lock file | `test_field_lock_race`, `test_field_lock_race` roster checks |
 | 4 | A spawned child cannot forge a leader verb | `refuse_child_forge` on every mutating verb + `ChildForge.refuse` on pack/unpack | **proven** by universal quantification over the command set | `ChildForgeProperties` (14 commands x 2 identities) |
-| 5 | A write stays inside its base and never follows a planted symlink | `write_field_bytes`/`append_field_text`/`dump_bytes` under `.orderfield/`: dir_fd traversal with `O_NOFOLLOW` + pinned-dir temp+rename (POSIX); fallback `verify_no_symlink_under` | **tested**; #460 closed on dir_fd platforms, fallback caveat below | `PathContainmentProperties` (120 escapes), `HotPathCutTests.test_write_field_bytes_pins_dir_fd_across_symlink_swap` |
+| 5 | A write stays inside its base and never follows a planted symlink | `write_field_bytes`/`append_field_text`/`dump_bytes` under `.orderfield/`: dir_fd traversal with `O_NOFOLLOW` + pinned-dir temp+rename (POSIX); 0.11.1 pins leader-key create, `_write_synced`, WAL blobs, and hardlink reuse; fallback `verify_no_symlink_under` | **tested**; #460 closed on dir_fd platforms, fallback caveat below | `PathContainmentProperties` (120 escapes), `HotPathCutTests` (`test_write_field_bytes_pins_dir_fd_across_symlink_swap`, `test_leader_key_create_pins_dir_fd_across_symlink_swap`, `test_write_synced_pins_dir_fd_across_symlink_swap`, `test_wal_blob_write_pins_dir_fd_across_symlink_swap`, `test_wal_hardlink_pins_dir_fd_across_symlink_swap`) |
 | 6 | Supported secrets never survive redaction; redaction is idempotent | `of.redact` regex set | **tested**; 3 counterexamples fixed | `RedactionProperties` (800 cases), `test_redaction` |
 | 7 | A secret flag's value never reaches an argv preview | `ArgvRedact.apply` | **proven** for the flag forms the parser emits | `RedactionProperties` (500 cases) |
-| 8 | Owns-path normalization is idempotent and overlap is exactly segment-prefix, casefolded on case-insensitive hosts (#459) | `posix_owns_path`, `case_insensitive_host`, `owns_paths_overlap` | **tested** (2,000 generated pairs) | `OwnsPathProperties`, `CaseFoldOwnsPathCollision` |
+| 8 | Owns-path normalization is idempotent and overlap is exactly segment-prefix, casefolded on case-insensitive hosts (#459) | `posix_owns_path`, `case_insensitive_host`, `owns_paths_overlap`, `require_owns_paths`, `ScopeWrite._within` | **tested** (2,000 generated pairs) | `OwnsPathProperties`, `CaseFoldOwnsPathCollision`, `CaseFoldCollectMatching` |
 | 9 | Only the next official phase is accepted; no target at or before the current phase | `phase_transition_errors` | **proven** by exhaustive model (1,500 combos) | `PhaseMachineProperties` |
 | 10 | The close checklist is exactly the conjunction of its five blockers | `CloseChecklist.document` | **proven** by exhaustion (32 boolean combos) | `CloseGateProperties` |
 | 11 | `next` is READY exactly when no blocker remains | `CloseChecklist.next_line` | **proven** by exhaustion (128 combos) | `CloseGateProperties` |
@@ -228,13 +233,16 @@ generalization: the law a future regression must break.
 ### C4. Case-folded path collision (macOS/Windows) — closed (#459)
 
 On a case-insensitive host, `Src/a.py` and `src/a.py` are the same file.
-`owns_paths_overlap` now folds both normalized spellings with `casefold()` when
+`owns_paths_overlap` folds both normalized spellings with `casefold()` when
 `case_insensitive_host()` is true (Darwin / Windows), fail-closed; Linux keeps
 the lexical comparison. `same_wave_owns_path_conflict`, cross-field/prior-wave
 conflicts and `OwnsPathCoverage` reuse that overlap predicate, so a case-folded
-collision is refused on `of pack` (test: `CaseFoldOwnsPathCollision`). The
-tradeoff is accepted per issue #459: a case-sensitive APFS volume may
-over-refuse rather than silently sharing a path.
+collision is refused on `of pack` (test: `CaseFoldOwnsPathCollision`). 0.11.1
+also folds `require_owns_paths` dedupe and `ScopeWrite._within` / collect
+matching (`CaseFoldCollectMatching`), so an owned spelling accepts the same
+path regardless of case on those hosts. The tradeoff is accepted per issue
+#459: a case-sensitive APFS volume may over-refuse rather than silently sharing
+a path.
 
 ### C5. Check/write TOCTOU under a child-writable `.orderfield/` — closed (#460)
 
@@ -244,8 +252,12 @@ then a later `mkstemp` + `os.replace` by path) is closed on POSIX by
 write uses a pinned parent descriptor with `O_NOFOLLOW` and dir_fd-relative
 temp/rename, so swapping a checked directory for a symlink cannot redirect
 the write outside. The regression test injects that swap and checks the
-outside canary is untouched. Platforms without `dir_fd` keep the documented
-check-only fallback (not claimed proven).
+outside canary is untouched. 0.11.1 extends the same pinned-parent traversal to
+exclusive leader-key create (`create_private_nofollow`), `_write_synced`
+(`CURRENT` / `MANIFEST` / `MATERIALIZED`), WAL generation blobs
+(`_write_generation_blob`), and hardlink reuse; each race test swaps a checked
+directory for a symlink and asserts the outside canary is untouched. Platforms
+without `dir_fd` keep the documented check-only fallback (not claimed proven).
 
 ## Deletion ledger (the 50% question)
 
