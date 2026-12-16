@@ -14,7 +14,9 @@ cannot express them without becoming a second argparse.
 from __future__ import annotations
 
 import argparse
+import difflib
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -297,17 +299,23 @@ _COMMANDS: dict[str, dict] = {
     ),
     "pulse": dict(
         func=cmd_pulse,
-        help="read-only child activity heuristic (shared-repo mtimes are wave context)",
+        help="read-only child activity heuristic (spawn meta + scratch; no repo walk)",
         description=(
-            "Read-only activity heuristic. shared-repo mtimes are wave context; "
-            "child verdicts use packet/scratch mtimes; ALIVE requires an open "
-            "spawn (no ended_at); a settled spawn without a residual is "
-            "done_without_residual; exits 2 on STALE."
+            "Read-only activity heuristic. No shared-repo mtimes scan; child "
+            "verdicts use spawn metadata and packet/scratch evidence; ALIVE "
+            "requires an open spawn (no ended_at); a settled spawn without a "
+            "residual is done_without_residual; exits 2 on STALE. "
+            "--wait polls bounded until no children are in flight or --timeout "
+            "expires (exit 2 on timeout while still in flight); it is not a daemon."
         ),
         args=[
             A("--wave", type=int),
             A("--watch", action="store_true",
               help="refresh while children fly; exit when idle (not the product path)"),
+            A("--wait", action="store_true",
+              help="bounded poll until no children are in flight or --timeout expires"),
+            A("--timeout", type=float, default=60.0,
+              help="seconds for --wait (positive; default 60; exit 0 idle/settled, 2 timeout)"),
             A("--interval", type=int, default=30, help="seconds between refreshes"),
             A("--stale-min", type=float, default=PULSE_STALE_MINUTES,
               help=f"minutes without newer activity evidence before STALE (default {PULSE_STALE_MINUTES:g})"),
@@ -366,15 +374,20 @@ _COMMANDS: dict[str, dict] = {
     "doctor": dict(
         func=cmd_doctor,
         help=("local prereqs, ACTIVE/version/pack skew, adapter PATH, "
-              "schemas, lock, repo revert/rewrite counts"),
+              "schemas, lock (local-only; --online adds repo metrics)"),
         description=(
             "Kernel-verifiable local checks in one pass: skill VERSION skew, "
             "ACTIVE pointer/stub, stale packs (closed-field historical "
             "is informational), PATH (not auth, credentials, or session authority). "
-            "A repo block prints revert and rewrite counts for this git checkout. "
-            "Those counts do not change ok, WARN, or FAIL."
+            "Local-only by default: no repo metrics, no gh, no network. "
+            "--online adds the read-only repo block (revert and rewrite counts, "
+            "PR data when gh is installed and authenticated). Those counts do not "
+            "change ok, WARN, or FAIL."
         ),
-        args=[],
+        args=[
+            A("--online", action="store_true",
+              help="also run repo metrics (git counts + gh PR data; network)"),
+        ],
     ),
     "retain": dict(
         func=cmd_retain,
@@ -737,8 +750,108 @@ _COMMANDS: dict[str, dict] = {
 }
 
 
-def _build_subparser(name: str, spec: dict, sub: argparse._SubParsersAction) -> None:
-    s = sub.add_parser(name, help=spec.get("help"), description=spec.get("description"))
+LIFECYCLE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "start / plan",
+        (
+            "init",
+            "new",
+            "fields",
+            "spec",
+            "spec-diff",
+            "phase",
+            "patch",
+            "status",
+            "resume",
+            "handoff",
+            "checkpoint",
+            "learn",
+        ),
+    ),
+    (
+        "run / wave",
+        (
+            "pack",
+            "unpack",
+            "render",
+            "spawn",
+            "wave",
+            "pulse",
+            "collect",
+            "integrate",
+            "next-wave",
+            "worktree",
+        ),
+    ),
+    (
+        "close / verify",
+        ("contrast", "close", "validate", "eval", "doctor"),
+    ),
+    (
+        "admin",
+        ("retain", "gc", "migrate", "detect", "models", "issue"),
+    ),
+)
+
+
+def _help_epilog() -> str:
+    lines = ["verbs by lifecycle:"]
+    grouped = {name for _title, names in LIFECYCLE_GROUPS for name in names}
+    for title, names in LIFECYCLE_GROUPS:
+        lines.append("")
+        lines.append(f"  {title}")
+        for name in names:
+            spec = _COMMANDS.get(name)
+            if spec is not None:
+                lines.append(f"    {name:<12} {spec.get('help') or ''}".rstrip())
+    missing = [name for name in _COMMANDS if name not in grouped]
+    if missing:
+        lines.append("")
+        lines.append("  other")
+        for name in missing:
+            spec = _COMMANDS[name]
+            lines.append(f"    {name:<12} {spec.get('help') or ''}".rstrip())
+    return "\n".join(lines)
+
+
+class _CLIParser(argparse.ArgumentParser):
+    """Argparse with closest-verb suggestions on an unknown choice."""
+
+    def error(self, message: str) -> None:
+        match = re.search(r"invalid choice: '([^']+)'", message)
+        if match and "choose from" in message:
+            bad = match.group(1)
+            tail = message.split("choose from", 1)[1]
+            choices = re.findall(r"'([^']+)'", tail)
+            if choices:
+                close = difflib.get_close_matches(bad, choices, n=1, cutoff=0.0)
+                if close:
+                    tip = close[0]
+                    arg_match = re.match(r"argument ([^:]+):", message)
+                    arg = arg_match.group(1) if arg_match else ""
+                    if arg == "wave_cmd":
+                        nxt = f"of wave {tip} --help"
+                    elif arg == "worktree_cmd":
+                        nxt = f"of worktree {tip} --help"
+                    else:
+                        nxt = f"of {tip} --help"
+                    message = (
+                        f"{message}; did you mean '{tip}'? next: {nxt}"
+                    )
+        super().error(message)
+
+
+def _build_subparser(
+    name: str,
+    spec: dict,
+    sub: argparse._SubParsersAction,
+    *,
+    show_in_parent: bool = True,
+) -> None:
+    kwargs: dict = {"description": spec.get("description")}
+    if show_in_parent and spec.get("help"):
+        kwargs["help"] = spec.get("help")
+    s = sub.add_parser(name, **kwargs)
     for row in spec["args"]:
         if callable(row):
             row(s)
@@ -749,9 +862,11 @@ def _build_subparser(name: str, spec: dict, sub: argparse._SubParsersAction) -> 
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = _CLIParser(
         prog="of",
         description="Orderfield kernel — order-parameter orchestration (Haken).",
+        epilog=_help_epilog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument(
         "--json",
@@ -763,10 +878,10 @@ def build_parser() -> argparse.ArgumentParser:
         dest="field_id",
         help="operate on this field id (ord_…); OF_FIELD when omitted",
     )
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="<verb>")
 
     for name, spec in _COMMANDS.items():
-        _build_subparser(name, spec, sub)
+        _build_subparser(name, spec, sub, show_in_parent=False)
 
     _forbid_abbrev(p)
     return p

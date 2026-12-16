@@ -27,7 +27,7 @@ def emit_event(event: str, **fields: Any) -> None:
     if not json_events_enabled():
         return
     payload = {"event": event, **fields}
-    print(json.dumps(payload, sort_keys=True), file=sys.stderr)
+    print(json.dumps(payload, sort_keys=True), file=sys.stderr, flush=True)
 
 
 def bounded_warning_message(text: str) -> str:

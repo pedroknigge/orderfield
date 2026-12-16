@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.9.23. This cut removes duplicated execution and duplicated history: the eval manifest resolves instead of re-running, the release gate uses the parallel runner, and 0.9.0 and earlier history is archived. Deferred work is still deferred.
+The current line is 0.10.0. This cut is the 100x quality line: `of doctor` is local-only by default (`--online` adds repo metrics), `of pulse` no longer walks the repo and gains bounded `--wait [--timeout N]`, CLI help groups verbs by lifecycle with closest-verb suggestions, `of spawn` emits `spawn_progress` events, `OF_NOTIFY_CMD` is an opt-in notification hook, the WAL hardlinks unchanged parent blobs (with copy fallback), `scripts/run_tests.py --fast` runs a curated smoke tier, closed unarchived fields name `of gc --archive-field <id>`, and `scripts/bench_of.py` / `scripts/of_dashboard.py` sit outside the kernel. Deferred work is still deferred.
 
 This page keeps the current line, deferred work, and the protocol decisions. Shipped lines before 0.9.21 live in [roadmap-history.md](roadmap-history.md). Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md) · [Roadmap history](roadmap-history.md)
 
-**Status:** Shipped · **Current release line:** `0.9.23`
+**Status:** Shipped · **Current release line:** `0.10.0`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 
@@ -24,6 +24,19 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **Open invariants #459/#460.** Case-folded path collisions and check/write
   TOCTOU stay open; see [audit/invariants.md](audit/invariants.md). Not a new cut.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
+
+## 0.10.0 — 100x quality cuts
+
+- **Local-first doctor (CUT-001):** no `gh`, repo metrics, or network by default; `--online` adds the repo revert/rewrite/PR block. Local path ~0.1–0.25 s warm (target <0.5 s).
+- **Pulse without repo walk (CUT-002) + bounded wait (CUT-003):** verdicts use spawn metadata and scratch only; `--wait [--timeout N]` (default 60 s) exits 0 idle/settled, 2 timeout while in flight; not a daemon.
+- **Progress events + notify hook (CUT-004, CUT-005):** `spawn_progress` JSON on stderr during `of spawn --json` / `OF_JSON=1`; opt-in `OF_NOTIFY_CMD` gets one bounded redacted JSON event on stdin after spawn settle / successful collect / successful close (`shlex.split`, no shell, 5 s timeout, best-effort warning, never under `OF_CHILD` / `OF_HANDOFF_CHILD`).
+- **CLI help (CUT-007):** `of --help` groups verbs by lifecycle (start/plan, run/wave, close/verify, admin); an unknown verb suggests the closest verb and `next: of <verb> --help`.
+- **WAL blob reuse (CUT-006):** unchanged parent blobs hardlink via `os.link` after a regular non-symlink file check and matching manifest digest; write + fsync fallback. Mean written/commit 19,266.7 B → 4,225.7 B (15,041 B reused, 44 linked entries over 7 commits); steady checkpoint ~426 B written / ~26,857 B reused. Causal chain, HMAC, recovery, materialize, prune unchanged; inode-sharing limit documented in [audit/invariants.md](audit/invariants.md) and [architecture.md](architecture.md).
+- **Fast tier (CUT-008):** `scripts/run_tests.py --fast` runs 8 modules (55 tests, ~3.1 s); full/default unchanged.
+- **Closed-field hygiene (CUT-009):** `of doctor` / `of fields` report closed unarchived fields with `next: of gc --archive-field <id>` (informational, no move/delete).
+- **Tools outside the kernel (CUT-011, CUT-012):** `scripts/bench_of.py` before/after harness (`--json`, `--quick`, `--label`, `--repo`, `--with-repo`, `--with-fast-tier`, `--runs 50 --packs 50`); `scripts/of_dashboard.py` read-only single-file HTML (inline CSS, no JS, escaped) from `of fields --json` + `of status --json`.
+- **Release lockstep (CUT-010, CUT-013):** VERSION/CHANGELOG/README/SKILL/docs/claims-matrix 0.10.0; existing pulse/doctor tests updated for the new defaults.
+- No new regime; `RUNTIME_OWNERSHIP` stays reserved. Proof: `tests/test_hotpath_cuts.py`, `tests/test_notify_cuts.py`, `tests/test_tools_cuts.py`, `tests/test_wal_incremental.py`; `scripts/validate-skill.sh`; `docs/audit/check-claims.py`.
 
 ## 0.9.21 — nine cuts
 

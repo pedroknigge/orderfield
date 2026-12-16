@@ -302,6 +302,16 @@ class ReportIsReadOnly(unittest.TestCase):
 
 
 class DoctorRepoBlock(unittest.TestCase):
+    def _env(self, home: Path) -> dict[str, str]:
+        private = _git_only_path()
+        self.addCleanup(shutil.rmtree, private, True)
+        env = os.environ.copy()
+        env["HOME"] = str(home)
+        env["OF_NO_UPDATE_CHECK"] = "1"
+        env["OF_JSON"] = "1"
+        env["PATH"] = str(private)
+        return env
+
     def test_doctor_prints_counts_and_stays_ok(self) -> None:
         repo = _init()
         home = Path(tempfile.mkdtemp(prefix="of-repo-metrics-home-"))
@@ -311,19 +321,12 @@ class DoctorRepoBlock(unittest.TestCase):
         _commit(repo, "add", recent - 2 * DAY, {"hello.txt": "one\n"})
         _commit(repo, "more", recent - DAY, {"more.txt": "two\n"})
         _git(repo, "revert", "--no-edit", "HEAD", ts=recent - 3600)
-        env = os.environ.copy()
-        private = _git_only_path()
-        self.addCleanup(shutil.rmtree, private, True)
-        env["HOME"] = str(home)
-        env["OF_NO_UPDATE_CHECK"] = "1"
-        env["OF_JSON"] = "1"
-        env["PATH"] = str(private)
         proc = subprocess.run(
-            [sys.executable, str(OF_PY), "doctor"],
+            [sys.executable, str(OF_PY), "doctor", "--online"],
             cwd=str(repo),
             capture_output=True,
             text=True,
-            env=env,
+            env=self._env(home),
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("doctor        ok", proc.stdout)
@@ -340,6 +343,32 @@ class DoctorRepoBlock(unittest.TestCase):
         self.assertEqual(event["rewrite_total"], 2)
         self.assertEqual(event["ok"], True)
         self.assertIn("within 14 days", event["rewrite_definition"])
+
+    def test_default_doctor_is_local_only_and_skips_repo_metrics(self) -> None:
+        repo = _init()
+        home = Path(tempfile.mkdtemp(prefix="of-repo-metrics-home-"))
+        self.addCleanup(shutil.rmtree, repo, True)
+        self.addCleanup(shutil.rmtree, home, True)
+        recent = int(time.time())
+        _commit(repo, "add", recent - DAY, {"hello.txt": "one\n"})
+        proc = subprocess.run(
+            [sys.executable, str(OF_PY), "doctor"],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            env=self._env(home),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("doctor        ok", proc.stdout)
+        self.assertNotIn("revert        ", proc.stdout)
+        self.assertNotIn("rewrite       ", proc.stdout)
+        self.assertNotIn("PR data", proc.stdout)
+        event = _doctor_event(proc.stderr)
+        self.assertEqual(event["repo"], "skipped")
+        self.assertEqual(event["pr"], "skipped")
+        self.assertNotIn("revert_count", event)
+        self.assertNotIn("rewrite_count", event)
+        self.assertEqual(event["ok"], True)
 
 
 def _stamp_since(now: int) -> str:

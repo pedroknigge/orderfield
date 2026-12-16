@@ -1,6 +1,6 @@
 # Feature: kernel
 
-The kernel grew from 0.3.2 through 0.9.23. The physics stayed a method. No new regime.
+The kernel grew from 0.3.2 through 0.10.0. The physics stayed a method. No new regime.
 
 Entry: `scripts/of.py` + `scripts/of/` + schemas. Resume, pack, lock, SPEC, contrast.
 
@@ -10,13 +10,15 @@ A cut, a resume, a different model — reserved accounting is still reserved. Th
 
 > Hub: [AGENTS.md](../../../AGENTS.md) · Architecture: [docs/architecture.md](../../architecture.md)
 
-**Status:** Introduced by `0.3.2`, current in `0.9.23` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
+**Status:** Introduced by `0.3.2`, current in `0.10.0` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
 
 ## What
 
 Order-parameter orchestration: resume / fields / new / checkpoint / learn / pack / unpack / spawn / collect / integrate / phase / patch / next-wave / doctor / retain / gc / migrate / worktree / wave / spec / spec-diff / contrast / close.
 
 ## Notable behaviors (code-backed)
+
+- 0.10.0 quality cuts: `of doctor` is local-only by default (no `gh`, repo metrics, or network; `--online` adds the read-only repo block); `of pulse` verdicts use spawn metadata + scratch only (no repo walk) and `--wait [--timeout N]` polls bounded (default 60s; exit 0 idle/settled, exit 2 timeout while in flight; not a daemon); `of --help` groups verbs by lifecycle and an unknown verb suggests the closest verb with `next: of <verb> --help`; `of spawn --json` / `OF_JSON=1` emits bounded, redacted `spawn_progress` stderr events before the final `spawn` event; `OF_NOTIFY_CMD` is opt-in (one bounded, redacted JSON event on stdin after spawn settle / successful collect / successful close; `shlex.split` without a shell, 5s timeout, best-effort `notify_failed` warning, skipped under `OF_CHILD` / `OF_HANDOFF_CHILD`); WAL generations hardlink unchanged parent blobs after a regular non-symlink file check and matching parent-manifest digest, with write + fsync fallback (causal chain, HMAC, recovery, materialize, prune unchanged); closed unarchived fields print `next: of gc --archive-field <id>` (informational, no delete/move). Outside the kernel: `scripts/run_tests.py --fast` (8-module smoke tier, 55 tests, ~3.1s), `scripts/bench_of.py`, and read-only `scripts/of_dashboard.py` (single-file HTML from `of fields --json` + `of status --json`). Proof: `tests/test_hotpath_cuts.py`; `tests/test_notify_cuts.py`; `tests/test_tools_cuts.py`; `tests/test_wal_incremental.py`.
 
 - Integration records failed requirements and which requested terms were missing. Recomputing the same occurrence preserves that observation and a requirement's verified repair. A phase change carries the observation forward with the refreshed report. A new failure can still fail the check and the requirement again. All residuals remain available. [Learn check tests](../../../tests/test_learn_checks.py)
 

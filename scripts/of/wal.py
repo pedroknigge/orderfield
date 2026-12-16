@@ -1371,6 +1371,22 @@ def recover_field_wal(root: Path) -> str | None:
     return gid
 
 
+def _link_reused_blob(gen_dir: Path, rel: str, dest: Path, digest: str) -> bool:
+    """Hardlink verified parent bytes into ``dest`` when unchanged; else False."""
+    src = gen_dir / rel
+    try:
+        if _symlink_component(gen_dir, src) is not None:
+            return False
+        if not stat.S_ISREG(os.lstat(src).st_mode):
+            return False
+        if _sha_file(src) != digest:
+            return False
+        os.link(str(src), str(dest))
+        return True
+    except OSError:
+        return False
+
+
 class _WalGeneration:
     """One in-flight field generation: complete snapshot, MANIFEST, CURRENT, live.
 
@@ -1455,10 +1471,25 @@ class _WalGeneration:
         seq = (_seq(prev) or 0) + 1
         self.generation = f"{seq:08d}-{uuid.uuid4().hex[:12]}"
         self.stage_dir = wal_home(self.root) / self.generation
+        prev_gid = str((prev or {}).get("generation") or "")
+        prev_gen_dir = (
+            wal_home(self.root) / prev_gid
+            if prev_gid and man is not None and valid_generation_id(prev_gid)
+            else None
+        )
+        prev_files = (man.get("files") or {}) if (prev_gen_dir is not None and man) else {}
         dirs: set[Path] = {self.stage_dir}
         for rel, blob in payload.items():
             dest = self.stage_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
+            digest = files[rel]
+            if (
+                prev_gen_dir is not None
+                and prev_files.get(rel) == digest
+                and _link_reused_blob(prev_gen_dir, rel, dest, digest)
+            ):
+                dirs.add(dest.parent)
+                continue
             fd = os.open(str(dest), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(blob)

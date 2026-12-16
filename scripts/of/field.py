@@ -3163,29 +3163,6 @@ def argv_preview(argv: list[str]) -> str:
     return ArgvRedact.preview(argv)
 
 
-
-
-def probe_adapter_version(bin_path: str) -> str:
-    for flag in ("--version", "-v"):
-        try:
-            proc = subprocess.run(
-                [bin_path, flag],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        text = (proc.stdout or proc.stderr or "").strip()
-        if not text:
-            continue
-        line = text.splitlines()[0].strip()
-        if not line or "unknown" in line.lower():
-            continue
-        return redact_text(line)[:80]
-    return "-"
-
-
 def probe_lock_capability(root: Path) -> dict[str, str]:
     path = field_lock_path(root)
     parent = path.parent

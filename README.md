@@ -13,19 +13,19 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v0.9.23</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v0.10.0</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.9.23-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.10.0-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v0.9.23**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v0.10.0**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v0.9.23 bash install.sh --global --from-release
+ORDERFIELD_REF=v0.10.0 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
@@ -131,7 +131,7 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v0.9.23 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v0.10.0 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project
@@ -224,7 +224,9 @@ Returning session: `of resume` first (ORDER exists → continue in-flight; do **
 
 `of resume` prints `next`. With binding requirements, a red check (`.orderfield/checks/<id>.json` with `"pass": true`) stays on the same child until that file is green. Two red waves on that id escalate (`spawn_blocked`) instead of opening a sibling. After `of patch` bumps the rev, the same child is retried. Every active requirement green prints `STOP`. No requirements: the legal next stands.
 
-While a wave flies: `of pulse` (or `of pulse --watch`) is a read-only activity heuristic. `--watch` exits when idle (prints next; do not sleep). Exit 2 on STALE so scripts can alert. Pulse does not mutate ORDER, state, session, or wave artifacts.
+While a wave flies: `of pulse` (or `of pulse --watch`) is a read-only activity heuristic. `of pulse --wait [--timeout N]` polls bounded until no children are in flight or the timeout expires (default 60s; exit 0 idle/settled, exit 2 timeout while in flight; not a daemon). `--watch` exits when idle (prints next; do not sleep). Exit 2 on STALE so scripts can alert. Pulse does not walk the repo for verdicts (spawn metadata + scratch only) and does not mutate ORDER, state, session, or wave artifacts.
+
+Opt-in notifications: set `OF_NOTIFY_CMD` to a shell-quoted argv; it runs without a shell (`shlex.split`, 5s timeout) and receives one bounded, redacted JSON event on stdin after a spawn settles, a successful collect, or a successful close. Failures are a best-effort warning, never change the command exit, and children never trigger the hook (`OF_CHILD` / `OF_HANDOFF_CHILD`). `of spawn --json` / `OF_JSON=1` also emits `spawn_progress` events on stderr during the wait. See [docs/events.md](docs/events.md).
 
 
 ---
@@ -329,7 +331,7 @@ Do not "catch up" by becoming markdown+hooks, a jail, a token budget, a process 
 
 ## Commands
 
-The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` → `contrast` → `close`. Returning: `of resume` (prints `next`). Health: `of doctor`. The repo block on doctor is revert and rewrite counts for this checkout. It is not a score, and it does not change ok, WARN, or FAIL. Full flag list: `of --help`. Leader procedure: [SKILL.md](SKILL.md).
+The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` → `contrast` → `close`. Returning: `of resume` (prints `next`). Health: `of doctor`. Doctor is local-only by default (no `gh`, repo metrics, or network); `of doctor --online` adds the repo block (revert and rewrite counts for this checkout — not a score, and it does not change ok, WARN, or FAIL). Closed unarchived fields print an informational `next: of gc --archive-field <id>`. Full flag list: `of --help` (verbs grouped by lifecycle; an unknown verb suggests the closest verb and its help). Leader procedure: [SKILL.md](SKILL.md).
 
 | Command | Purpose |
 |---|---|
@@ -337,7 +339,7 @@ The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` �
 | `resume` | one-screen continuation from disk; prints `next`. Does not auto-spawn |
 | `status` | field, wave, caps, in-flight; `--json` is the dashboard object |
 | `detect` | harness CLIs on PATH (present/missing; PATH≠auth) |
-| `doctor` | local prereqs; PATH ≠ auth/ready; repo revert and rewrite counts (not a gate) |
+| `doctor` | local prereqs; PATH ≠ auth/ready; local-only by default; `--online` adds repo revert and rewrite counts (not a gate) |
 | `pack` | build a slaving packet (`--owns-requirement` / `--owns-path`). `--explain` dry-runs, does not write |
 | `spawn` | launch a child, or generic handoff |
 | `collect` | validate residuals for a wave; `MISSING` per absent child, exit 2 |
@@ -351,6 +353,8 @@ The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` �
 | `issue` | auto-report of kernel defects to `pedroknigge/orderfield` after HITL confirm (`--dry-run` is not HITL) |
 
 Other verbs (`unpack`, `render`, `phase`, `next-wave`, `pulse`, `checkpoint`, `learn`, `wave`, `validate`, `retain`, `gc`, `migrate`, `worktree`, `spec-diff`, `eval`) stay in `of --help` and [SKILL.md](SKILL.md). `of learn --checks` proposes actions when a claim recurs in two fields. Claims with a measurable repair can generate a check. `of learn --accept ID` writes the selected proposal.
+
+Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe), and `python3 scripts/of_dashboard.py --root . --out dashboard.html` (read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values). Release 0.10.0 is documented in [CHANGELOG.md](CHANGELOG.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
 
 CLI mutations in `MUTATING_COMMANDS` (`init`, `new`, `pack`, `unpack`, `collect`, `integrate`, `phase`, `patch`, `next-wave`, `migrate`, `spec`, `checkpoint`, `close`, `gc`) hold `.orderfield/field.lock`. `spawn` / `handoff` / `learn` / `worktree` write artifacts without that wrapper. A field residual (`mission` / `phase` / `constraints` / `done_when` / `workspace`) → `escalate_up`. Spawn of that wave is forbidden until you patch and `of next-wave`.
 
@@ -385,7 +389,8 @@ Portability test: turn the current harness off. Install the same skill in anothe
 CI runs the suite (including the README quickstart from a fresh temp dir) + `of eval --strict --kernel` + `validate-skill.sh` on ubuntu/macos × Python 3.11/3.13, plus a gitleaks scan (`.github/workflows/test.yml`). Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment, the workflow runs with `permissions: contents: read`, and Dependabot bumps the pins weekly. Locally:
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 scripts/run_tests.py --fast        # curated 8-module smoke tier (55 tests, ~3.1s)
+python3 -m unittest discover -s tests -v   # full suite
 ./scripts/validate-skill.sh
 of eval --strict --kernel
 # validate-skill runs python3 docs/audit/check-claims.py (≤98% truth score; no theater on SKILL / /of / README)

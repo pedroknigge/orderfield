@@ -1,0 +1,149 @@
+{
+  "commands": {
+    "doctor": {
+      "best_s": 0.7326,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "median_s": 0.8053,
+      "n": 5,
+      "ok": true,
+      "samples_s": [
+        0.8053,
+        0.8182,
+        0.826,
+        0.7326,
+        0.77
+      ],
+      "worst_s": 0.826
+    },
+    "help": {
+      "best_s": 0.1236,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "median_s": 0.1719,
+      "n": 5,
+      "ok": true,
+      "samples_s": [
+        0.1744,
+        0.1785,
+        0.1719,
+        0.1236,
+        0.1412
+      ],
+      "worst_s": 0.1785
+    },
+    "pulse": {
+      "best_s": 0.2025,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "median_s": 0.2808,
+      "n": 5,
+      "ok": true,
+      "samples_s": [
+        0.3922,
+        0.3059,
+        0.2808,
+        0.2025,
+        0.2615
+      ],
+      "worst_s": 0.3922
+    },
+    "resume_json": {
+      "best_s": 0.314,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "median_s": 0.3926,
+      "n": 5,
+      "ok": true,
+      "samples_s": [
+        0.314,
+        0.4482,
+        0.3833,
+        0.5347,
+        0.3926
+      ],
+      "worst_s": 0.5347
+    }
+  },
+  "fast_tier": {
+    "command": "/Users/pedroknigge/.local/bin/python3 /Users/pedroknigge/Desktop/SKILLS/orderfield/scripts/run_tests.py --fast",
+    "exit_code": 0,
+    "ok": true,
+    "seconds": 2.8293,
+    "summary": "OK"
+  },
+  "host": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.15"
+  },
+  "label": "after",
+  "of_py": "/Users/pedroknigge/Desktop/SKILLS/orderfield/scripts/of.py",
+  "quick": false,
+  "repo": "/Users/pedroknigge/Desktop/SKILLS/orderfield",
+  "repo_path": null,
+  "runs": 5,
+  "timestamp": "2026-12-16T00:15:24Z",
+  "v": 1,
+  "wal": {
+    "commits": [
+      {
+        "child_id": "bench1",
+        "exit_code": 0,
+        "generation": "00000002-e63450fd9c5a",
+        "new_generation_bytes": 24284,
+        "pack": 1,
+        "seconds": 1.5525,
+        "wal_disk_bytes": 69632,
+        "wal_logical_bytes": 26179,
+        "written_bytes": 24260
+      },
+      {
+        "child_id": "bench2",
+        "exit_code": 0,
+        "generation": "00000003-522a6fdacc1d",
+        "new_generation_bytes": 28916,
+        "pack": 2,
+        "seconds": 1.6189,
+        "wal_disk_bytes": 86016,
+        "wal_logical_bytes": 32008,
+        "written_bytes": 7659
+      },
+      {
+        "child_id": "bench3",
+        "exit_code": 0,
+        "generation": "00000004-a92796d4681e",
+        "new_generation_bytes": 33548,
+        "pack": 3,
+        "seconds": 1.7325,
+        "wal_disk_bytes": 98304,
+        "wal_logical_bytes": 37457,
+        "written_bytes": 8476
+      }
+    ],
+    "median_new_generation_bytes": 28916,
+    "median_seconds": 1.6189,
+    "median_written_bytes": 8476,
+    "packs": 3,
+    "total_written_bytes": 40395
+  }
+}

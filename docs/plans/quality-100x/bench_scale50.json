@@ -1,0 +1,628 @@
+{
+  "commands": {
+    "doctor": {
+      "best_s": 4.0384,
+      "exit_codes": [
+        0
+      ],
+      "median_s": 4.0384,
+      "n": 1,
+      "ok": true,
+      "samples_s": [
+        4.0384
+      ],
+      "worst_s": 4.0384
+    },
+    "help": {
+      "best_s": 0.1761,
+      "exit_codes": [
+        0
+      ],
+      "median_s": 0.1761,
+      "n": 1,
+      "ok": true,
+      "samples_s": [
+        0.1761
+      ],
+      "worst_s": 0.1761
+    },
+    "pulse": {
+      "best_s": 0.4942,
+      "exit_codes": [
+        0
+      ],
+      "median_s": 0.4942,
+      "n": 1,
+      "ok": true,
+      "samples_s": [
+        0.4942
+      ],
+      "worst_s": 0.4942
+    },
+    "resume_json": {
+      "best_s": 4.5036,
+      "exit_codes": [
+        0
+      ],
+      "median_s": 4.5036,
+      "n": 1,
+      "ok": true,
+      "samples_s": [
+        4.5036
+      ],
+      "worst_s": 4.5036
+    }
+  },
+  "fast_tier": null,
+  "host": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.15"
+  },
+  "label": "scale50",
+  "of_py": "/Users/pedroknigge/Desktop/SKILLS/orderfield/scripts/of.py",
+  "quick": false,
+  "repo": "/Users/pedroknigge/Desktop/SKILLS/orderfield",
+  "repo_path": null,
+  "runs": 1,
+  "timestamp": "2026-12-16T00:26:20Z",
+  "v": 1,
+  "wal": {
+    "commits": [
+      {
+        "child_id": "bench1",
+        "exit_code": 0,
+        "generation": "00000002-065b368138f0",
+        "new_generation_bytes": 24328,
+        "pack": 1,
+        "seconds": 2.1962,
+        "wal_disk_bytes": 69632,
+        "wal_logical_bytes": 26223,
+        "written_bytes": 24260
+      },
+      {
+        "child_id": "bench2",
+        "exit_code": 0,
+        "generation": "00000003-c6e669184198",
+        "new_generation_bytes": 28960,
+        "pack": 2,
+        "seconds": 2.6481,
+        "wal_disk_bytes": 86016,
+        "wal_logical_bytes": 32052,
+        "written_bytes": 7659
+      },
+      {
+        "child_id": "bench3",
+        "exit_code": 0,
+        "generation": "00000004-a5f5cea6be83",
+        "new_generation_bytes": 33592,
+        "pack": 3,
+        "seconds": 2.4987,
+        "wal_disk_bytes": 98304,
+        "wal_logical_bytes": 37501,
+        "written_bytes": 8476
+      },
+      {
+        "child_id": "bench4",
+        "exit_code": 0,
+        "generation": "00000005-88e8921145ac",
+        "new_generation_bytes": 38224,
+        "pack": 4,
+        "seconds": 2.7695,
+        "wal_disk_bytes": 110592,
+        "wal_logical_bytes": 42950,
+        "written_bytes": 9293
+      },
+      {
+        "child_id": "bench5",
+        "exit_code": 0,
+        "generation": "00000006-b11079f9417e",
+        "new_generation_bytes": 42856,
+        "pack": 5,
+        "seconds": 2.8706,
+        "wal_disk_bytes": 122880,
+        "wal_logical_bytes": 48399,
+        "written_bytes": 10110
+      },
+      {
+        "child_id": "bench6",
+        "exit_code": 0,
+        "generation": "00000007-b21f4b5edac2",
+        "new_generation_bytes": 47488,
+        "pack": 6,
+        "seconds": 2.6781,
+        "wal_disk_bytes": 135168,
+        "wal_logical_bytes": 53848,
+        "written_bytes": 10927
+      },
+      {
+        "child_id": "bench7",
+        "exit_code": 0,
+        "generation": "00000008-b7694d1bd526",
+        "new_generation_bytes": 52120,
+        "pack": 7,
+        "seconds": 2.9613,
+        "wal_disk_bytes": 147456,
+        "wal_logical_bytes": 59297,
+        "written_bytes": 11744
+      },
+      {
+        "child_id": "bench8",
+        "exit_code": 0,
+        "generation": "00000009-c0b16a0391df",
+        "new_generation_bytes": 56752,
+        "pack": 8,
+        "seconds": 3.6804,
+        "wal_disk_bytes": 159744,
+        "wal_logical_bytes": 64746,
+        "written_bytes": 12561
+      },
+      {
+        "child_id": "bench9",
+        "exit_code": 0,
+        "generation": "00000010-dc10ab607456",
+        "new_generation_bytes": 61385,
+        "pack": 9,
+        "seconds": 2.4781,
+        "wal_disk_bytes": 172032,
+        "wal_logical_bytes": 70198,
+        "written_bytes": 13381
+      },
+      {
+        "child_id": "bench10",
+        "exit_code": 0,
+        "generation": "00000011-4b29f605289c",
+        "new_generation_bytes": 66035,
+        "pack": 10,
+        "seconds": 2.5847,
+        "wal_disk_bytes": 192512,
+        "wal_logical_bytes": 75669,
+        "written_bytes": 14219
+      },
+      {
+        "child_id": "bench11",
+        "exit_code": 0,
+        "generation": "00000012-8114ec939fea",
+        "new_generation_bytes": 70685,
+        "pack": 11,
+        "seconds": 2.4491,
+        "wal_disk_bytes": 208896,
+        "wal_logical_bytes": 81145,
+        "written_bytes": 15045
+      },
+      {
+        "child_id": "bench12",
+        "exit_code": 0,
+        "generation": "00000013-cef8bbba6043",
+        "new_generation_bytes": 75335,
+        "pack": 12,
+        "seconds": 2.5674,
+        "wal_disk_bytes": 221184,
+        "wal_logical_bytes": 86621,
+        "written_bytes": 15871
+      },
+      {
+        "child_id": "bench13",
+        "exit_code": 0,
+        "generation": "00000014-e43c5c5dd94a",
+        "new_generation_bytes": 79985,
+        "pack": 13,
+        "seconds": 2.8618,
+        "wal_disk_bytes": 233472,
+        "wal_logical_bytes": 92097,
+        "written_bytes": 16697
+      },
+      {
+        "child_id": "bench14",
+        "exit_code": 0,
+        "generation": "00000015-f8c0863d6058",
+        "new_generation_bytes": 84635,
+        "pack": 14,
+        "seconds": 2.2178,
+        "wal_disk_bytes": 245760,
+        "wal_logical_bytes": 97573,
+        "written_bytes": 17523
+      },
+      {
+        "child_id": "bench15",
+        "exit_code": 0,
+        "generation": "00000016-bbe42bab8f40",
+        "new_generation_bytes": 89285,
+        "pack": 15,
+        "seconds": 2.0908,
+        "wal_disk_bytes": 258048,
+        "wal_logical_bytes": 103049,
+        "written_bytes": 18349
+      },
+      {
+        "child_id": "bench16",
+        "exit_code": 0,
+        "generation": "00000017-5a1311be5b86",
+        "new_generation_bytes": 93935,
+        "pack": 16,
+        "seconds": 2.3699,
+        "wal_disk_bytes": 270336,
+        "wal_logical_bytes": 108525,
+        "written_bytes": 19175
+      },
+      {
+        "child_id": "bench17",
+        "exit_code": 0,
+        "generation": "00000018-fe8b621f4add",
+        "new_generation_bytes": 98585,
+        "pack": 17,
+        "seconds": 3.0371,
+        "wal_disk_bytes": 282624,
+        "wal_logical_bytes": 114001,
+        "written_bytes": 20001
+      },
+      {
+        "child_id": "bench18",
+        "exit_code": 0,
+        "generation": "00000019-15007ee1a529",
+        "new_generation_bytes": 103235,
+        "pack": 18,
+        "seconds": 3.9211,
+        "wal_disk_bytes": 294912,
+        "wal_logical_bytes": 119477,
+        "written_bytes": 20827
+      },
+      {
+        "child_id": "bench19",
+        "exit_code": 0,
+        "generation": "00000020-02a41f61dbb7",
+        "new_generation_bytes": 107885,
+        "pack": 19,
+        "seconds": 3.5385,
+        "wal_disk_bytes": 307200,
+        "wal_logical_bytes": 124953,
+        "written_bytes": 21653
+      },
+      {
+        "child_id": "bench20",
+        "exit_code": 0,
+        "generation": "00000021-9129c087976b",
+        "new_generation_bytes": 112535,
+        "pack": 20,
+        "seconds": 3.1223,
+        "wal_disk_bytes": 319488,
+        "wal_logical_bytes": 130429,
+        "written_bytes": 22479
+      },
+      {
+        "child_id": "bench21",
+        "exit_code": 0,
+        "generation": "00000022-620f754d6a08",
+        "new_generation_bytes": 117185,
+        "pack": 21,
+        "seconds": 2.585,
+        "wal_disk_bytes": 331776,
+        "wal_logical_bytes": 135905,
+        "written_bytes": 23305
+      },
+      {
+        "child_id": "bench22",
+        "exit_code": 0,
+        "generation": "00000023-52afcb95a847",
+        "new_generation_bytes": 121835,
+        "pack": 22,
+        "seconds": 2.5527,
+        "wal_disk_bytes": 344064,
+        "wal_logical_bytes": 141381,
+        "written_bytes": 24131
+      },
+      {
+        "child_id": "bench23",
+        "exit_code": 0,
+        "generation": "00000024-2637109a6527",
+        "new_generation_bytes": 126485,
+        "pack": 23,
+        "seconds": 2.8994,
+        "wal_disk_bytes": 364544,
+        "wal_logical_bytes": 146857,
+        "written_bytes": 24957
+      },
+      {
+        "child_id": "bench24",
+        "exit_code": 0,
+        "generation": "00000025-a621dcc2d832",
+        "new_generation_bytes": 131135,
+        "pack": 24,
+        "seconds": 2.5039,
+        "wal_disk_bytes": 380928,
+        "wal_logical_bytes": 152333,
+        "written_bytes": 25783
+      },
+      {
+        "child_id": "bench25",
+        "exit_code": 0,
+        "generation": "00000026-38f1e1cb34a7",
+        "new_generation_bytes": 135785,
+        "pack": 25,
+        "seconds": 2.8496,
+        "wal_disk_bytes": 393216,
+        "wal_logical_bytes": 157809,
+        "written_bytes": 26609
+      },
+      {
+        "child_id": "bench26",
+        "exit_code": 0,
+        "generation": "00000027-20ce11511611",
+        "new_generation_bytes": 140435,
+        "pack": 26,
+        "seconds": 2.8846,
+        "wal_disk_bytes": 409600,
+        "wal_logical_bytes": 163285,
+        "written_bytes": 27435
+      },
+      {
+        "child_id": "bench27",
+        "exit_code": 0,
+        "generation": "00000028-14eee3365547",
+        "new_generation_bytes": 145085,
+        "pack": 27,
+        "seconds": 2.5525,
+        "wal_disk_bytes": 425984,
+        "wal_logical_bytes": 168761,
+        "written_bytes": 28261
+      },
+      {
+        "child_id": "bench28",
+        "exit_code": 0,
+        "generation": "00000029-cb084b9bf13b",
+        "new_generation_bytes": 149735,
+        "pack": 28,
+        "seconds": 2.8779,
+        "wal_disk_bytes": 438272,
+        "wal_logical_bytes": 174237,
+        "written_bytes": 29087
+      },
+      {
+        "child_id": "bench29",
+        "exit_code": 0,
+        "generation": "00000030-64ea05b7d02b",
+        "new_generation_bytes": 154385,
+        "pack": 29,
+        "seconds": 2.7758,
+        "wal_disk_bytes": 450560,
+        "wal_logical_bytes": 179713,
+        "written_bytes": 29913
+      },
+      {
+        "child_id": "bench30",
+        "exit_code": 0,
+        "generation": "00000031-9c5849a57a58",
+        "new_generation_bytes": 159035,
+        "pack": 30,
+        "seconds": 3.178,
+        "wal_disk_bytes": 462848,
+        "wal_logical_bytes": 185189,
+        "written_bytes": 30739
+      },
+      {
+        "child_id": "bench31",
+        "exit_code": 0,
+        "generation": "00000032-8cfb586f0b60",
+        "new_generation_bytes": 163685,
+        "pack": 31,
+        "seconds": 2.9591,
+        "wal_disk_bytes": 475136,
+        "wal_logical_bytes": 190665,
+        "written_bytes": 31565
+      },
+      {
+        "child_id": "bench32",
+        "exit_code": 0,
+        "generation": "00000033-492555a63824",
+        "new_generation_bytes": 168335,
+        "pack": 32,
+        "seconds": 2.9004,
+        "wal_disk_bytes": 487424,
+        "wal_logical_bytes": 196141,
+        "written_bytes": 32391
+      },
+      {
+        "child_id": "bench33",
+        "exit_code": 0,
+        "generation": "00000034-ad2de07963f5",
+        "new_generation_bytes": 172985,
+        "pack": 33,
+        "seconds": 2.8582,
+        "wal_disk_bytes": 499712,
+        "wal_logical_bytes": 201617,
+        "written_bytes": 33217
+      },
+      {
+        "child_id": "bench34",
+        "exit_code": 0,
+        "generation": "00000035-600012927c33",
+        "new_generation_bytes": 177635,
+        "pack": 34,
+        "seconds": 2.7995,
+        "wal_disk_bytes": 512000,
+        "wal_logical_bytes": 207093,
+        "written_bytes": 34043
+      },
+      {
+        "child_id": "bench35",
+        "exit_code": 0,
+        "generation": "00000036-2c3b2dd9cb90",
+        "new_generation_bytes": 182285,
+        "pack": 35,
+        "seconds": 2.999,
+        "wal_disk_bytes": 532480,
+        "wal_logical_bytes": 212569,
+        "written_bytes": 34869
+      },
+      {
+        "child_id": "bench36",
+        "exit_code": 0,
+        "generation": "00000037-461f92458586",
+        "new_generation_bytes": 186935,
+        "pack": 36,
+        "seconds": 3.0597,
+        "wal_disk_bytes": 548864,
+        "wal_logical_bytes": 218045,
+        "written_bytes": 35695
+      },
+      {
+        "child_id": "bench37",
+        "exit_code": 0,
+        "generation": "00000038-3b7b1532cc49",
+        "new_generation_bytes": 191585,
+        "pack": 37,
+        "seconds": 2.8905,
+        "wal_disk_bytes": 561152,
+        "wal_logical_bytes": 223521,
+        "written_bytes": 36521
+      },
+      {
+        "child_id": "bench38",
+        "exit_code": 0,
+        "generation": "00000039-d69c324528a8",
+        "new_generation_bytes": 196235,
+        "pack": 38,
+        "seconds": 2.895,
+        "wal_disk_bytes": 573440,
+        "wal_logical_bytes": 228997,
+        "written_bytes": 37347
+      },
+      {
+        "child_id": "bench39",
+        "exit_code": 0,
+        "generation": "00000040-059c6bb4d309",
+        "new_generation_bytes": 200885,
+        "pack": 39,
+        "seconds": 3.3859,
+        "wal_disk_bytes": 585728,
+        "wal_logical_bytes": 234473,
+        "written_bytes": 38173
+      },
+      {
+        "child_id": "bench40",
+        "exit_code": 0,
+        "generation": "00000041-797c22312c04",
+        "new_generation_bytes": 205535,
+        "pack": 40,
+        "seconds": 3.5015,
+        "wal_disk_bytes": 598016,
+        "wal_logical_bytes": 239949,
+        "written_bytes": 38999
+      },
+      {
+        "child_id": "bench41",
+        "exit_code": 0,
+        "generation": "00000042-99ffa216e726",
+        "new_generation_bytes": 210185,
+        "pack": 41,
+        "seconds": 3.0455,
+        "wal_disk_bytes": 610304,
+        "wal_logical_bytes": 245425,
+        "written_bytes": 39825
+      },
+      {
+        "child_id": "bench42",
+        "exit_code": 0,
+        "generation": "00000043-89f7a7cd5308",
+        "new_generation_bytes": 214835,
+        "pack": 42,
+        "seconds": 2.9412,
+        "wal_disk_bytes": 622592,
+        "wal_logical_bytes": 250901,
+        "written_bytes": 40651
+      },
+      {
+        "child_id": "bench43",
+        "exit_code": 0,
+        "generation": "00000044-087bfcd6f653",
+        "new_generation_bytes": 219485,
+        "pack": 43,
+        "seconds": 3.5357,
+        "wal_disk_bytes": 634880,
+        "wal_logical_bytes": 256377,
+        "written_bytes": 41477
+      },
+      {
+        "child_id": "bench44",
+        "exit_code": 0,
+        "generation": "00000045-becc5cfad16f",
+        "new_generation_bytes": 224135,
+        "pack": 44,
+        "seconds": 3.0301,
+        "wal_disk_bytes": 647168,
+        "wal_logical_bytes": 261853,
+        "written_bytes": 42303
+      },
+      {
+        "child_id": "bench45",
+        "exit_code": 0,
+        "generation": "00000046-1ee770dc2a2e",
+        "new_generation_bytes": 228785,
+        "pack": 45,
+        "seconds": 2.9258,
+        "wal_disk_bytes": 659456,
+        "wal_logical_bytes": 267329,
+        "written_bytes": 43129
+      },
+      {
+        "child_id": "bench46",
+        "exit_code": 0,
+        "generation": "00000047-9612662a1f1e",
+        "new_generation_bytes": 233435,
+        "pack": 46,
+        "seconds": 3.2842,
+        "wal_disk_bytes": 671744,
+        "wal_logical_bytes": 272805,
+        "written_bytes": 43955
+      },
+      {
+        "child_id": "bench47",
+        "exit_code": 0,
+        "generation": "00000048-d88277682311",
+        "new_generation_bytes": 238085,
+        "pack": 47,
+        "seconds": 3.0835,
+        "wal_disk_bytes": 692224,
+        "wal_logical_bytes": 278281,
+        "written_bytes": 44781
+      },
+      {
+        "child_id": "bench48",
+        "exit_code": 0,
+        "generation": "00000049-915c8f209155",
+        "new_generation_bytes": 242735,
+        "pack": 48,
+        "seconds": 3.2313,
+        "wal_disk_bytes": 708608,
+        "wal_logical_bytes": 283757,
+        "written_bytes": 45607
+      },
+      {
+        "child_id": "bench49",
+        "exit_code": 0,
+        "generation": "00000050-444f27c491a9",
+        "new_generation_bytes": 247385,
+        "pack": 49,
+        "seconds": 3.3299,
+        "wal_disk_bytes": 720896,
+        "wal_logical_bytes": 289233,
+        "written_bytes": 46433
+      },
+      {
+        "child_id": "bench50",
+        "exit_code": 0,
+        "generation": "00000051-e763ab889ec1",
+        "new_generation_bytes": 252035,
+        "pack": 50,
+        "seconds": 2.6757,
+        "wal_disk_bytes": 733184,
+        "wal_logical_bytes": 294709,
+        "written_bytes": 47259
+      }
+    ],
+    "median_new_generation_bytes": 138110,
+    "median_seconds": 2.8876,
+    "median_written_bytes": 27022,
+    "packs": 50,
+    "total_written_bytes": 1368710
+  }
+}
