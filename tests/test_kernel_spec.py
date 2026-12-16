@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402  — shipped kernel, not a copy
+from skill_surface import SkillSurface  # noqa: E402
 from tests._fixtures import (
     assert_draft_2020_12_valid,
     bound_residual,
@@ -2416,9 +2417,7 @@ class CloseChecklistProof(unittest.TestCase):
             "do not claim shipped unless contrast RESOLVED and residual empty",
             skill,
         )
-        appendix = (ROOT / "references" / "skill-appendix.md").read_text(
-            encoding="utf-8"
-        )
+        appendix = SkillSurface.appendix(ROOT)
         self.assertIn("recovery/multi-wave-close-checklist", appendix)
 
 
@@ -3081,9 +3080,7 @@ class AdversarialDualTruthCorpus(unittest.TestCase):
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         self.assertNotIn("of pack --tokens", table)
-        appendix = (ROOT / "references" / "skill-appendix.md").read_text(
-            encoding="utf-8"
-        )
+        appendix = SkillSurface.appendix(ROOT)
         self.assertIn("removed in 0.9.12", appendix.casefold())
         self.assertIn("recovery/adversarial-dual-truth", appendix)
 

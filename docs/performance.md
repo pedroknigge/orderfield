@@ -97,6 +97,26 @@ The fast tier names `test_cli_parser`, `test_field_form`, `test_schema_subset`, 
 
 Hardlink honesty limits: reuse is per unchanged relative path with equal manifest SHA-256 and a same-filesystem regular file. A cross-device / permission / filesystem error falls back to the normal write + fsync path. Hardlinked generations share one inode, so a same-user process that can write inside `wal/<generation>/` could change both parent and child bytes through the link; the kernel never mutates generation blobs in place and still verifies digests + HMAC on recovery. This is byte reuse, not compression, not content-defined dedup, and not a security boundary.
 
+## 0.11.0 scale gate N=50
+
+`scripts/bench_of.py --scale-gate` is an opt-in gate over a throwaway git field with **50 packed children in flight**. It measures `of resume`, `of status`, `of doctor` and `of pulse` and fails with exit 1 when a command median is above its threshold:
+
+| Command | Threshold (median) |
+|---|---:|
+| `of resume` | <= 0.20 s |
+| `of status` | <= 0.20 s |
+| `of doctor` | <= 0.25 s |
+| `of pulse` | <= 0.20 s |
+
+```bash
+python3 scripts/bench_of.py --scale-gate --json
+python3 scripts/bench_of.py --scale-gate --quick --json
+```
+
+`--quick` stays compatible: it uses 2 timed runs instead of 9 but still packs 50 children. `--scale-gate` forces `--packs 50` (an explicit different `--packs` is a CLI error). Without the flag, default and `--quick` runs keep their previous shape and exit behaviour. The JSON report adds a `scale_gate` object (`children`, `runs`, `thresholds`, per-command `median_s` / `best_s` / `worst_s` / `threshold_s` / `pass`, `failures`, `ok`); it is `null` when the gate is not requested. Any failed command or exceeded median makes the run exit non-zero while still printing the JSON.
+
+Baseline 0.10.0 numbers (before the O(1) read path) are in `docs/plans/scale-100x/baseline.md`: at 50 children `resume` 1.14–1.17 s, `status` 2.18–2.71 s, `doctor` 0.79–1.01 s, `pulse` 0.15–0.18 s. The gate is regression evidence for the 0.11.0 targets; it is not a daemon or a product SLO.
+
 ## Product note
 
 Realistic load for this package is “a handful of parallel children,” not thousands of rows. Caps in `ORDER.caps` are the primary throttle.

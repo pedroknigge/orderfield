@@ -3,7 +3,8 @@
 
 Reuse: uniqueness + summary counts already lived here. 0.7.50 adds the honesty
 cap (advertised truth score ≤98% and matches the table), critical Contradicted
-refuse, and a theater scan of SKILL.md / of/SKILL.md / README.md.
+refuse, and a theater scan of SKILL.md / of/SKILL.md / README.md and the split appendix
+(index plus every verb file).
 
 No new CLI verb. No new schema. validate-skill.sh runs this.
 """
@@ -14,6 +15,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "scripts"
+if SCRIPTS.is_dir() and str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from skill_surface import SkillSurface  # noqa: E402
+
 MATRIX_REL = Path("docs") / "audit" / "claims-matrix.md"
 ROW_RE = re.compile(
     r"^\| (C-\d{3}) \|.*\| (critical|normal) \| (OK|Partial|Missing|Contradicted|Unverifiable) \|"
@@ -34,7 +40,7 @@ class ClaimsHonesty:
         "SKILL.md",
         "of/SKILL.md",
         "README.md",
-        "references/skill-appendix.md",
+        *SkillSurface.APPENDIX_PAGES,
     )
     THEATER = (
         "mission complete",

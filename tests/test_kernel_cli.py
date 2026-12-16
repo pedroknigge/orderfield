@@ -3006,5 +3006,109 @@ class WorktreeLandNoIdentity(unittest.TestCase):
         self.assertIn("y = 2\n", (self.tmp / "mod.py").read_text(encoding="utf-8"))
 
 
+class ChildForgeBatchAndCache(unittest.TestCase):
+    """SCL-003: one cached ancestry batch and no double spawned_child_id/verb."""
+
+    def test_patch_uses_one_ps_batch_and_one_child_forge_call(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-guard-perf-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        init = run_of(tmp, "init", "--mission", "guard", "--phase", "build")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        real_ps = shutil.which("ps") or "/bin/ps"
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        ps_log = tmp / "ps.log"
+        wrapper = bindir / "ps"
+        wrapper.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PS_LOG\"\nexec "
+            + real_ps + " \"$@\"\n",
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        registry = tmp / "registry.json"
+        registry.write_text(
+            json.dumps({
+                "v": 1,
+                "items": [{
+                    "pid": 999999,
+                    "starttime": "ghost",
+                    "session": False,
+                    "child_id": "ghost",
+                    "recorded_at": time.time(),
+                }],
+            }),
+            encoding="utf-8",
+        )
+        env = {
+            "PATH": str(bindir) + os.pathsep + (os.environ.get("PATH") or ""),
+            "PS_LOG": str(ps_log),
+            "OF_SPAWN_REGISTRY": str(registry),
+        }
+        import of.cli.wave as wave_mod
+
+        calls: list[str] = []
+        field_orig = of.field.spawned_child_id
+        wave_orig = wave_mod.spawned_child_id
+
+        def count_field():
+            calls.append("field")
+            return field_orig()
+
+        def count_wave():
+            calls.append("wave")
+            return wave_orig()
+
+        with mock.patch.object(of.field, "spawned_child_id", side_effect=count_field), \
+             mock.patch.object(wave_mod, "spawned_child_id", side_effect=count_wave):
+            patched = run_of(
+                tmp, "patch", "--constraints-add", "batch guard", extra_env=env
+            )
+        self.assertEqual(patched.returncode, 0, patched.stdout + patched.stderr)
+        ps_calls = (
+            ps_log.read_text(encoding="utf-8").splitlines() if ps_log.is_file() else []
+        )
+        self.assertLessEqual(len(ps_calls), 1, ps_calls)
+        self.assertLessEqual(len(calls), 1, calls)
+        if sys.platform == "darwin":
+            self.assertEqual(len(ps_calls), 1, ps_calls)
+
+    def test_registry_ancestor_still_refused_with_batch_table(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-guard-reg-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        init = run_of(tmp, "init", "--mission", "guard", "--phase", "build")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        registry = tmp / "registry.json"
+        helper = tmp / "helper.py"
+        helper.write_text(
+            "import os, subprocess, sys\n"
+            f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+            "from of.field import register_spawned_child\n"
+            "register_spawned_child(os.getpid(), 'reg-kid', session=False)\n"
+            "env = dict(os.environ)\n"
+            "env.pop('OF_CHILD', None)\n"
+            "env['OF_NO_UPDATE_CHECK'] = '1'\n"
+            f"env['OF_SPAWN_REGISTRY'] = {str(registry)!r}\n"
+            f"r = subprocess.run([sys.executable, {str(OF_PY)!r}, 'patch', "
+            f"'--constraints-add', 'hijack'], cwd={str(tmp)!r}, env=env, "
+            "capture_output=True, text=True)\n"
+            "sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)\n"
+            "sys.exit(r.returncode)\n",
+            encoding="utf-8",
+        )
+        env = {
+            **{k: v for k, v in os.environ.items()
+               if k not in ("OF_CHILD", "OF_HANDOFF_CHILD", "OF_FIELD")},
+            "OF_NO_UPDATE_CHECK": "1",
+            "OF_SPAWN_REGISTRY": str(registry),
+        }
+        refused = subprocess.run(
+            [sys.executable, str(helper)], cwd=tmp, capture_output=True,
+            text=True, env=env, timeout=60,
+        )
+        self.assertNotEqual(refused.returncode, 0, refused.stdout + refused.stderr)
+        self.assertIn("child-forge", refused.stderr)
+        self.assertIn("OF_CHILD=reg-kid", refused.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

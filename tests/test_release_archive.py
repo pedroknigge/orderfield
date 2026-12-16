@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""PUBLISH.md release assets: git archive VERSION must match the committed tree."""
+"""PUBLISH.md release assets: git archive VERSION must match the released tree.
+
+The release tarball comes from the tag commit. Before the leader commits a
+release bump, a dirty worktree with a new VERSION still has to prove the
+release archive builds and installs green, so the tests snapshot the worktree
+through a temporary git index (never touching HEAD or the real index). A clean
+tree whose VERSION differs from HEAD still fails: commit the release first.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -32,9 +39,41 @@ def run(cwd: Path, *args: str, env: dict | None = None) -> subprocess.CompletedP
     )
 
 
-def git_release_archive_gz(version: str) -> bytes:
+def _git_output(*args: str, env: dict | None = None) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout.strip()
+
+
+def release_treeish() -> str:
+    """HEAD when it matches VERSION; otherwise a tree snapshot of a dirty release prep."""
     if not (ROOT / ".git").is_dir():
         raise unittest.SkipTest("not a git checkout")
+    ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    head_ver = _git_output("show", "HEAD:VERSION")
+    if head_ver == ver:
+        return "HEAD"
+    status = _git_output("status", "--porcelain")
+    if not status:
+        raise AssertionError(
+            f"clean tree VERSION {ver} != HEAD VERSION {head_ver}; commit the release"
+        )
+    tmp = Path(tempfile.mkdtemp(prefix="of-release-index-"))
+    try:
+        env = {**os.environ, "GIT_INDEX_FILE": str(tmp / "index")}
+        _git_output("read-tree", "HEAD", env=env)
+        _git_output("add", "-A", env=env)
+        return _git_output("write-tree", env=env)
+    finally:
+        shutil.rmtree(tmp, True)
+
+
+def git_release_archive_gz(version: str, treeish: str) -> bytes:
     prefix = f"orderfield-{version}/"
     proc = subprocess.run(
         [
@@ -42,7 +81,7 @@ def git_release_archive_gz(version: str) -> bytes:
             "archive",
             "--format=tar",
             f"--prefix={prefix}",
-            "HEAD",
+            treeish,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -63,13 +102,14 @@ class ReleaseArchivePin(unittest.TestCase):
     def test_git_archive_version_matches_version_file(self) -> None:
         ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         prefix = f"orderfield-{ver}/"
+        treeish = release_treeish()
         proc = subprocess.run(
             [
                 "git",
                 "archive",
                 "--format=tar",
                 f"--prefix={prefix}",
-                "HEAD",
+                treeish,
             ],
             cwd=ROOT,
             capture_output=True,
@@ -85,7 +125,7 @@ class ReleaseArchivePin(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="of-release-head-"))
         self.addCleanup(shutil.rmtree, tmp, True)
         archive = tmp / f"orderfield-{ver}.tar.gz"
-        archive.write_bytes(git_release_archive_gz(ver))
+        archive.write_bytes(git_release_archive_gz(ver, release_treeish()))
         script = tmp / "install.sh"
         shutil.copy(INSTALL, script)
         archive_digest = hashlib.sha256(archive.read_bytes()).hexdigest()

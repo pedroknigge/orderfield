@@ -5257,5 +5257,138 @@ class SpawnPidLiveness(unittest.TestCase):
         self.assertIn("do not claim done", of.LiveQuietStuck.DETAIL)
 
 
+SCOPE_RO_AGENT = r"""#!{python}
+import hashlib, json, os, pathlib
+root = pathlib.Path.cwd()
+kid = os.environ["OF_CHILD"]
+pkt = json.loads((root / ".orderfield/waves/001/packets" / (kid + ".json")).read_text())
+touch = os.environ.get("FAKE_TOUCH", "")
+if touch == "dirty":
+    (root / "README.md").write_text("churned while explorer ran\n", encoding="utf-8")
+elif touch == "new":
+    (root / "new-product.txt").write_text("hijack\n", encoding="utf-8")
+result = root / pkt["scratch_dir"] / "notes.md"
+result.parent.mkdir(parents=True, exist_ok=True)
+result.write_text("mapped " + kid + "\n", encoding="utf-8")
+sha = hashlib.sha256(result.read_bytes()).hexdigest()
+ev = "mapped scratch " + kid + "\nartifact_sha: " + sha
+res = {k: pkt[k] for k in (
+    "packet_id", "packet_hash", "order_id", "order_rev", "wave", "child_id", "role"
+)}
+res.update({
+    "status": "done",
+    "result_ref": str(result.relative_to(root)),
+    "residual": {"wants_to_change": [], "evidence": ev, "proposed_patch": None},
+    "metrics": {"uncertainty": 0.1, "divergence": 0.0, "tool_failures": 0, "novelty": False},
+})
+out = root / pkt["residual_path"]
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(json.dumps(res), encoding="utf-8")
+"""
+
+
+class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
+    """SCL-007 #464: a pre-dirty worktree does not INVALID a read-only explorer."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-ro-dirty-"))
+        self.aux = Path(tempfile.mkdtemp(prefix="of-ro-dirty-aux-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(shutil.rmtree, self.aux, True)
+        (self.tmp / "README.md").write_text("base\n", encoding="utf-8")
+        git = ["git", "-c", "user.email=a@b.invalid", "-c", "user.name=t",
+               "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(git + args, cwd=self.tmp, check=True, capture_output=True)
+        self.git = git
+        self.agent = self.aux / "agent.py"
+        self.agent.write_text(
+            SCOPE_RO_AGENT.replace("{python}", sys.executable), encoding="utf-8"
+        )
+        self.agent.chmod(0o755)
+        init = run_of(self.tmp, "init", "--mission", "ro", "--phase", "build")
+        self.assertEqual(init.returncode, 0, init.stderr)
+
+    def _pack_and_spawn(self, touch: str) -> subprocess.CompletedProcess[str]:
+        (self.tmp / "README.md").write_text("dirty before baseline\n", encoding="utf-8")
+        packed = run_of(
+            self.tmp, "pack", "--slice", "probe", "--role", "explorer",
+            "--child-id", "e1",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        return run_of(
+            self.tmp, "spawn", "--adapter", "generic",
+            "--packet", ".orderfield/waves/001/packets/e1.json",
+            extra_env={
+                "OF_AGENT": str(self.agent),
+                "OF_SPAWN_ENV": "FAKE_TOUCH",
+                "FAKE_TOUCH": touch,
+                "OF_SPAWN_REGISTRY": str(self.aux / "registry.json"),
+            },
+        )
+
+    def test_unchanged_dirty_baseline_collects(self) -> None:
+        spawned = self._pack_and_spawn("")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 0, collected.stdout + collected.stderr)
+        self.assertIn("ok=1 invalid=0", collected.stdout)
+
+    def test_dirty_baseline_path_churn_is_violation_even_read_only(self) -> None:
+        spawned = self._pack_and_spawn("dirty")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
+        self.assertIn("rule=ScopeWrite", collected.stdout)
+        self.assertIn("README.md", collected.stdout)
+
+    def test_new_product_path_from_read_only_still_invalid(self) -> None:
+        spawned = self._pack_and_spawn("new")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
+        self.assertIn("rule=ScopeWrite", collected.stdout)
+        self.assertIn("new-product.txt", collected.stdout)
+
+
+class SpawnDryRunPreservesRealRecord(unittest.TestCase):
+    """Dogfood: spawn --dry-run never overwrites a real record or drops session_id."""
+
+    def test_dry_run_keeps_settled_record_bytes(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-dry-record-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        init = run_of(tmp, "init", "--mission", "dry", "--phase", "build")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        packed = run_of(
+            tmp, "pack", "--slice", "probe", "--role", "explorer", "--child-id", "e1"
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        meta_path = tmp / ".orderfield/waves/001/spawns/e1.json"
+        meta_path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "child_id": "e1",
+            "adapter": "claude",
+            "started_at": "2026-01-01T00:00:00Z",
+            "ended_at": "2026-01-01T00:01:00Z",
+            "outcome": "ok",
+            "ok": True,
+            "exit": 0,
+            "session_id": "ses_keep_me",
+        }
+        meta_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        before = meta_path.read_bytes()
+        for dry in ("--dry-run",):
+            preview = run_of(
+                tmp, "spawn", "--adapter", "claude", "--packet",
+                ".orderfield/waves/001/packets/e1.json", dry,
+            )
+            self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
+            self.assertIn("dry-run argv:", preview.stdout)
+        self.assertEqual(meta_path.read_bytes(), before)
+        landed = json.loads(meta_path.read_text(encoding="utf-8"))
+        self.assertEqual(landed.get("outcome"), "ok")
+        self.assertEqual(landed.get("session_id"), "ses_keep_me")
+
+
 if __name__ == "__main__":
     unittest.main()

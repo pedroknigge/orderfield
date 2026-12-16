@@ -32,10 +32,10 @@ class SkillHalfLife(unittest.TestCase):
     def copy_surface(self, tmp: Path, *, script: bool = False) -> None:
         for rel in (
             SkillSurface.CORE,
-            SkillSurface.APPENDIX,
             SkillSurface.ALIAS,
             SkillSurface.CHILD,
             SkillSurface.HALF_LIFE,
+            *SkillSurface.appendix_pages(ROOT),
         ):
             dest = tmp / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -63,7 +63,7 @@ class SkillHalfLife(unittest.TestCase):
         )
         self.assertEqual(
             SkillSurface.labeled_int(fixture, "bound_bytes"),
-            SkillSurface.path(ROOT, SkillSurface.APPENDIX).stat().st_size,
+            SkillSurface.appendix_bytes(ROOT),
         )
         self.assertEqual(SkillSurface.labeled_int(fixture, "bed_markers"), after)
         lines, warn = SkillSurface.doctor_lines(ROOT)
@@ -227,6 +227,36 @@ class SkillHalfLife(unittest.TestCase):
         self.assertNotIn("appendix     WARN", proc.stdout)
         self.assertIn("doctor        ok", proc.stdout)
         self.assertNotIn("doctor        FAIL", proc.stdout)
+
+
+    def test_each_verb_reads_at_most_30kb(self) -> None:
+        self.assertEqual(SkillSurface.errors(ROOT), [])
+        for verb in SkillSurface.VERB_ROUTES:
+            with self.subTest(verb=verb):
+                self.assertLessEqual(
+                    SkillSurface.verb_load_bytes(ROOT, verb),
+                    SkillSurface.APPENDIX_MAX_BYTES,
+                )
+        sizes = SkillSurface.verb_bytes(ROOT)
+        self.assertEqual(set(sizes), set(SkillSurface.VERB_FILES))
+        self.assertTrue(all(0 < size <= SkillSurface.APPENDIX_MAX_BYTES for size in sizes.values()))
+
+    def test_index_routes_each_verb_file(self) -> None:
+        index = SkillSurface.text(ROOT, SkillSurface.APPENDIX)
+        for name, rel in SkillSurface.VERB_FILES.items():
+            self.assertIn(f"verbs/{name}.md", index)
+            self.assertTrue((ROOT / rel).is_file(), rel)
+            self.assertIn(name, SkillSurface.verb_text(ROOT, name).casefold())
+
+    def test_grown_verb_file_fails_verb_budget(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-verb-budget-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.copy_surface(tmp)
+        pack = tmp / SkillSurface.VERB_FILES["pack"]
+        pack.write_text("x" * (SkillSurface.APPENDIX_MAX_BYTES + 1), encoding="utf-8")
+        errors = SkillSurface.verb_errors(tmp)
+        self.assertTrue(any("budget" in item for item in errors), errors)
+        self.assertTrue(any("pack" in item for item in errors), errors)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
 from of.pack import validate_residual_for_packet  # noqa: E402
+from skill_surface import SkillSurface  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
 DONE = ROOT / "assets" / "fixtures" / "residual.done.json"
@@ -83,12 +84,14 @@ class ResidualChannelUnit(unittest.TestCase):
     def test_leader_docs_name_residual_invalid_next(self) -> None:
         """A leader who sees outcome=residual_invalid gets a named next."""
         for rel in ("references/skill-appendix.md", "references/adapters.md"):
-            body = (ROOT / rel).read_text(encoding="utf-8")
+            body = (
+                SkillSurface.appendix(ROOT)
+                if rel == "references/skill-appendix.md"
+                else (ROOT / rel).read_text(encoding="utf-8")
+            )
             self.assertIn("residual_invalid", body, rel)
             self.assertIn("REPAIR", body, rel)
-        appendix = (ROOT / "references" / "skill-appendix.md").read_text(
-            encoding="utf-8"
-        )
+        appendix = SkillSurface.appendix(ROOT)
         self.assertIn("outcome=residual_invalid", appendix)
 
 

@@ -120,6 +120,94 @@ def _proc_stat_fields(pid: int) -> list[str] | None:
         return None
 
 
+
+def _read_linux_process_table() -> dict[int, tuple[int, str | None]] | None:
+    """One /proc pass: pid -> (ppid, starttime token). None when no /proc."""
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return None
+    table: dict[int, tuple[int, str | None]] = {}
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        fields = _proc_stat_fields(pid)
+        if fields is None:
+            continue
+        try:
+            table[pid] = (int(fields[1]), str(fields[19]))
+        except (IndexError, ValueError):
+            continue
+    return table
+
+
+def _read_ps_process_table() -> dict[int, tuple[int, str | None]]:
+    """One batch ps for every process: pid -> (ppid, C-locale UTC lstart)."""
+    env = dict(os.environ)
+    env.update({"LC_ALL": "C", "LANG": "C", "TZ": "UTC"})
+    try:
+        proc = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,lstart="],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    table: dict[int, tuple[int, str | None]] = {}
+    for line in (proc.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) < 7:
+            continue
+        try:
+            pid = int(parts[0])
+            ppid = int(parts[1])
+        except ValueError:
+            continue
+        table[pid] = (ppid, " ".join(parts[2:7]))
+    return table
+
+
+def process_table() -> dict[int, tuple[int, str | None]]:
+    """Whole-process ancestry snapshot, cached per command invocation.
+
+    Linux reads /proc in one pass; other hosts run one batch ``ps``.
+    Cached in the WAL read cache when a command scope is active so child-forge
+    checks do not spawn one probe per ancestor or per guard call.
+    """
+    if _read_scope_active_local():
+        from of.wal import read_cache_get, read_cache_set
+
+        cached = read_cache_get(("process_table",), _TABLE_MISSING)
+        if cached is not _TABLE_MISSING:
+            return cached
+    table = _read_linux_process_table()
+    if table is None:
+        table = _read_ps_process_table()
+    if _read_scope_active_local():
+        from of.wal import read_cache_set
+
+        read_cache_set(("process_table",), table)
+    return table
+
+
+_TABLE_MISSING = object()
+
+
+def _read_scope_active_local() -> bool:
+    try:
+        from of.wal import read_scope_active
+
+        return bool(read_scope_active())
+    except Exception:
+        return False
+
+
 def _proc_ppid(pid: int) -> int:
     fields = _proc_stat_fields(pid)
     if fields is not None:

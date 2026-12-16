@@ -15,6 +15,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
 import of.cli.issue_cmd as ops  # noqa: E402
+from skill_surface import SkillSurface  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
 SKILL = ROOT / "SKILL.md"
@@ -310,7 +311,7 @@ class SkillIssueConfirm(unittest.TestCase):
     def test_core_alias_appendix_teach_confirm_not_dry_run(self) -> None:
         skill = SKILL.read_text(encoding="utf-8")
         alias = ALIAS.read_text(encoding="utf-8")
-        appendix = APPENDIX.read_text(encoding="utf-8")
+        appendix = SkillSurface.appendix(ROOT)
         for body, name in (
             (skill, "SKILL.md"),
             (appendix, "references/skill-appendix.md"),
@@ -340,7 +341,7 @@ class SkillIssueBodyFileLeader(unittest.TestCase):
     def test_core_alias_appendix_name_leader_draft(self) -> None:
         skill = SKILL.read_text(encoding="utf-8")
         alias = ALIAS.read_text(encoding="utf-8")
-        appendix = APPENDIX.read_text(encoding="utf-8")
+        appendix = SkillSurface.appendix(ROOT)
         for body, name in (
             (skill, "SKILL.md"),
             (appendix, "references/skill-appendix.md"),

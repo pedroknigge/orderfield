@@ -381,5 +381,250 @@ class ClosedFieldArchiveHint(unittest.TestCase):
         self.assertNotIn(f"of gc --archive-field {fid}", listed_after.stdout)
 
 
+class HotPathCutTests(unittest.TestCase):
+    def setUp(self) -> None:
+        ops_clear_field_home()
+
+    def tearDown(self) -> None:
+        ops_clear_field_home()
+
+    def test_newest_mtime_never_spawns_git_subprocess(self) -> None:
+        import of.field as field_mod
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-mtime-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        target = tmp / "scratch" / "c1"
+        target.mkdir(parents=True)
+        (target / "PULSE").write_text("2026-12-16T00:00:00Z working\n", encoding="utf-8")
+        with patch(
+            "of.field.subprocess.run", side_effect=AssertionError("git subprocess")
+        ):
+            found = field_mod.newest_mtime(target)
+        self.assertIsNotNone(found)
+        self.assertEqual(found[1], "PULSE")
+
+    def test_wal_snapshot_cache_is_per_invocation_and_write_invalidates(self) -> None:
+        import of.field as field_mod
+        import of.wal as wal_mod
+
+        tmp = make_field()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        home = tmp / ".orderfield"
+        field_mod.set_field_home(home)
+        real_read = wal_mod._read_manifest
+        calls = 0
+
+        def counting(gen_dir, digest=None):
+            nonlocal calls
+            calls += 1
+            return real_read(gen_dir, digest)
+
+        with patch.object(wal_mod, "_read_manifest", side_effect=counting):
+            first = wal_mod.committed_bytes(tmp, "ORDER.json")
+            second = wal_mod.committed_bytes(tmp, "ORDER.json")
+            self.assertIsNotNone(first)
+            self.assertEqual(first, second)
+            self.assertEqual(calls, 1, "manifest read was not cached per invocation")
+            with wal_mod.field_generation(tmp):
+                wal_mod.dump_text(home / "PHASE.md", "phase after write\n")
+            third = wal_mod.committed_bytes(tmp, "PHASE.md")
+            self.assertEqual(third, b"phase after write\n")
+            after_write = calls
+            self.assertGreaterEqual(calls, 2, "write did not invalidate the snapshot")
+            fourth = wal_mod.committed_bytes(tmp, "PHASE.md")
+            self.assertEqual(fourth, third)
+            self.assertEqual(calls, after_write, "post-write snapshot was not cached")
+
+    def test_packed_children_and_verdicts_are_read_once_per_command(self) -> None:
+        import of.field as field_mod
+        import of.pack as pack_mod
+
+        tmp = make_field()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pack_child(tmp, "c1")
+        home = tmp / ".orderfield"
+        field_mod.set_field_home(home)
+        token = field_mod.begin_read_command()
+        try:
+            real_load = pack_mod.load_packet
+            loads: list[Path] = []
+
+            def count_load(path):
+                loads.append(Path(path))
+                return real_load(path)
+
+            with patch.object(pack_mod, "load_packet", side_effect=count_load):
+                first = pack_mod.packed_children(tmp, 1)
+                second = pack_mod.packed_children(tmp, 1)
+            self.assertEqual([p["child_id"] for p in first], ["c1"])
+            self.assertEqual(len(second), 1)
+            self.assertEqual(len(loads), 1, "packed_children re-read the packet")
+            packet = first[0]
+            with patch.object(
+                field_mod, "child_pulse_age", wraps=field_mod.child_pulse_age
+            ) as age:
+                v1 = field_mod.child_pulse_verdict(tmp, packet, time.time())
+                v2 = field_mod.child_pulse_verdict(tmp, packet, time.time())
+            self.assertEqual(v1, "PACKED")
+            self.assertEqual(v2, "PACKED")
+            self.assertEqual(age.call_count, 1, "verdict recomputed in command")
+            calls_before = len(loads)
+            pack_mod.require_packet_artifact_paths(tmp, packet)
+            with patch.object(
+                pack_mod, "safe_relative_path", side_effect=AssertionError("rechecked")
+            ):
+                pack_mod.require_packet_artifact_paths(tmp, packet)
+            self.assertEqual(len(loads), calls_before)
+        finally:
+            field_mod.end_read_command(token)
+        # Outside a command the cache is inert; a fresh call loads again.
+        real_load = pack_mod.load_packet
+        loads = []
+
+        def count_load_outer(path):
+            loads.append(Path(path))
+            return real_load(path)
+
+        with patch.object(pack_mod, "load_packet", side_effect=count_load_outer):
+            pack_mod.packed_children(tmp, 1)
+        self.assertEqual(len(loads), 1)
+
+    def test_write_field_bytes_pins_dir_fd_across_symlink_swap(self) -> None:
+        import of.fs as fs_mod
+        import of.field as field_mod
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-dirfd-race-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        base = tmp / ".orderfield"
+        work = base / "work"
+        work.mkdir(parents=True)
+        real_work = base / "work-real"
+        outside = tmp / "outside"
+        outside.mkdir()
+        target = work / "final.txt"
+        real_open = os.open
+        swapped = False
+
+        def racing_open(path, flags, mode=0o777, *, dir_fd=None):
+            nonlocal swapped
+            fd = real_open(path, flags, mode, dir_fd=dir_fd)
+            if str(path) == "work" and dir_fd is not None and not swapped:
+                os.rename(work, real_work)
+                os.symlink(outside, work)
+                swapped = True
+            return fd
+
+        with patch("of.fs.os.open", side_effect=racing_open):
+            leaf = field_mod.write_field_bytes(base, target, b"payload\n")
+        self.assertTrue(swapped, "race injection did not fire")
+        self.assertTrue(work.is_symlink())
+        self.assertFalse((outside / "final.txt").exists())
+        self.assertEqual((real_work / "final.txt").read_bytes(), b"payload\n")
+        self.assertEqual(leaf, target)
+
+    def test_resume_compact_text_is_bounded_with_action_rows(self) -> None:
+        from of.cli import ops as ops_mod
+
+        flying = [
+            {"child_id": f"c{i:02d}", "scratch_dir": f".orderfield/work/scratch/c{i:02d}"}
+            for i in range(1, 51)
+        ]
+        rows = {
+            f"c{i:02d}": {
+                "child_id": f"c{i:02d}",
+                "packet": f".orderfield/waves/001/packets/c{i:02d}.json",
+                "state": "live_spawn",
+                "residual": "MISSING",
+                "scratch": True,
+                "lease": "none",
+                "spawn": "none",
+            }
+            for i in range(1, 51)
+        }
+        plan = {
+            "action": "hold",
+            "reason_code": "in_flight",
+            "label": "HOLD",
+            "detail": "continue existing packets; do not repack",
+            "protocol_hint": "wait",
+            "targets": [
+                {"child_id": f"c{i:02d}", "packet": f".orderfield/w/{i}.json", "argv": []}
+                for i in range(1, 51)
+            ],
+            "inputs_digest": "0" * 64,
+            "drift": [],
+            "children": list(rows.values()),
+            "flying": flying,
+            "closed": False,
+        }
+        order = {
+            "id": "ord_deadbeef",
+            "rev": 1,
+            "phase": "build",
+            "mission": "scale test",
+            "spec_closed": False,
+        }
+        state = {"wave": 1, "last_regime": "hold", "spawn_blocked": False}
+        session = {"last_cmd": "pack"}
+        verdicts = {f"c{i:02d}": "ALIVE" for i in range(1, 51)}
+        text = ops_mod._resume_compact_text(
+            order=order,
+            state=state,
+            wave=1,
+            session=session,
+            plan=plan,
+            flying=flying,
+            completed=[],
+            verdicts=verdicts,
+            rows=rows,
+            homes=[],
+            packets=flying,
+            ac_label="yes",
+            ac_detail="go",
+            repaired=[],
+            closed=False,
+            now=time.time(),
+            home_rel=".orderfield",
+        )
+        self.assertLessEqual(len(text.encode("utf-8")), 4096)
+        for i in range(1, 51):
+            self.assertIn(f"c{i:02d}", text)
+        self.assertIn("next", text)
+        self.assertIn("HOLD", text)
+        self.assertIn("of resume --json", text)
+        self.assertIn(ops_mod.InFlightSignal.speak_line(key_width=14), text)
+
+    def test_resume_text_is_compact_at_scale_and_json_keeps_detail(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-hotpath-compact-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        init = run_of(
+            tmp,
+            "init",
+            "--mission",
+            "compact scale",
+            "--phase",
+            "build",
+            "--agent-band",
+            "10-50",
+            extra_env={"HOME": str(tmp / "home")},
+        )
+        self.assertEqual(init.returncode, 0, init.stdout + init.stderr)
+        for i in range(1, 12):
+            pack_child(tmp, f"c{i:02d}")
+        text = run_of(tmp, "resume")
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertLessEqual(len(text.stdout.encode("utf-8")), 4096)
+        self.assertIn("in_flight     11", text.stdout)
+        self.assertIn("next", text.stdout)
+        for i in range(1, 12):
+            self.assertIn(f"c{i:02d}", text.stdout)
+        machine = run_of(tmp, "resume", "--json")
+        self.assertEqual(machine.returncode, 0, machine.stderr)
+        doc = json.loads(machine.stdout)
+        self.assertEqual(len(doc["children"]), 11)
+        self.assertEqual(len(doc["pulse_verdicts"]), 11)
+        self.assertEqual(len(doc["targets"]), 11)
+
+
 if __name__ == "__main__":
     unittest.main()

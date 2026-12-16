@@ -912,6 +912,16 @@ def _check_restore_options(parser: argparse.ArgumentParser, args: argparse.Names
 
 
 def _dispatch() -> None:
+    from of.wal import begin_read_command, end_read_command
+
+    token = begin_read_command()
+    try:
+        _dispatch_command()
+    finally:
+        end_read_command(token)
+
+
+def _dispatch_command() -> None:
     parser = build_parser()
     args = parser.parse_args()
     set_json_events(bool(getattr(args, "json", False)))

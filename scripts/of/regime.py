@@ -1950,7 +1950,12 @@ class PlanIngress:
 
     @staticmethod
     def baseline_path(root: Path) -> Path:
-        return of_dir(root) / "plan-baseline.json"
+        """Per-field pin baseline (canonical .orderfield/plan-baseline.json).
+
+        Lives in the active field home so a new sibling field is not blocked
+        by a previous field's stale tree-level baseline (#SCL-010).
+        """
+        return field_home(root) / "plan-baseline.json"
 
     @staticmethod
     def read_baseline(root: Path) -> list[str] | None:

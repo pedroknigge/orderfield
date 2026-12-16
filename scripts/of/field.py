@@ -55,8 +55,11 @@ from of.events import (  # noqa: F401 — kernel re-export surface
 from of.jsonutil import _read_json_object, json_payload_bytes
 from of.wal import (  # noqa: F401 — kernel re-export surface
     FieldWal,
+    begin_read_command,
+    clear_read_cache,
     dump_json,
     dump_text,
+    end_read_command,
     ensure_committed_field_view,
     field_generation,
     field_inflight_bytes,
@@ -64,6 +67,9 @@ from of.wal import (  # noqa: F401 — kernel re-export surface
     field_read_bytes,
     field_read_text,
     load_json,
+    read_cache_get,
+    read_cache_set,
+    read_scope_active,
     recover_field_wal,
     try_load_json,
     wal_current_path,
@@ -275,6 +281,7 @@ _LEGACY_FIELD_FILES = (
     "REQUIREMENTS.json",
     "PHASE.md",
     "ingest.md",
+    "plan-baseline.json",
 )
 _LEGACY_FIELD_DIRS = ("waves", "work", "spec-log", "learnings")
 # Frozen protocol keys. Terminology migration may map aliases onto these;
@@ -632,17 +639,24 @@ def list_field_homes(root: Path | None = None) -> list[tuple[str, Path, dict[str
     `.orderfield/ORDER.json` still counts when it is the only home.
     """
     root = root or find_root()
+    cache_key: Any = None
+    if read_scope_active():
+        cache_key = ("list_field_homes", str(root))
+        cached = read_cache_get(cache_key)
+        if cached is not None:
+            return list(cached)
     of = of_dir(root)
     out = list(RootStub.nested_homes(root))
     seen = {fid for fid, _home, _order in out}
-    if out:
-        return out
-    legacy = of / "ORDER.json"
-    if legacy.is_file():
-        data = _read_json_object(legacy) or {}
-        fid = str(data.get("id") or "legacy")
-        if fid not in seen:
-            out.append((fid, of, data))
+    if not out:
+        legacy = of / "ORDER.json"
+        if legacy.is_file():
+            data = _read_json_object(legacy) or {}
+            fid = str(data.get("id") or "legacy")
+            if fid not in seen:
+                out.append((fid, of, data))
+    if cache_key is not None:
+        read_cache_set(cache_key, tuple(out))
     return out
 
 
@@ -821,8 +835,22 @@ def persist_learning_source() -> str:
     return LEARNING_SOURCE_UNAUTHENTICATED
 
 
+_CHILD_FORGE_OK_KEY = ("child_forge_ok",)
+
+
+def _child_forge_verified() -> bool:
+    return bool(read_scope_active() and read_cache_get(_CHILD_FORGE_OK_KEY, False))
+
+
+def _mark_child_forge_verified() -> None:
+    if read_scope_active():
+        read_cache_set(_CHILD_FORGE_OK_KEY, True)
+
+
 def refuse_child_forge(action: str) -> None:
     """Leader-only verbs. OF_CHILD or OF_HANDOFF_CHILD cannot forge protocol or ORDER."""
+    if _child_forge_verified():
+        return
     cid = spawned_child_id()
     if cid:
         label = action if action.startswith("of ") else f"of learn {action}"
@@ -837,6 +865,7 @@ def refuse_child_forge(action: str) -> None:
             f"{label} refused while OF_HANDOFF_CHILD={handoff} (leader-only)",
             kind="child-forge",
         )
+    _mark_child_forge_verified()
 
 
 
@@ -1572,39 +1601,20 @@ class SkillVersionSkew:
 
 
 def newest_mtime(path: Path, prune: set[str] | None = None) -> tuple[float, str] | None:
-    """Newest file mtime under path, recursive. Returns (mtime, relpath) or None."""
+    """Newest file mtime under path, recursive. Returns (mtime, relpath) or None.
+
+    Scratch trees are measured with one local walk (no git subprocess per child).
+    """
     if not path.is_dir():
         return None
     skip = prune or set()
     best: tuple[float, str] | None = None
-
-    try:
-        res = subprocess.run(
-            ["git", *GIT_HARDEN, "ls-files", "-z", "-c", "-o", "--exclude-standard"],
-            cwd=path, capture_output=True, text=False, check=True
-        )
-        files = res.stdout.split(b'\0')
-        if files and files[0]:
-            for fbytes in files:
-                if not fbytes:
-                    continue
-                fname = os.fsdecode(fbytes)
-                if any(p in skip for p in fname.split('/')):
-                    continue
-                
-                f = path / fname
-                try:
-                    m = f.stat().st_mtime
-                except OSError:
-                    continue
-                if best is None or m > best[0]:
-                    best = (m, fname)
-            return best
-    except (subprocess.SubprocessError, FileNotFoundError, OSError):
-        pass
-
-    for dirpath, dirnames, filenames in os.walk(path):
-        dirnames[:] = [d for d in dirnames if d not in skip]
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in skip and not os.path.islink(os.path.join(dirpath, d))
+        ]
         for name in filenames:
             f = Path(dirpath) / name
             try:
@@ -2064,7 +2074,9 @@ class SpawnRecord:
             if path.is_file():
                 prior = load_json(path)
                 if dry_run and isinstance(prior, dict):
-                    if not prior.get("dry_run") and not SpawnRecord.settled(prior):
+                    # A dry-run preview never overwrites a real spawn record
+                    # (settled or in flight): session_id / outcome stay put.
+                    if not prior.get("dry_run"):
                         return None
                     snapshot = SpawnRecord.review_snapshot(prior)
                     if snapshot is not None:
@@ -2411,7 +2423,11 @@ class ChildState:
     def of(
         root: Path, packet: dict[str, Any], *, now: float | None = None
     ) -> dict[str, Any]:
-        from of.pack import ScratchBind, scratch_nonempty
+        from of.pack import (
+            ScratchBind,
+            _cached_physical_field_rel,
+            scratch_nonempty,
+        )
 
         clock = now if now is not None else time.time()
         cid = str(packet.get("child_id") or "?")
@@ -2478,7 +2494,7 @@ class ChildState:
             state = ChildState.PACKED
         return {
             "child_id": cid,
-            "packet": physical_field_rel(
+            "packet": _cached_physical_field_rel(
                 root, f".orderfield/waves/{wave:03d}/packets/{cid}.json"
             ),
             "state": state,
@@ -2844,19 +2860,44 @@ def snapshot_session(
     return data
 
 
-def child_pulse_age(
-    root: Path, packet: dict[str, Any], now: float
-) -> float | None:
-    """Seconds since freshest spawn/scratch evidence. None = packed-only."""
+def _pulse_signals(root: Path, packet: dict[str, Any]) -> tuple[float, ...]:
+    key = None
+    if read_scope_active():
+        key = (
+            "pulse_signals",
+            str(root),
+            str(field_home(root)),
+            str(packet.get("child_id") or ""),
+            str(packet.get("packet_hash") or ""),
+            str(packet.get("scratch_dir") or ""),
+        )
+        cached = read_cache_get(key)
+        if cached is not None:
+            return cached
     signals: list[float] = []
     started = SpawnRecord.started_ts(root, packet)
     if started is not None:
         signals.append(started)
     scratch_rel = packet.get("scratch_dir")
     if scratch_rel:
-        scratch = newest_mtime(root / physical_field_rel(root, str(scratch_rel)))
+        from of.pack import _cached_physical_field_rel
+
+        scratch = newest_mtime(
+            root / _cached_physical_field_rel(root, str(scratch_rel))
+        )
         if scratch:
             signals.append(scratch[0])
+    result = tuple(signals)
+    if key is not None:
+        read_cache_set(key, result)
+    return result
+
+
+def child_pulse_age(
+    root: Path, packet: dict[str, Any], now: float
+) -> float | None:
+    """Seconds since freshest spawn/scratch evidence. None = packed-only."""
+    signals = _pulse_signals(root, packet)
     if not signals:
         return None
     return now - max(signals)
@@ -2875,17 +2916,36 @@ def child_pulse_verdict(
     """
     from of.pack import packet_residual_missing
 
+    key = None
+    if read_scope_active():
+        key = (
+            "pulse_verdict",
+            str(root),
+            str(field_home(root)),
+            str(packet.get("child_id") or ""),
+            str(packet.get("packet_hash") or ""),
+            str(packet.get("scratch_dir") or ""),
+            stale_minutes,
+        )
+        cached = read_cache_get(key)
+        if cached is not None:
+            return cached
     meta = SpawnRecord.load(root, packet)
     if SpawnRecord.settled(meta) and packet_residual_missing(root, packet):
-        return SpawnRecord.ENDED_WITHOUT_RESIDUAL
-    age = child_pulse_age(root, packet, now)
-    if age is None:
-        return SpawnRecord.LABEL
-    return pulse_verdict(
-        age,
-        stale_minutes,
-        live_pid=SpawnRecord.live_pid(meta),
-    )
+        verdict = SpawnRecord.ENDED_WITHOUT_RESIDUAL
+    else:
+        age = child_pulse_age(root, packet, now)
+        if age is None:
+            verdict = SpawnRecord.LABEL
+        else:
+            verdict = pulse_verdict(
+                age,
+                stale_minutes,
+                live_pid=SpawnRecord.live_pid(meta),
+            )
+    if key is not None:
+        read_cache_set(key, verdict)
+    return verdict
 
 
 class EscalateUnblock:

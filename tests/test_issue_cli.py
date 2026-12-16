@@ -22,6 +22,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
 import of.cli.issue_cmd as ops  # noqa: E402
+from skill_surface import SkillSurface  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
 EVENTS = ROOT / "docs" / "events.md"
@@ -1178,9 +1179,7 @@ class SkillIssueSearch(unittest.TestCase):
     def test_core_alias_appendix_teach_search_lists_open(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
-        appendix = (ROOT / "references" / "skill-appendix.md").read_text(
-            encoding="utf-8"
-        )
+        appendix = SkillSurface.appendix(ROOT)
         slave = (ROOT / "CHILD.md").read_text(encoding="utf-8")
         for body, name in (
             (skill, "SKILL.md"),

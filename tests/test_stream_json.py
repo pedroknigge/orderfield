@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402  — shipped kernel, not a copy
+from skill_surface import SkillSurface  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
 
@@ -498,9 +499,7 @@ class StreamJsonPulseSkill(unittest.TestCase):
         self.assertIn("stream-json", skill_fold)
         self.assertIn("same scratch", skill_fold)
         self.assertIn("streaming-json", skill_fold)
-        appendix = (ROOT / "references" / "skill-appendix.md").read_text(
-            encoding="utf-8"
-        )
+        appendix = SkillSurface.appendix(ROOT)
         self.assertIn("streaming-json", appendix)
 
 

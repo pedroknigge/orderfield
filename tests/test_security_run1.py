@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -162,6 +163,76 @@ class ScopeRevert(unittest.TestCase):
             self.assertTrue(_unsafe_revert_rel(bad), bad)
         for ok in ("app.py", "src/mod.py", "vendor/sub/"):
             self.assertFalse(_unsafe_revert_rel(ok), ok)
+
+
+class ScopeWriteConfigSemantics(unittest.TestCase):
+    """SCL-003: ScopeWrite keeps git's own config scope resolution."""
+
+    def setUp(self) -> None:
+        from of.pack import ScopeWrite
+
+        self.sw = ScopeWrite
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-cfg-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        subprocess.run(
+            ["git", "init", "-q"], cwd=self.repo, check=True, capture_output=True
+        )
+        self.home = self.tmp / "home"
+        (self.home / "dotfiles").mkdir(parents=True)
+
+    def _patch_env(self, **extra: str):
+        env = {
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.home / ".config"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        env.update(extra)
+        return mock.patch.dict(os.environ, env)
+
+    def _assert_operator_moves(self, target: Path, label: str) -> None:
+        target.write_text("[core]\n\thooksPath = /tmp/a\n", encoding="utf-8")
+        before = self.sw.snapshot(self.repo)
+        self.assertIsNotNone(before)
+        self.assertIn(label, before["operator"])
+        target.write_text("[core]\n\thooksPath = /tmp/b\n", encoding="utf-8")
+        after = self.sw.snapshot(self.repo)
+        self.assertEqual(self.sw.changed(self.repo, before, after), [])
+        self.assertEqual(self.sw._operator_changed(before, after), [label])
+
+    def test_git_config_global_hookspath_is_fingerprinted(self) -> None:
+        cfg = self.home / "env-gitconfig"
+        with self._patch_env(GIT_CONFIG_GLOBAL=str(cfg)):
+            os.environ.pop("GIT_CONFIG_SYSTEM", None)
+            self._assert_operator_moves(cfg, "~/env-gitconfig")
+
+    def test_git_config_system_hookspath_is_fingerprinted(self) -> None:
+        cfg = self.home / "sys-gitconfig"
+        with self._patch_env(GIT_CONFIG_SYSTEM=str(cfg)):
+            os.environ.pop("GIT_CONFIG_NOSYSTEM", None)
+            os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            self._assert_operator_moves(cfg, "~/sys-gitconfig")
+
+    def test_dot_gitconfig_symlink_is_read(self) -> None:
+        target = self.home / "dotfiles" / "gitconfig"
+        (self.home / ".gitconfig").symlink_to(target)
+        with self._patch_env():
+            os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            os.environ.pop("GIT_CONFIG_SYSTEM", None)
+            self._assert_operator_moves(target, "~/dotfiles/gitconfig")
+
+    def test_include_if_gitdir_is_read(self) -> None:
+        included = self.home / "dotfiles" / "included.gitconfig"
+        pattern = self.repo.resolve().as_posix().rstrip("/") + "/"
+        (self.home / ".gitconfig").write_text(
+            f'[includeIf "gitdir:{pattern}"]\n\tpath = {included}\n',
+            encoding="utf-8",
+        )
+        with self._patch_env():
+            os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            os.environ.pop("GIT_CONFIG_SYSTEM", None)
+            self._assert_operator_moves(included, "~/dotfiles/included.gitconfig")
 
 
 class WalHmac(unittest.TestCase):

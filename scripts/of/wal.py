@@ -12,6 +12,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import threading
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -88,6 +89,91 @@ _WAL_SNAPSHOT_NAMES = frozenset(
     }
 )
 _wal_read_current: ContextVar[bool] = ContextVar("of_wal_read_current", default=False)
+_READ_CACHE: ContextVar[dict[str, Any] | None] = ContextVar("of_read_cache", default=None)
+_READ_SCOPE: ContextVar[bool] = ContextVar("of_read_scope", default=False)
+_SNAPSHOT_LOCK = threading.RLock()
+_CACHE_SENTINEL = object()
+
+
+def _read_cache() -> dict[str, Any]:
+    cache = _READ_CACHE.get()
+    if cache is None:
+        cache = {}
+        _READ_CACHE.set(cache)
+    return cache
+
+
+def clear_read_cache() -> None:
+    """Drop every cached WAL snapshot / read-path memo after a write."""
+    cache = _READ_CACHE.get()
+    if cache is not None:
+        cache.clear()
+
+
+def begin_read_command() -> Any:
+    """Start a command-scoped read cache. Returns a token for end_read_command.
+
+    Nested command scopes reuse the outer cache so one invocation has one
+    snapshot even when dispatch and the verb both establish a scope.
+    """
+    if _READ_SCOPE.get():
+        return None
+    token = (_READ_SCOPE.set(True), _READ_CACHE.set({}))
+    return token
+
+
+def end_read_command(token: Any) -> None:
+    if token is None:
+        return
+    scope_token, cache_token = token
+    try:
+        cur = _READ_CACHE.get()
+        if cur is not None:
+            cur.clear()
+    finally:
+        _READ_CACHE.reset(cache_token)
+        _READ_SCOPE.reset(scope_token)
+
+
+def read_scope_active() -> bool:
+    return _READ_SCOPE.get()
+
+
+def read_cache_get(key: Any, default: Any = None) -> Any:
+    return _read_cache().get(key, default)
+
+
+def read_cache_set(key: Any, value: Any) -> None:
+    _read_cache()[key] = value
+
+
+def read_cache_pop(key: Any, default: Any = None) -> Any:
+    return _read_cache().pop(key, default)
+
+
+def _stat_sig(path: Path) -> tuple[int, int, int, int, int] | None:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_ctime_ns,
+        stat.S_IFMT(st.st_mode),
+    )
+
+
+def _leader_key_sig(root: Path | None) -> tuple[Any, ...]:
+    env = (os.environ.get(LeaderKey.KEY_ENV) or "").strip()
+    if env:
+        return ("env", env)
+    return ("file", _stat_sig(LeaderKey.path(root)))
+
+
+def _file_valid_sig(sig: tuple[int, int, int, int, int] | None) -> bool:
+    return sig is not None and stat.S_ISREG(sig[4])
 
 
 def try_load_json(path: Path) -> tuple[Any | None, str | None]:
@@ -138,6 +224,7 @@ def dump_json(path: Path, data: Any, skip_dir_fsync: bool = False) -> None:
     if ctx is not None and ctx.capture(path, data):
         return
     dump_bytes(path, json_payload_bytes(data), skip_dir_fsync=skip_dir_fsync)
+    clear_read_cache()
 
 
 def dump_text(path: Path, text: str, skip_dir_fsync: bool = False) -> None:
@@ -147,6 +234,7 @@ def dump_text(path: Path, text: str, skip_dir_fsync: bool = False) -> None:
     if ctx is not None and ctx.capture(path, payload):
         return
     dump_bytes(path, payload, skip_dir_fsync=skip_dir_fsync)
+    clear_read_cache()
 
 
 _WAL_CTX: ContextVar[Any] = ContextVar("of_wal", default=None)
@@ -169,6 +257,7 @@ def _fsync_dir(path: Path, *, full: bool = False) -> None:
 
 def _write_synced(path: Path, payload: bytes, *, full: bool = False) -> None:
     """tmp + fsync + replace. full=True is the publish barrier (MANIFEST/CURRENT)."""
+    clear_read_cache()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
@@ -345,8 +434,24 @@ def _field_view_bytes(path: Path) -> tuple[bool, bytes | None]:
     Live materialization is a cache/tamper signal and must not override them.
     """
     try:
-        home = field_home().resolve()
-        rel = path.resolve().relative_to(home).as_posix()
+        home_raw = field_home()
+        home_key = ("home_resolved", str(home_raw))
+        home = read_cache_get(home_key)
+        if home is None:
+            home = home_raw.resolve()
+            read_cache_set(home_key, home)
+        rel_key = ("view_rel", str(home), str(path))
+        rel_entry = read_cache_get(rel_key)
+        if rel_entry is not None:
+            rel = rel_entry
+        else:
+            try:
+                rel = path.resolve().relative_to(home).as_posix()
+            except (OSError, ValueError):
+                rel = None
+            read_cache_set(rel_key, rel)
+        if rel is None:
+            return False, None
     except (OSError, ValueError):
         return False, None
     if rel == WAL_DIRNAME or rel.startswith(WAL_DIRNAME + "/"):
@@ -412,15 +517,56 @@ def _seq(meta: Any) -> int | None:
     return value
 
 
+def _gen_parent_safe(gen_dir: Path, rel: str) -> bool:
+    parent = Path(rel).parent
+    parent_key = parent.as_posix()
+    key = ("gen_parent_safe", str(gen_dir), parent_key)
+    cached = read_cache_get(key, None)
+    if cached is not None:
+        return bool(cached)
+    target = gen_dir if parent_key in ("", ".") else gen_dir / parent
+    ok = _symlink_component(gen_dir, target) is None
+    read_cache_set(key, ok)
+    return ok
+
+
 def _verified_bytes(gen_dir: Path, rel: str, digest: str) -> bytes | None:
     path = gen_dir / rel
-    try:
-        if _symlink_component(gen_dir, path) or not path.is_file():
-            return None
-        raw = path.read_bytes()
-    except OSError:
+    sig = _stat_sig(path)
+    if not _file_valid_sig(sig):
+        read_cache_pop(("bytes", str(gen_dir), rel))
         return None
-    return raw if hashlib.sha256(raw).hexdigest() == digest else None
+    cache_key = ("bytes", str(gen_dir), rel)
+    entry = read_cache_get(cache_key)
+    if entry is not None and entry[0] == digest and entry[1] == sig:
+        return entry[2]
+    if not _gen_parent_safe(gen_dir, rel):
+        read_cache_pop(cache_key)
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(str(path), flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                read_cache_pop(cache_key)
+                return None
+            parts: list[bytes] = []
+            while True:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                parts.append(chunk)
+            raw = b"".join(parts)
+        finally:
+            os.close(fd)
+    except OSError:
+        read_cache_pop(cache_key)
+        return None
+    blob = raw if hashlib.sha256(raw).hexdigest() == digest else None
+    # Capture the signature after reading; a concurrent change makes it stale.
+    after = _stat_sig(path)
+    read_cache_set(cache_key, (digest, after if after == sig else None, blob))
+    return blob
 
 
 def _manifest_complete(gen_dir: Path, man: dict[str, Any]) -> bool:
@@ -605,36 +751,51 @@ def _read_manifest(gen_dir: Path, digest: str | None = None) -> dict[str, Any] |
 
 def _authenticated_manifest(root: Path | None, current: dict[str, Any]) -> dict[str, Any] | None:
     gen_dir = wal_home(root) / current["generation"]
+    man_path = gen_dir / "MANIFEST.json"
+    cache_key = ("auth", str(gen_dir), id(current))
+    man_sig = _stat_sig(man_path)
+    key_sig = _leader_key_sig(root)
+    entry = read_cache_get(cache_key)
+    if (
+        entry is not None
+        and entry[0] is current
+        and entry[1] == man_sig
+        and entry[2] == key_sig
+    ):
+        return entry[3]
     man = _read_manifest(gen_dir, current.get("manifest_sha256"))
-    if man is None or not LeaderKey.verify_head(root, current, man):
-        return None
-    if (current.get("files") != man["files"]
-            or current.get("deletions", []) != man.get("deletions", [])):
-        return None
-    if man.get("v") == 1 and "hmac_sha256" not in man and "hmac_sha256" not in current:
-        # Some published v1 heads omit the completion flag. Only CURRENT can
-        # establish that such a generation was published.
-        if man.get("complete", True) is not True:
-            return None
-        if current.get("v") == 1 and "seq" not in current:
-            return man
-        if (current.get("v") == 2 and _seq(current) is not None
-                and current.get("adopted") == "pre-chain" and current.get("manifest_sha256")):
-            legacy = current.get(LEGACY_CLOSE_KEY)
-            if legacy is not None:
-                expected_close = man["files"].get(LEGACY_CLOSE_FILE)
-                if expected_close:
-                    if legacy != str(expected_close):
-                        return None
-                elif legacy != LEGACY_CLOSE_PRE_JSON:
-                    return None
-            return man
-        return None
-    if (current.get("v") != 2 or man.get("complete") is not True
-            or not current.get("manifest_sha256") or _seq(man) is None
-            or _seq(man) != _seq(current)
-            or current.get(LEGACY_CLOSE_KEY) != man.get(LEGACY_CLOSE_KEY)):
-        return None
+    if man is not None and LeaderKey.verify_head(root, current, man):
+        if (current.get("files") != man["files"]
+                or current.get("deletions", []) != man.get("deletions", [])):
+            man = None
+        elif man.get("v") == 1 and "hmac_sha256" not in man and "hmac_sha256" not in current:
+            # Some published v1 heads omit the completion flag. Only CURRENT can
+            # establish that such a generation was published.
+            if man.get("complete", True) is not True:
+                man = None
+            elif current.get("v") == 1 and "seq" not in current:
+                pass
+            elif (current.get("v") == 2 and _seq(current) is not None
+                    and current.get("adopted") == "pre-chain"
+                    and current.get("manifest_sha256")):
+                legacy = current.get(LEGACY_CLOSE_KEY)
+                if legacy is not None:
+                    expected_close = man["files"].get(LEGACY_CLOSE_FILE)
+                    if expected_close:
+                        if legacy != str(expected_close):
+                            man = None
+                    elif legacy != LEGACY_CLOSE_PRE_JSON:
+                        man = None
+            else:
+                man = None
+        elif (current.get("v") != 2 or man.get("complete") is not True
+                or not current.get("manifest_sha256") or _seq(man) is None
+                or _seq(man) != _seq(current)
+                or current.get(LEGACY_CLOSE_KEY) != man.get(LEGACY_CLOSE_KEY)):
+            man = None
+    else:
+        man = None
+    read_cache_set(cache_key, (current, man_sig, key_sig, man))
     return man
 
 
@@ -647,11 +808,17 @@ def _head_manifest(root: Path | None, current: dict[str, Any]) -> dict[str, Any]
 
 def _load_wal_current(root: Path | None) -> dict[str, Any] | None:
     path = wal_current_path(root)
-    if path.is_symlink() or not path.is_file():
-        return None
-    data = _read_json_object(path)
-    if not isinstance(data, dict) or not valid_generation_id(data.get("generation")):
-        return None
+    sig = _stat_sig(path)
+    cache_key = ("current", str(path))
+    entry = read_cache_get(cache_key)
+    if entry is not None and entry[0] == sig:
+        return entry[1]
+    data: Any = None
+    if _file_valid_sig(sig):
+        data = _read_json_object(path)
+        if not isinstance(data, dict) or not valid_generation_id(data.get("generation")):
+            data = None
+    read_cache_set(cache_key, (sig, data))
     return data
 
 
@@ -695,8 +862,9 @@ def _committed_order(root: Path) -> dict[str, Any]:
     return order if isinstance(order, dict) else {}
 
 
-def _committed_generation(root: Path | None = None) -> tuple[Path, dict[str, Any]] | None:
-    """CURRENT generation dir + MANIFEST, or None when no committed pointer."""
+def _compute_committed_generation(
+    root: Path | None,
+) -> tuple[Path, dict[str, Any]] | None:
     current = _load_wal_current(root)
     if not current:
         return None
@@ -706,6 +874,23 @@ def _committed_generation(root: Path | None = None) -> tuple[Path, dict[str, Any
     if man is None:
         return None
     return gen_dir, man
+
+
+def _committed_generation(root: Path | None = None) -> tuple[Path, dict[str, Any]] | None:
+    """CURRENT generation dir + MANIFEST, or None when no committed pointer."""
+    if not read_scope_active():
+        return _compute_committed_generation(root)
+    key = ("committed_generation", str(wal_home(root)))
+    cached = read_cache_get(key, _CACHE_SENTINEL)
+    if cached is not _CACHE_SENTINEL:
+        return cached
+    with _SNAPSHOT_LOCK:
+        cached = read_cache_get(key, _CACHE_SENTINEL)
+        if cached is not _CACHE_SENTINEL:
+            return cached
+        view = _compute_committed_generation(root)
+        read_cache_set(key, view)
+        return view
 
 
 def _write_current(root: Path, current: dict[str, Any]) -> None:
@@ -772,17 +957,28 @@ def _materialize_generation(
         live = home / str(rel)
         if retaining and rel not in _WAL_SNAPSHOT_NAMES and _symlink_component(home, live):
             continue
+        try:
+            live_exists = live.is_file() and not live.is_symlink()
+        except OSError:
+            live_exists = False
+        if not overwrite and live_exists:
+            if crash_after_first:
+                _wal_crash(f"after-live:{rel}")
+            continue
         blob = _verified_bytes(gen_dir, rel, files[rel])
         if blob is None:
             die(f"cannot materialize unverified {rel} from {gen_dir.name}", kind="wal-broken")
-        try:
-            live_exists = live.is_file() and not live.is_symlink()
-            same = live_exists and live.read_bytes() == blob
-        except OSError:
-            live_exists = same = False
-        if keep_live_spec and live_exists and not same and rel == "SPEC.md":
-            continue
-        if not same and not (live_exists and not overwrite):
+        if overwrite:
+            try:
+                same = live_exists and live.read_bytes() == blob
+            except OSError:
+                same = False
+            if keep_live_spec and live_exists and not same and rel == "SPEC.md":
+                continue
+            should_write = not same
+        else:
+            should_write = True
+        if should_write:
             dump_bytes(live, blob, skip_dir_fsync="/packets/" in rel)
             changed.append(rel)
             if crash_after_first and first_write:
@@ -838,11 +1034,28 @@ def wal_drift(root: Path) -> list[str]:
     out: set[str] = set()
     for rel, digest in files.items():
         live = home / rel
-        if live.is_symlink() or not live.is_file() or _sha_file(live) != digest:
+        try:
+            info = os.lstat(live)
+        except OSError:
+            out.add(rel)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            out.add(rel)
+            continue
+        try:
+            raw = live.read_bytes()
+        except OSError:
+            out.add(rel)
+            continue
+        if hashlib.sha256(raw).hexdigest() != digest:
             out.add(rel)
     for rel in man.get("deletions") or []:
         live = home / str(rel)
-        if live.is_symlink() or live.is_file():
+        try:
+            info = os.lstat(live)
+        except OSError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or stat.S_ISREG(info.st_mode):
             out.add(str(rel))
     out.update(_wal_live_snapshot_rels(root) - set(files))
     return sorted(out)
@@ -1413,6 +1626,7 @@ class _WalGeneration:
         self.inherited.pop(rel, None)
         self.staged[rel] = data
         self.blobs[rel] = blob
+        clear_read_cache()
         return True
 
     def abort(self) -> None:
@@ -1453,6 +1667,7 @@ class _WalGeneration:
     def commit(self) -> None:
         if self._manifest_written:
             return
+        clear_read_cache()
         prev = _load_wal_current(self.root)
         man = _authenticated_manifest(self.root, prev) if prev else None
         if prev and man is None:
@@ -1525,6 +1740,7 @@ class _WalGeneration:
             )
             _write_materialized(self.root, current)
             self._prune(current)
+            clear_read_cache()
         except Exception as exc:  # noqa: BLE001
             _warn(
                 "wal_materialize",

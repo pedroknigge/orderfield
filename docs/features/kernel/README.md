@@ -1,6 +1,6 @@
 # Feature: kernel
 
-The kernel grew from 0.3.2 through 0.10.0. The physics stayed a method. No new regime.
+The kernel grew from 0.3.2 through 0.11.0. The physics stayed a method. No new regime.
 
 Entry: `scripts/of.py` + `scripts/of/` + schemas. Resume, pack, lock, SPEC, contrast.
 
@@ -10,13 +10,15 @@ A cut, a resume, a different model — reserved accounting is still reserved. Th
 
 > Hub: [AGENTS.md](../../../AGENTS.md) · Architecture: [docs/architecture.md](../../architecture.md)
 
-**Status:** Introduced by `0.3.2`, current in `0.10.0` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
+**Status:** Introduced by `0.3.2`, current in `0.11.0` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
 
 ## What
 
 Order-parameter orchestration: resume / fields / new / checkpoint / learn / pack / unpack / spawn / collect / integrate / phase / patch / next-wave / doctor / retain / gc / migrate / worktree / wave / spec / spec-diff / contrast / close.
 
 ## Notable behaviors (code-backed)
+
+- 0.11.0 scale cuts (SCL-001..SCL-011): one authenticated WAL snapshot per command caches `CURRENT`/MANIFEST/verified bytes and invalidates on write (50 children: `resume` 0.087 s, `status` 0.093 s, `doctor` 0.136 s, `pulse` 0.063 s median; baseline 1.14 s / 2.18 s / 0.79 s / 0.15 s); `newest_mtime` spawns no `git ls-files`; `packed_children`/verdicts/`load_packet` read once; `of doctor` verifies in one pass; `bench_of.py --scale-gate` enforces the N=50 thresholds; child-forge ancestry resolves in one cached batch (mutating verbs ≤0.12 s); `scripts/run_tests.py` runs safe CLI tests in-process (full suite ≤60 s, real subprocess for signals/locks/argv0/timeouts/quickstart); `of resume` stays compact at 50 children (2,613 B, `--json` keeps detail); #464/#459/#460 closed (`ReadOnlyExplorerDirtyBaseline`, `NewMidFlightFinisher`, `CaseFoldOwnsPathCollision`, dir_fd containment); stale plan baseline no longer holds `of new`. The leader appendix is split by verb: `references/skill-appendix.md` is a 1,028 B router index; `references/verbs/{resume,pack,spawn,collect,close,reference}.md` carry the procedure. Each verb reads index + one file ≤30KB (max 28,711 B; before 117,666 B single file). `SkillSurface.verb_errors` enforces the routes and budget; `SKILL.md` stays 18,948 B under the 19,000 B target / 20,000 B cap; `SkillHalfLife` bounds the combined surface; `LivingMap` and `SkillArtifactProve` scan the combined surface through the single `SkillSurface.APPENDIX_PAGES` order; claims honesty scans the index and every verb file. Proof: `tests/test_hotpath_cuts.py`; `tests/test_read_path_total.py`; `tests/test_bench_scale.py`; `tests/test_fast_runner.py`; `tests/test_kernel_cli.py::ChildForgeBatchAndCache`; `tests/test_kernel_field.py::ReadOnlyExplorerDirtyBaseline`; `tests/test_kernel_new.py`; `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `tests/test_skill_half_life.py`; `tests/test_claims_honesty.py`; `scripts/skill_surface.py`; `docs/plans/scale-100x/after.md`.
 
 - 0.10.0 quality cuts: `of doctor` is local-only by default (no `gh`, repo metrics, or network; `--online` adds the read-only repo block); `of pulse` verdicts use spawn metadata + scratch only (no repo walk) and `--wait [--timeout N]` polls bounded (default 60s; exit 0 idle/settled, exit 2 timeout while in flight; not a daemon); `of --help` groups verbs by lifecycle and an unknown verb suggests the closest verb with `next: of <verb> --help`; `of spawn --json` / `OF_JSON=1` emits bounded, redacted `spawn_progress` stderr events before the final `spawn` event; `OF_NOTIFY_CMD` is opt-in (one bounded, redacted JSON event on stdin after spawn settle / successful collect / successful close; `shlex.split` without a shell, 5s timeout, best-effort `notify_failed` warning, skipped under `OF_CHILD` / `OF_HANDOFF_CHILD`); WAL generations hardlink unchanged parent blobs after a regular non-symlink file check and matching parent-manifest digest, with write + fsync fallback (causal chain, HMAC, recovery, materialize, prune unchanged); closed unarchived fields print `next: of gc --archive-field <id>` (informational, no delete/move). Outside the kernel: `scripts/run_tests.py --fast` (8-module smoke tier, 55 tests, ~3.1s), `scripts/bench_of.py`, and read-only `scripts/of_dashboard.py` (single-file HTML from `of fields --json` + `of status --json`). Proof: `tests/test_hotpath_cuts.py`; `tests/test_notify_cuts.py`; `tests/test_tools_cuts.py`; `tests/test_wal_incremental.py`.
 

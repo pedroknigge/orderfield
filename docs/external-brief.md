@@ -8,11 +8,11 @@ Only the leader changes the mission. The kernel refuses leader commands from a r
 
 > Hub: [AGENTS.md](../AGENTS.md) · Compared-to: [README.md](../README.md#compared-to) · Grok Bot pick: [roadmap.md](roadmap.md#grok-bot-contrast-protocol-pick-not-a-bot-org)
 
-**Status:** Current line `0.9.15` · **Code:** [`scripts/of.py`](../scripts/of.py), [`scripts/of/`](../scripts/of/), [`schemas/`](../schemas/)
+**Status:** Current line `0.11.0` · **Code:** [`scripts/of.py`](../scripts/of.py), [`scripts/of/`](../scripts/of/), [`schemas/`](../schemas/)
 
 ## What it is
 
-The skill (`/orderfield`, `/of`) is how a coding CLI invokes it. The kernel is what remains when the session is compacted or the model changes. Python 3.11+ stdlib. No pip.
+The skill (`/orderfield`, `/of`) is how a coding CLI invokes it. The kernel is what remains when the session is compacted or the model changes. Python 3.11+ stdlib. No pip. The leader procedure is a short always-loaded core plus a verb-routed appendix (index + `references/verbs/*.md`; each verb read ≤30KB; `SkillSurface` gate). In 0.11.0 the read path takes one authenticated WAL snapshot per command (50 children: `resume` 0.087 s, `status` 0.093 s, `doctor` 0.136 s), `of resume` stays compact (≤4KB with `--json` detail), and the `bench_of.py --scale-gate` probe enforces those N=50 thresholds.
 
 Use it when the work will not fit one context: exclusive owners, a SPEC that survives compaction, a public surface an adversary could catch as a lie. If one agent already fits, do not open a field.
 

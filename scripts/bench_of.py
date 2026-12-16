@@ -11,7 +11,14 @@ Examples::
     python3 scripts/bench_of.py --label after --json
     python3 scripts/bench_of.py --quick --json
     python3 scripts/bench_of.py --runs 50 --packs 50 --label probe50
+    python3 scripts/bench_of.py --scale-gate --json
+    python3 scripts/bench_of.py --scale-gate --quick --json
     python3 scripts/bench_of.py --with-fast-tier --label after
+
+``--scale-gate`` is opt-in: it forces 50 packed children in the temp field and
+fails (exit 1) when the median of ``resume``, ``status`` or ``pulse`` exceeds
+0.2s or ``doctor`` exceeds 0.25s. Default and ``--quick`` runs without the
+flag keep their existing shape.
 
 ``--repo`` selects an Orderfield checkout whose ``scripts/of.py`` is measured.
 No third-party modules; no kernel changes. ``--quick`` uses 2 runs and 1 pack.
@@ -44,9 +51,17 @@ ENV_DROP = (
     "OF_JSON",
     "OF_SESSION_ID",
 )
-COMMAND_NAMES = ("doctor", "pulse", "resume_json", "help")
+COMMAND_NAMES = ("resume", "status", "doctor", "pulse", "resume_json", "help")
 INIT_AGENT_BAND = "10-50"
 MAX_PACKS = 50
+SCALE_GATE_CHILDREN = 50
+SCALE_GATE_COMMANDS = ("resume", "status", "doctor", "pulse")
+SCALE_GATE_THRESHOLDS = {
+    "resume": 0.2,
+    "status": 0.2,
+    "doctor": 0.25,
+    "pulse": 0.2,
+}
 
 
 def utc_now() -> str:
@@ -208,6 +223,8 @@ def time_command(argv: list[str], cwd: Path, runs: int, *, parse_json: bool = Fa
 def bench_command_set(root: Path, of_py: Path, runs: int) -> dict[str, dict]:
     py = sys.executable
     specs = {
+        "resume": ([py, str(of_py), "resume"], False),
+        "status": ([py, str(of_py), "status"], False),
         "doctor": ([py, str(of_py), "doctor"], False),
         "pulse": ([py, str(of_py), "pulse"], False),
         "resume_json": ([py, str(of_py), "resume", "--json"], True),
@@ -216,6 +233,63 @@ def bench_command_set(root: Path, of_py: Path, runs: int) -> dict[str, dict]:
     return {
         name: time_command(argv, root, runs, parse_json=parse_json)
         for name, (argv, parse_json) in specs.items()
+    }
+
+
+def evaluate_scale_gate(
+    commands: dict[str, dict],
+    *,
+    runs: int | None = None,
+    children: int = SCALE_GATE_CHILDREN,
+    thresholds: dict[str, float] | None = None,
+) -> dict:
+    """Judge the N=50 read-latency gate from measured command rows."""
+    limits = dict(SCALE_GATE_THRESHOLDS if thresholds is None else thresholds)
+    rows: dict[str, dict] = {}
+    failures: list[str] = []
+    for name in SCALE_GATE_COMMANDS:
+        limit = float(limits[name])
+        row = commands.get(name)
+        if not isinstance(row, dict):
+            rows[name] = {
+                "n": 0,
+                "median_s": None,
+                "best_s": None,
+                "worst_s": None,
+                "threshold_s": limit,
+                "ok": False,
+                "pass": False,
+            }
+            failures.append(f"{name}: missing measurement")
+            continue
+        median = float(row.get("median_s") or 0.0)
+        command_ok = bool(row.get("ok"))
+        passed = command_ok and median <= limit
+        rows[name] = {
+            "n": int(row.get("n") or 0),
+            "median_s": round(median, 4),
+            "best_s": row.get("best_s"),
+            "worst_s": row.get("worst_s"),
+            "threshold_s": limit,
+            "ok": command_ok,
+            "pass": passed,
+        }
+        if not passed:
+            if not command_ok:
+                failures.append(f"{name}: command failed")
+            else:
+                failures.append(
+                    f"{name}: median {median:.4f}s > threshold {limit:.4f}s"
+                )
+    return {
+        "children": int(children),
+        "runs": int(runs) if runs is not None else int(
+            (commands.get("doctor") or {}).get("n") or 0
+        ),
+        "thresholds": {name: float(limits[name]) for name in SCALE_GATE_COMMANDS},
+        "commands": rows,
+        "failures": failures,
+        "ok": not failures,
     }
 
 
@@ -304,6 +378,22 @@ def render_text(report: dict) -> str:
             f"fast tier: exit {tier['exit_code']}  wall {tier['seconds']:.3f}s  "
             f"ok={tier['ok']}  {tier['summary']}"
         )
+    gate = report.get("scale_gate")
+    if gate is not None:
+        lines.append("")
+        lines.append(
+            f"scale gate N={gate['children']} children runs={gate['runs']} "
+            f"ok={gate['ok']}:"
+        )
+        for name in SCALE_GATE_COMMANDS:
+            row = gate["commands"][name]
+            median = "n/a" if row["median_s"] is None else f"{row['median_s']:.3f}"
+            lines.append(
+                f"  {name:12s} median {median}s  "
+                f"threshold {row['threshold_s']:.2f}s  pass={row['pass']}"
+            )
+        if gate["failures"]:
+            lines.append("  failures: " + "; ".join(gate["failures"]))
     return "\n".join(lines)
 
 
@@ -320,11 +410,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--json", action="store_true", help="emit one JSON object on stdout")
     ap.add_argument("--with-repo", action="store_true", help="also time doctor/pulse on the measured checkout")
     ap.add_argument("--with-fast-tier", action="store_true", help="also time scripts/run_tests.py --fast")
+    ap.add_argument(
+        "--scale-gate",
+        action="store_true",
+        help="opt-in N=50 scale gate: 50 packed children; fail above the read thresholds",
+    )
     ap.add_argument("--keep", action="store_true", help="print temp field path and keep it")
     args = ap.parse_args(argv)
+    if args.scale_gate and args.packs is not None and args.packs != SCALE_GATE_CHILDREN:
+        ap.error(f"--scale-gate requires --packs {SCALE_GATE_CHILDREN}")
     if args.runs is None:
         args.runs = 2 if args.quick else 9
-    if args.packs is None:
+    if args.scale_gate:
+        args.packs = SCALE_GATE_CHILDREN
+    elif args.packs is None:
         args.packs = 1 if args.quick else 3
     if args.runs < 1:
         ap.error("--runs must be >= 1")
@@ -362,6 +461,11 @@ def main(argv: list[str] | None = None) -> int:
         must_run(init_argv(of_py), root, what="init")
         wal = measure_wal(root, of_py, args.packs)
         commands = bench_command_set(root, of_py, args.runs)
+        scale_gate = (
+            evaluate_scale_gate(commands, runs=args.runs, children=args.packs)
+            if args.scale_gate
+            else None
+        )
         report = {
             "v": 1,
             "label": str(args.label),
@@ -376,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
             },
             "commands": commands,
             "wal": wal,
+            "scale_gate": scale_gate,
             "repo_path": measure_repo_path(of_py, args.runs) if args.with_repo else None,
             "fast_tier": measure_fast_tier(of_py) if args.with_fast_tier else None,
         }
@@ -394,6 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         ok = ok and all(row["ok"] for row in report["repo_path"].values())
     if report.get("fast_tier") is not None:
         ok = ok and bool(report["fast_tier"]["ok"])
+    if report.get("scale_gate") is not None:
+        ok = ok and bool(report["scale_gate"]["ok"])
     return 0 if ok else 1
 
 
