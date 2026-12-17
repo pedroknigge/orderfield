@@ -11,7 +11,6 @@ import secrets
 import shutil
 import stat
 import sys
-import tempfile
 import threading
 import uuid
 from contextlib import contextmanager
@@ -37,6 +36,10 @@ from of.home import (
 from of.jsonutil import _read_json_object, json_payload_bytes
 from of.spawn_registry import spawned_child_id
 from of.fs import (
+    _DIR_FD_OPEN,
+    _DIR_FD_REPLACE,
+    _field_base_for,
+    _open_verified_parent,
     _symlink_component,
     create_private_nofollow,
     dump_bytes,
@@ -256,25 +259,13 @@ def _fsync_dir(path: Path, *, full: bool = False) -> None:
 
 
 def _write_synced(path: Path, payload: bytes, *, full: bool = False) -> None:
-    """tmp + fsync + replace. full=True is the publish barrier (MANIFEST/CURRENT)."""
+    """tmp + fsync + replace. full=True is the publish barrier (MANIFEST/CURRENT).
+
+    Under .orderfield the temp/replace stays inside a dir_fd + O_NOFOLLOW
+    pinned parent, so a symlink swap cannot redirect CURRENT/MANIFEST (#460).
+    """
     clear_read_cache()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
-    )
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            (durable_fsync if full else os.fsync)(handle.fileno())
-        os.replace(str(tmp), str(path))
-    finally:
-        try:
-            tmp.unlink()
-        except FileNotFoundError:
-            pass
-    _fsync_dir(path.parent, full=full)
+    dump_bytes(path, payload, skip_dir_fsync=False, durable=full)
 
 
 def _warn(kind: str, message: str) -> None:
@@ -1584,18 +1575,98 @@ def recover_field_wal(root: Path) -> str | None:
     return gid
 
 
+def _write_generation_blob(path: Path, payload: bytes) -> None:
+    """Create a staged WAL blob inside a dir_fd + O_NOFOLLOW pinned parent (#460)."""
+    if _DIR_FD_OPEN and _DIR_FD_REPLACE:
+        dir_fd, leaf = _open_verified_parent(_field_base_for(path) or path.parent, path)
+        try:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+            try:
+                fd = os.open(leaf, flags, 0o644, dir_fd=dir_fd)
+            except OSError as exc:
+                die(f"unsafe field write: cannot write {path}: {exc}")
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+        finally:
+            os.close(dir_fd)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _read_pinned_blob(dir_fd: int, leaf: str) -> bytes | None:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(leaf, flags, dir_fd=dir_fd)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        parts: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            parts.append(chunk)
+        return b"".join(parts)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
 def _link_reused_blob(gen_dir: Path, rel: str, dest: Path, digest: str) -> bool:
     """Hardlink verified parent bytes into ``dest`` when unchanged; else False."""
     src = gen_dir / rel
+    if _symlink_component(gen_dir, src) is not None:
+        return False
+    if not (_DIR_FD_OPEN and _DIR_FD_REPLACE):
+        try:
+            if not stat.S_ISREG(os.lstat(src).st_mode):
+                return False
+            if _sha_file(src) != digest:
+                return False
+            os.link(str(src), str(dest))
+            return True
+        except OSError:
+            return False
     try:
-        if _symlink_component(gen_dir, src) is not None:
-            return False
-        if not stat.S_ISREG(os.lstat(src).st_mode):
-            return False
-        if _sha_file(src) != digest:
-            return False
-        os.link(str(src), str(dest))
-        return True
+        src_base = _field_base_for(src) or gen_dir
+        dst_base = _field_base_for(dest) or dest.parent
+        sfd, sleaf = _open_verified_parent(src_base, src)
+        try:
+            info = os.lstat(sleaf, dir_fd=sfd)
+            if not stat.S_ISREG(info.st_mode):
+                return False
+            raw = _read_pinned_blob(sfd, sleaf)
+            if raw is None or hashlib.sha256(raw).hexdigest() != digest:
+                return False
+            dfd, dleaf = _open_verified_parent(dst_base, dest)
+            try:
+                try:
+                    os.lstat(dleaf, dir_fd=dfd)
+                    return False
+                except FileNotFoundError:
+                    pass
+                os.link(
+                    sleaf,
+                    dleaf,
+                    src_dir_fd=sfd,
+                    dst_dir_fd=dfd,
+                    follow_symlinks=False,
+                )
+                return True
+            finally:
+                os.close(dfd)
+        finally:
+            os.close(sfd)
     except OSError:
         return False
 
@@ -1696,7 +1767,6 @@ class _WalGeneration:
         dirs: set[Path] = {self.stage_dir}
         for rel, blob in payload.items():
             dest = self.stage_dir / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
             digest = files[rel]
             if (
                 prev_gen_dir is not None
@@ -1705,11 +1775,7 @@ class _WalGeneration:
             ):
                 dirs.add(dest.parent)
                 continue
-            fd = os.open(str(dest), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(blob)
-                handle.flush()
-                os.fsync(handle.fileno())
+            _write_generation_blob(dest, blob)
             dirs.add(dest.parent)
         for directory in sorted(dirs, key=lambda p: len(p.parts), reverse=True):
             _fsync_dir(directory)

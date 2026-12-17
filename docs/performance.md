@@ -97,6 +97,10 @@ The fast tier names `test_cli_parser`, `test_field_form`, `test_schema_subset`, 
 
 Hardlink honesty limits: reuse is per unchanged relative path with equal manifest SHA-256 and a same-filesystem regular file. A cross-device / permission / filesystem error falls back to the normal write + fsync path. Hardlinked generations share one inode, so a same-user process that can write inside `wal/<generation>/` could change both parent and child bytes through the link; the kernel never mutates generation blobs in place and still verifies digests + HMAC on recovery. This is byte reuse, not compression, not content-defined dedup, and not a security boundary.
 
+## 0.11.1 audit closure
+
+0.11.1 is a correctness cut (#464/#459/#460) with no new performance claim. The 0.11.0 read-path numbers and the N=50 scale gate below remain the current measurements; `dir_fd` pinned WAL writes and case-folded equality keep the same command shapes.
+
 ## 0.11.0 scale gate N=50
 
 `scripts/bench_of.py --scale-gate` is an opt-in gate over a throwaway git field with **50 packed children in flight**. It measures `of resume`, `of status`, `of doctor` and `of pulse` and fails with exit 1 when a command median is above its threshold:

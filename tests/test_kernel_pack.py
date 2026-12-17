@@ -2562,6 +2562,63 @@ class CaseFoldOwnsPathCollision(unittest.TestCase):
         with mock.patch.object(pack_mod, "case_insensitive_host", return_value=False):
             self.assertFalse(pack_mod.owns_paths_overlap("Src/a.py", "src/a.py"))
 
+    def test_require_owns_paths_dedupes_casefolded_spellings(self) -> None:
+        import of.pack as pack_mod
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-casefold-dedupe-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with mock.patch.object(pack_mod, "case_insensitive_host", return_value=True):
+            self.assertEqual(
+                pack_mod.require_owns_paths(
+                    tmp, ["SRC/App.py", "src/app.py", "Src/app.py"]
+                ),
+                ["SRC/App.py"],
+            )
+        with mock.patch.object(pack_mod, "case_insensitive_host", return_value=False):
+            self.assertEqual(
+                pack_mod.require_owns_paths(tmp, ["SRC/App.py", "src/app.py"]),
+                ["SRC/App.py", "src/app.py"],
+            )
+
+    def test_collect_scope_write_matching_folds_owned_paths(self) -> None:
+        import of.pack as pack_mod
+
+        packet = {
+            "child_id": "i1",
+            "role": "implementer",
+            "owns_paths": ["SRC/App.py"],
+        }
+        pinned = {**packet, "pinned_contracts": ["Docs/Readme.md"]}
+        sibling = {
+            "child_id": "i2",
+            "role": "implementer",
+            "owns_paths": ["SRC/App.py"],
+        }
+        explorer = {"child_id": "e1", "role": "explorer"}
+        with mock.patch.object(pack_mod, "case_insensitive_host", return_value=True):
+            self.assertTrue(pack_mod.ScopeWrite._within("src/app.py", ["SRC/App.py"]))
+            self.assertEqual(
+                pack_mod.ScopeWrite.violations(packet, [packet], ["src/app.py"]), []
+            )
+            self.assertEqual(
+                pack_mod.ScopeWrite.violations(
+                    explorer, [explorer, sibling], ["src/app.py"]
+                ),
+                [],
+            )
+            self.assertEqual(
+                pack_mod.ScopeWrite.violations(
+                    pinned, [pinned], ["docs/readme.md"]
+                ),
+                [("docs/readme.md", "pinned contract")],
+            )
+        with mock.patch.object(pack_mod, "case_insensitive_host", return_value=False):
+            self.assertFalse(pack_mod.ScopeWrite._within("src/app.py", ["SRC/App.py"]))
+            self.assertEqual(
+                pack_mod.ScopeWrite.violations(packet, [packet], ["src/app.py"]),
+                [("src/app.py", "")],
+            )
+
     @unittest.skipUnless(
         sys.platform == "darwin" or os.name == "nt",
         "requires a case-insensitive host filesystem",

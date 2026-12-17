@@ -467,6 +467,21 @@ class ScopeWriteOsJunk(unittest.TestCase):
         self.assertNotEqual(plan["action"], "repair")
 
 
+class CaseFoldCollectMatching(unittest.TestCase):
+    """#459: collect ScopeWrite matches owned paths case-folded on CI hosts."""
+
+    @unittest.skipUnless(
+        sys.platform == "darwin" or os.name == "nt",
+        "requires a case-insensitive host filesystem",
+    )
+    def test_collect_accepts_casefolded_owned_path(self) -> None:
+        field = Field(self)
+        field.pack("i1", "implementer", "SRC/App.py")
+        field.spawn("i1", "src/app.py=print(2)")
+        r = field.ok("collect")
+        self.assertIn("ok=1", r.stdout)
+
+
 class VerifierPairHint(unittest.TestCase):
     """#413: pack --role verifier names --verify-cmd when a ContractSurface pair is active."""
 

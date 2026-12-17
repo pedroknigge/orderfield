@@ -84,11 +84,15 @@ One authenticated WAL snapshot (`CURRENT` + MANIFEST + verified bytes) cached fo
 
 ## case-folded owns-path collision
 
-On case-insensitive hosts (Darwin/Windows), `owns_paths_overlap` folds both spellings with `casefold()` so `Src/a.py` and `src/a.py` collide fail-closed on pack (#459, SCL-008); Linux keeps lexical comparison. Proof: `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `docs/audit/invariants.md` law 8.
+On case-insensitive hosts (Darwin/Windows), `owns_paths_overlap` folds both spellings with `casefold()` so `Src/a.py` and `src/a.py` collide fail-closed on pack (#459, SCL-008); `require_owns_paths` dedupes case-folded spellings, and `ScopeWrite._within` plus collect match owned and pinned-contract paths case-folded (0.11.1). Linux keeps lexical comparison throughout. Proof: `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `tests/test_reaudit_gaps.py::CaseFoldCollectMatching`; `docs/audit/invariants.md` law 8.
 
 ## dir_fd containment
 
-POSIX writes under `.orderfield/` (`write_field_bytes`, `append_field_text`, `dump_bytes`) traverse with `dir_fd` + `O_NOFOLLOW` and temp+rename inside the pinned parent directory, so a symlink swap cannot redirect bytes outside (#460, SCL-009). Platforms without `dir_fd` keep the documented check-only fallback. Proof: `tests/test_hotpath_cuts.py::HotPathCutTests.test_write_field_bytes_pins_dir_fd_across_symlink_swap`; `docs/audit/invariants.md` law 5.
+POSIX writes under `.orderfield/` (`write_field_bytes`, `append_field_text`, `dump_bytes`) traverse with `dir_fd` + `O_NOFOLLOW` and temp+rename inside the pinned parent directory, so a symlink swap cannot redirect bytes outside (#460, SCL-009). 0.11.1 extends the pin to leader-key create (`create_private_nofollow`), synced `CURRENT`/`MANIFEST`/`MATERIALIZED` writes, WAL generation blobs, and hardlink reuse. Platforms without `dir_fd` keep the documented check-only fallback. Proof: `tests/test_hotpath_cuts.py::HotPathCutTests`; `tests/test_security_run1.py::NoFollowWrites`; `docs/audit/invariants.md` law 5.
+
+## read-only dirty baseline
+
+A read-only explorer residual collects when the worktree already held dirty tracked, untracked, or ignored generated paths at spawn baseline and those bytes did not change during the run; churn on any of them still fails `rule=ScopeWrite` (#464, 0.11.1). `of new` mid-flight keeps the finisher home and one residual. Proof: `tests/test_kernel_field.py::ReadOnlyExplorerDirtyBaseline`; `tests/test_kernel_new.py::NewMidFlightFinisher`.
 
 ## skill beats child
 

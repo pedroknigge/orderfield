@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -521,6 +522,137 @@ class HotPathCutTests(unittest.TestCase):
         self.assertFalse((outside / "final.txt").exists())
         self.assertEqual((real_work / "final.txt").read_bytes(), b"payload\n")
         self.assertEqual(leaf, target)
+
+    def _race_wal_swap(self, tmp: Path, rel: str, *, setup=None):
+        base = tmp / ".orderfield"
+        work = base / "wal"
+        work.mkdir(parents=True)
+        if setup is not None:
+            setup(work)
+        real_work = base / "wal-real"
+        outside = tmp / "outside"
+        outside.mkdir()
+        target = work / rel
+        real_open = os.open
+        swapped = [False]
+
+        def racing_open(path, flags, mode=0o777, *, dir_fd=None):
+            fd = real_open(path, flags, mode, dir_fd=dir_fd)
+            if str(path) == "wal" and dir_fd is not None and not swapped[0]:
+                os.rename(work, real_work)
+                os.symlink(outside, work)
+                swapped[0] = True
+            return fd
+
+        return base, work, real_work, outside, target, swapped, racing_open
+
+    def test_leader_key_create_pins_dir_fd_across_symlink_swap(self) -> None:
+        import of.wal as wal_mod
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-key-race-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        base, work, real_work, outside, _target, swapped, racing_open = (
+            self._race_wal_swap(tmp, ".leader_key")
+        )
+        with patch("of.fs.os.open", side_effect=racing_open):
+            token = wal_mod.LeaderKey.ensure(tmp)
+        self.assertTrue(swapped[0], "race injection did not fire")
+        self.assertTrue(work.is_symlink())
+        self.assertFalse((outside / ".leader_key").exists())
+        self.assertEqual(
+            (real_work / ".leader_key").read_bytes(), token + b"\n"
+        )
+
+    def test_write_synced_pins_dir_fd_across_symlink_swap(self) -> None:
+        import of.wal as wal_mod
+
+        for rel in (
+            "CURRENT.json",
+            "MATERIALIZED.json",
+            "00000001-gen/MANIFEST.json",
+        ):
+            with self.subTest(rel=rel):
+                tmp = Path(tempfile.mkdtemp(prefix="of-walsync-race-"))
+                self.addCleanup(shutil.rmtree, tmp, True)
+                base, work, real_work, outside, target, swapped, racing_open = (
+                    self._race_wal_swap(
+                        tmp,
+                        rel,
+                        setup=lambda w: (w / "00000001-gen").mkdir(exist_ok=True)
+                        if rel.startswith("00000001-gen/")
+                        else None,
+                    )
+                )
+                with patch("of.fs.os.open", side_effect=racing_open):
+                    wal_mod._write_synced(target, b"payload-synced\n")
+                self.assertTrue(swapped[0], "race injection did not fire")
+                self.assertTrue(work.is_symlink())
+                self.assertFalse((outside / rel).exists())
+                self.assertEqual(
+                    (real_work / rel).read_bytes(), b"payload-synced\n"
+                )
+
+    def test_wal_blob_write_pins_dir_fd_across_symlink_swap(self) -> None:
+        import of.wal as wal_mod
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-walblob-race-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        base, work, real_work, outside, target, swapped, racing_open = (
+            self._race_wal_swap(tmp, "00000001-gen/waves/001/packets/e1.json")
+        )
+        with patch("of.fs.os.open", side_effect=racing_open):
+            wal_mod._write_generation_blob(target, b"blob-payload\n")
+        self.assertTrue(swapped[0], "race injection did not fire")
+        self.assertTrue(work.is_symlink())
+        self.assertFalse((outside / "00000001-gen/waves/001/packets/e1.json").exists())
+        self.assertEqual(
+            (real_work / "00000001-gen/waves/001/packets/e1.json").read_bytes(),
+            b"blob-payload\n",
+        )
+
+    def test_wal_hardlink_pins_dir_fd_across_symlink_swap(self) -> None:
+        import of.wal as wal_mod
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-wallink-race-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        payload = b"parent-blob\n"
+        digest = hashlib.sha256(payload).hexdigest()
+
+        def setup(work: Path) -> None:
+            (work / "00000001-parent").mkdir()
+            (work / "00000001-parent" / "ORDER.json").write_bytes(payload)
+            (work / "00000002-child").mkdir()
+
+        base, work, real_work, outside, dest, _swapped, _racing_open = (
+            self._race_wal_swap(tmp, "00000002-child/ORDER.json", setup=setup)
+        )
+        prev = real_work / "00000001-parent"
+        real_open = os.open
+        swapped_flag = [False]
+
+        def racing_on_child(path, flags, mode=0o777, *, dir_fd=None):
+            fd = real_open(path, flags, mode, dir_fd=dir_fd)
+            if (
+                str(path) == "00000002-child"
+                and dir_fd is not None
+                and not swapped_flag[0]
+            ):
+                os.rename(work, real_work)
+                os.symlink(outside, work)
+                swapped_flag[0] = True
+            return fd
+
+        with patch("of.fs.os.open", side_effect=racing_on_child):
+            linked = wal_mod._link_reused_blob(
+                base / "wal" / "00000001-parent", "ORDER.json", dest, digest
+            )
+        self.assertTrue(linked)
+        self.assertTrue(swapped_flag[0], "race injection did not fire")
+        self.assertTrue(work.is_symlink())
+        self.assertFalse((outside / "00000002-child" / "ORDER.json").exists())
+        child = real_work / "00000002-child" / "ORDER.json"
+        self.assertEqual(child.read_bytes(), payload)
+        self.assertEqual(child.stat().st_ino, (prev / "ORDER.json").stat().st_ino)
 
     def test_resume_compact_text_is_bounded_with_action_rows(self) -> None:
         from of.cli import ops as ops_mod

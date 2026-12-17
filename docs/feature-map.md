@@ -38,6 +38,6 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Fast in-process test runner | `of eval` | `tests/test_fast_runner.py` |
 | Compact resume at scale | `of resume` | `tests/test_hotpath_cuts.py` |
 | One-batch child-forge guard | `of patch` | `tests/test_kernel_cli.py`; `tests/test_security_run1.py` |
-| Read-only dirty baseline | `of collect` | `tests/test_kernel_field.py` |
-| Case-folded owns-path collision | `of pack` | `tests/test_kernel_pack.py` |
-| dir_fd containment | `of pack` | `tests/test_hotpath_cuts.py`; `tests/test_security_run1.py` |
+| Read-only dirty baseline | `of collect` | `tests/test_kernel_field.py`; `tests/test_kernel_new.py` |
+| Case-folded owns-path collision | `of pack` | `tests/test_kernel_pack.py`; `tests/test_reaudit_gaps.py` |
+| dir_fd containment | `of pack` | `tests/test_hotpath_cuts.py`; `tests/test_security_run1.py`; `tests/test_properties.py` |

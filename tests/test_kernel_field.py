@@ -5267,6 +5267,10 @@ if touch == "dirty":
     (root / "README.md").write_text("churned while explorer ran\n", encoding="utf-8")
 elif touch == "new":
     (root / "new-product.txt").write_text("hijack\n", encoding="utf-8")
+elif touch == "churn-untracked":
+    (root / "wip.txt").write_text("churned untracked\n", encoding="utf-8")
+elif touch == "churn-ignored":
+    (root / "generated" / "out.txt").write_text("churned ignored\n", encoding="utf-8")
 result = root / pkt["scratch_dir"] / "notes.md"
 result.parent.mkdir(parents=True, exist_ok=True)
 result.write_text("mapped " + kid + "\n", encoding="utf-8")
@@ -5296,6 +5300,7 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.addCleanup(shutil.rmtree, self.aux, True)
         (self.tmp / "README.md").write_text("base\n", encoding="utf-8")
+        (self.tmp / ".gitignore").write_text("generated/\n*.log\n", encoding="utf-8")
         git = ["git", "-c", "user.email=a@b.invalid", "-c", "user.name=t",
                "-c", "commit.gpgsign=false"]
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
@@ -5309,8 +5314,19 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
         init = run_of(self.tmp, "init", "--mission", "ro", "--phase", "build")
         self.assertEqual(init.returncode, 0, init.stderr)
 
-    def _pack_and_spawn(self, touch: str) -> subprocess.CompletedProcess[str]:
-        (self.tmp / "README.md").write_text("dirty before baseline\n", encoding="utf-8")
+    def _pack_and_spawn(
+        self, touch: str, baseline: str = "tracked"
+    ) -> subprocess.CompletedProcess[str]:
+        if baseline == "tracked":
+            (self.tmp / "README.md").write_text(
+                "dirty before baseline\n", encoding="utf-8"
+            )
+        elif baseline == "untracked":
+            (self.tmp / "wip.txt").write_text("untracked baseline\n", encoding="utf-8")
+        elif baseline == "ignored":
+            generated = self.tmp / "generated"
+            generated.mkdir(exist_ok=True)
+            (generated / "out.txt").write_text("ignored baseline\n", encoding="utf-8")
         packed = run_of(
             self.tmp, "pack", "--slice", "probe", "--role", "explorer",
             "--child-id", "e1",
@@ -5349,6 +5365,36 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
         self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
         self.assertIn("rule=ScopeWrite", collected.stdout)
         self.assertIn("new-product.txt", collected.stdout)
+
+    def test_unchanged_untracked_baseline_collects(self) -> None:
+        spawned = self._pack_and_spawn("", baseline="untracked")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 0, collected.stdout + collected.stderr)
+        self.assertIn("ok=1 invalid=0", collected.stdout)
+
+    def test_unchanged_ignored_generated_baseline_collects(self) -> None:
+        spawned = self._pack_and_spawn("", baseline="ignored")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 0, collected.stdout + collected.stderr)
+        self.assertIn("ok=1 invalid=0", collected.stdout)
+
+    def test_untracked_baseline_churn_is_violation_even_read_only(self) -> None:
+        spawned = self._pack_and_spawn("churn-untracked", baseline="untracked")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
+        self.assertIn("rule=ScopeWrite", collected.stdout)
+        self.assertIn("wip.txt", collected.stdout)
+
+    def test_ignored_generated_baseline_churn_is_violation_even_read_only(self) -> None:
+        spawned = self._pack_and_spawn("churn-ignored", baseline="ignored")
+        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        collected = run_of(self.tmp, "collect", "--wave", "1")
+        self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
+        self.assertIn("rule=ScopeWrite", collected.stdout)
+        self.assertIn("generated/out.txt", collected.stdout)
 
 
 class SpawnDryRunPreservesRealRecord(unittest.TestCase):

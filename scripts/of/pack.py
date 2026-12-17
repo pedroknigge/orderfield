@@ -1366,12 +1366,14 @@ def packet_owns_paths(packet: dict[str, Any]) -> list[str]:
 def require_owns_paths(root: Path, raw: list[str]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
+    fold = case_insensitive_host()
     for item in raw:
         text = posix_owns_path(item)
         safe_relative_path(root, text, "--owns-path", reject_symlinks=True)
-        if text in seen:
+        key = text.casefold() if fold else text
+        if key in seen:
             continue
-        seen.add(text)
+        seen.add(key)
         out.append(text)
     return out
 
@@ -2940,6 +2942,14 @@ class ScopeWrite:
 
     @staticmethod
     def _within(path: str, owned: list[str]) -> bool:
+        if case_insensitive_host():
+            folded = posix_owns_path(path).casefold()
+            return any(
+                folded == other or folded.startswith(other + "/")
+                for other in (
+                    posix_owns_path(item).casefold() for item in owned if item
+                )
+            )
         return any(path == o or path.startswith(o + "/") for o in owned if o)
 
     @staticmethod
