@@ -6,7 +6,7 @@ Map to `scripts/of/{field,wal,learn,retain,spec,pack,regime}.py` and `scripts/of
 
 > Hub: [AGENTS.md](../AGENTS.md) · Consumer surface: [README](../README.md) (install + first close) · Use cases: [README typical problems](../README.md#typical-problems--what-orderfield-does) · Compared-to: [README Compared-to](../README.md#compared-to) · Code: [`scripts/of.py`](../scripts/of.py), [`scripts/of/`](../scripts/of/), [`scripts/of_adapters.py`](../scripts/of_adapters.py)
 
-**Status:** Active · **Stack:** Python 3.11+ stdlib · **Version:** `0.11.1` — see [`VERSION`](../VERSION)
+**Status:** Active · **Stack:** Python 3.11+ stdlib · **Version:** `0.12.0` — see [`VERSION`](../VERSION)
 
 ## C4 — context, container, regime
 
@@ -150,8 +150,8 @@ leader → of resume → of pack → packet → of spawn|handoff → child → r
 | `cmd_resume` / `cmd_checkpoint` | Session-cut: one-screen brief from disk; parked agents + `agents_note`; optional `--summary` |
 | `HandoffReport` / `cmd_handoff` | Mid-epic field packet (no `--packet`): next + in-flight packet paths; `--json` machine object. Child `--packet` still writes the prompt. Does not unpack |
 | `session.json` auto-snapshot | Facts only: `wave`, `last_cmd`, `in_flight`, `updated_at` (+ optional summary). Written from pack/unpack/spawn/collect/integrate/patch/phase/next-wave/spec/close/gc/learn/migrate/checkpoint |
-| in-flight | Packed child with missing residual; `of status` surfaces count and `packed_age` past the 7-day SLA; `of status --json` is the same live snapshot as one object; `of resume` lists `parked` + `parked_reason` |
-| `render_prompt` / `INLINE_CONTRACT_ADAPTERS` | Reference-load field `.orderfield/SLAVE.md` (synced from skill `CHILD.md`); compact prompt ORDER view (id/rev/mission/phase/spec_ref); continuation note when scratch nonempty |
+| in-flight | Packed child with missing residual; `of status` surfaces count and `packed_age` past the 7-day SLA; `of status --json` is the same live snapshot as one object; `reported_usage` copies optional `residual.usage` provenance only (no budget/score); `of resume` lists `parked` + `parked_reason` |
+| `render_prompt` / `INLINE_CONTRACT_ADAPTERS` | Reference-load field `.orderfield/SLAVE.md` (synced from skill `CHILD.md`); repo-relative by default, resolved absolute field-copy path for a native Codex child with a recorded `of worktree` (the worktree holds no `.orderfield/`); compact prompt ORDER view (id/rev/mission/phase/spec_ref); continuation note when scratch nonempty |
 | `cmd_eval` | Recovery fixtures under `evals/recovery/`; optional `--kernel` unittest modules |
 | `of --json` / `OF_JSON=1` | Optional machine-readable stderr events — see [events.md](events.md) |
 | `cmd_pulse` | Child verdict from spawn metadata + packet/scratch only (0.10.0: no `repo_newest_mtime` / `git ls-files` repo walk); ALIVE requires an open spawn; leftover PULSE after `ended_at` is `done_without_residual`; shared-repo mtime is not read or displayed as child evidence; `--wait [--timeout N]` polls bounded (default 60s; exit 0 idle/settled, exit 2 timeout while in flight; not a daemon); ORDER/state/session/wave artifacts stay unchanged, while update throttling may write its user cache |
@@ -166,6 +166,7 @@ leader → of resume → of pack → packet → of spawn|handoff → child → r
 | Containment boundary (0.11.1, #460) | `write_field_bytes` / `append_field_text` / `dump_bytes` under `.orderfield/` traverse via `dir_fd` + `O_NOFOLLOW` and temp+rename inside the pinned parent directory on POSIX; non-`dir_fd` platforms keep the documented check-only fallback. Leader-key create (`create_private_nofollow`), `CURRENT`/`MANIFEST`/`MATERIALIZED` synced writes (`_write_synced`), WAL generation blobs (`_write_generation_blob`), and hardlink reuse pin the same parents so a symlink swap cannot redirect bytes outside. See `docs/audit/invariants.md` law 5. |
 | Case-folded ownership (0.11.1, #459) | `require_owns_paths` dedupes case-folded spellings on Darwin/Windows (Linux keeps both); `ScopeWrite._within` and collect match owned/pinned paths case-folded on case-insensitive hosts while Linux stays case-sensitive. See `docs/audit/invariants.md` law 8. |
 | Read-only baseline / `of new` (0.11.1, #464) | `collect` accepts a read-only explorer residual when unchanged tracked, untracked, or ignored generated paths were already dirty at baseline (churn on any still fails `ScopeWrite`); `of new` mid-flight keeps the finisher home and writes one residual. A stale previous-field `plan-baseline.json` no longer invent-holds a new sibling field (SCL-010). |
+| Handoff cut notes (0.12.0) | Implementer packets without `--verify-cmd` print advisory `implementer_verify_cmd` at pack (packet still written). A native Codex child with a recorded `of worktree` gets the resolved `.orderfield/SLAVE.md` field-copy path instead of the repo-relative one. `of status --json` `reported_usage` is optional `residual.usage` provenance only. Session budgets/hooks/CI routing live in the harness/repo ([recipe](harness-budget-handoff.md)), not the kernel. |
 | `cmd_learn` | Protocol lessons (user cache + field pin) vs field lessons (this ORDER). `--list` without a bound field reads the protocol store (0 open + 2+ closed is not a `--field` refuse). Resume lists both; render injects ≤8 protocol lines; not SPEC |
 | `cmd_retain` / `cmd_gc` | Walk every field home; 7-day safe TTL; closed-field ephemeral immediate; tree budget + HITL `--audit` / `--keep-field` / `--archive-field` / `--drop-field`; `gc` is locked; never copies transcripts. `--archive-field` moves a closed home to `.orderfield/archive/<id>/` and keeps `CLOSE.json`. `--drop-field` dies while `CLOSE.json` exists unless `--force --reason`. Orphan packed children (`OrphanPacked`) dump on explicit `gc` with `gc-stamp.json` `orphans[]`; resume auto-gc skips packets |
 | `cmd_migrate` | Versioned rewrite of pre-0.4.2 packets/state and protocol writable aliases; does not invent integration hashes or rename `SLAVE.md` |
@@ -195,7 +196,7 @@ Commands that also write artifacts but are **not** in that set — `spawn`, `han
 | Field/surface | Behavior |
 |---------------|----------------|
 | `budget.seconds` | Enforced as the spawned subprocess wall-clock. `of spawn --timeout` must match or be omitted |
-| `residual.usage` | Optional harness-reported `{tokens?, model?}`. Provenance, not a budget. Never a token ceiling |
+| `residual.usage` | Optional harness-reported `{tokens?, model?}`. Provenance, not a budget. Never a token ceiling. `of status --json` copies present values from the live wave into `reported_usage` (rows with `child_id` + reported fields; omitted when none) |
 | `residual.denied_actions` | Optional agy-reported refused tools under conservative trust. Provenance, not approval. Omit when the harness did not report any. Codex `--output-schema` omits the key (not a Codex output field) |
 | `residual.session_id` | Optional harness-reported session id. `AdapterResume` emits `--resume ID` (claude/cursor) only when this key is already nonempty. Cold residual is a fresh spawn. Never invent. Never `--continue`. Not `ORDER.origin.session_id`. Codex `--output-schema` omits the key |
 | `ModelCatalog` | Advisory `docs/model-catalog.md` + `.json`. Skill consults before cheap/frontier or mix. Not a router. Not a token budget |

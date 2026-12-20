@@ -1219,6 +1219,17 @@ def cmd_pack(args: argparse.Namespace) -> None:
                 pair_hint,
                 plain=f"of: note — {pair_hint}",
             )
+    if str(args.role) == "implementer" and not str(packet.get("verify_cmd") or "").strip():
+        emit_wave_warning(
+            "implementer_verify_cmd",
+            "implementer packet has no --verify-cmd; bind a deterministic "
+            "command (for example `pnpm agent:verify`) so collect can attest "
+            "a receipt",
+            plain=(
+                "of: note — implementer packet has no --verify-cmd; bind a "
+                "deterministic command so collect can attest a receipt"
+            ),
+        )
     band_note = AgentBand.pack_note(order, len(ctx.packets) + 1)
     if band_note:
         print(band_note)
@@ -1457,8 +1468,16 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     speak_warning(OperatorAction.KIND, OperatorAction.speak_line(operator_actions))
     mcp_mode = HostMcp.mode(adapter)
     speak_warning(HostMcp.KIND, HostMcp.speak_line(adapter, mcp_mode))
+    codex_worktree = (
+        CodexWorktree.recorded_path(load_worktrees(root), child_id)
+        if adapter == "codex"
+        else None
+    )
     prompt = render_prompt(
-        packet, inline=adapter in INLINE_CONTRACT_ADAPTERS, root=root
+        packet,
+        inline=adapter in INLINE_CONTRACT_ADAPTERS,
+        root=root,
+        contract_abs=codex_worktree is not None,
     )
     (wdir / "prompts").mkdir(parents=True, exist_ok=True)
     prompt_path = wdir / "prompts" / f"{child_id}.md"
@@ -1485,6 +1504,7 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
         prompt=prompt,
         prompt_path=prompt_path,
         pasted=pasted,
+        codex_worktree=codex_worktree,
     )
 
 
@@ -1600,6 +1620,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     prompt = ctx.prompt
     prompt_path = ctx.prompt_path
     pasted = ctx.pasted
+    codex_worktree = ctx.codex_worktree
 
     with field_lock(root, "spawn"):
         ensure_field_slave_md(root)
@@ -1630,11 +1651,6 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             print("dry-run argv:")
             print("generic-handoff <prompt>")
         return
-    codex_worktree = (
-        CodexWorktree.recorded_path(load_worktrees(root), child_id)
-        if adapter == "codex"
-        else None
-    )
     sensor_writes = SensorTrust.write_globs(
         packet, physical_field_rel(root, ".orderfield/ORDER.json")[: -len("/ORDER.json")]
     )

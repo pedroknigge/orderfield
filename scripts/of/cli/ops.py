@@ -1703,6 +1703,37 @@ class StatusReport:
         }
 
     @staticmethod
+    def reported_usage(root: Path, packets: list[Any]) -> list[dict[str, Any]]:
+        """Copy optional harness-reported residual.usage as provenance only.
+
+        Not a budget, score, or ledger. Omit rows when the harness reported
+        no usage; never invent tokens or a model.
+        """
+        rows: list[dict[str, Any]] = []
+        for pkt in packets:
+            if not isinstance(pkt, dict):
+                continue
+            try:
+                data = try_load_packet_residual(root, pkt)
+            except (OSError, ValueError, SystemExit):
+                continue
+            if not isinstance(data, dict):
+                continue
+            usage = data.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            row: dict[str, Any] = {"child_id": str(pkt.get("child_id") or "?")}
+            tokens = usage.get("tokens")
+            if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0:
+                row["tokens"] = tokens
+            model = usage.get("model")
+            if isinstance(model, str) and model.strip():
+                row["model"] = model
+            if len(row) > 1:
+                rows.append(row)
+        return rows
+
+    @staticmethod
     def document(
         root: Path,
         order: dict[str, Any],
@@ -1747,6 +1778,7 @@ class StatusReport:
                 requirement_counts(load_requirements(root))
             ),
             "phase_override": StatusReport.phase_override_row(state),
+            "reported_usage": StatusReport.reported_usage(root, packets),
         }
 
     @staticmethod
@@ -1839,6 +1871,24 @@ class StatusReport:
             "spec_mismatch": bool(doc.get("spec_mismatch")),
             "requirements": StatusReport.requirement_counts(doc.get("requirements")),
             "phase_override": doc.get("phase_override"),
+            "reported_usage": [
+                {
+                    "child_id": str(row.get("child_id") or "?"),
+                    **(
+                        {"tokens": int(row["tokens"])}
+                        if isinstance(row.get("tokens"), int)
+                        and not isinstance(row.get("tokens"), bool)
+                        else {}
+                    ),
+                    **(
+                        {"model": str(row.get("model"))}
+                        if isinstance(row.get("model"), str) and row.get("model")
+                        else {}
+                    ),
+                }
+                for row in (doc.get("reported_usage") or [])
+                if isinstance(row, dict)
+            ],
         }
 
     @staticmethod

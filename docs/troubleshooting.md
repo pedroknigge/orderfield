@@ -162,6 +162,30 @@ A successful `of phase` refreshes the just-integrated wave's covering digest (`P
 
 **Recover:** `of unpack --child-id <id>` then `of pack --owns-path PATH` (repeatable) covering every path `--slice` names. The packet was still written.
 
+## Implementer packet without `--verify-cmd`
+
+**Symptom:** `of pack --role implementer` prints `of: note — implementer packet has no --verify-cmd; bind a deterministic command so collect can attest a receipt` (`--json` warning `kind=implementer_verify_cmd`).
+
+**Meaning:** the packet was written, but `of collect` has no deterministic command to run for a receipt. `--verify-cmd` is optional; the note makes the gap visible. `--verify-req` binds the receipt to owned requirement IDs; it is never a PAIR.
+
+**Recover:** re-pack or patch the packet with `--verify-cmd "pnpm agent:verify"` (or your repo entrypoint) and `--verify-req ID` when the packet owns a binding requirement. A `--verify-cmd` receipt is kernel-attested at collect; file reads and prose are not receipts.
+
+## Missing `.orderfield/SLAVE.md`
+
+**Symptom:** a child or a repo instruction tries `cat .orderfield/SLAVE.md` and the file does not exist.
+
+**Meaning:** the field copy exists only inside an open field (`of init` / `of pack` / `of handoff` / `of spawn` sync it from `CHILD.md`); there is no ORDER, no copy. A recorded `of worktree` checkout also holds no `.orderfield/`; for a native Codex child in that worktree, `of spawn` writes the resolved absolute field-copy path into the prompt (the field home is granted with `--add-dir`). Ordinary pack/handoff prompts keep the repo-relative path.
+
+**Recover:** `of resume` first — with no ORDER, do not read `.orderfield/SLAVE.md` and do not invent the file. In a worktree, spawn through `of spawn` (or re-handoff from the field home) so the prompt names the readable contract path. Use the skill's `CHILD.md` only as the documented fallback when the field copy is missing.
+
+## Session budget cut (harness hook → handoff)
+
+**Symptom:** the session is near its context limit, compaction repeats, an autonomous Stop/goal check never turns green, or a CI event wakes a live session.
+
+**Meaning:** Orderfield does not measure tokens, run harness hooks, route CI events, or supervise processes. The harness/repo hook owns the budget and the cut; the field on disk owns the continuation.
+
+**Recover:** at the cut the leader runs `of handoff` (or a child writes its residual; nonempty scratch stays in flight) and the session stops. A fresh session runs `of resume` and executes the printed `next`. One task/issue per field or phase; new work uses `of new` (or `of new --parent`). CI events open a fresh field/phase after dedupe by `(repo, PR, head SHA, check)`. Full recipe: [harness-budget-handoff.md](harness-budget-handoff.md).
+
 ## Two implementers, one branch
 
 **Symptom:** pack dies with `two implementers share one git HEAD/index` / `shared_worktree`, or two children's commits land on one branch.
