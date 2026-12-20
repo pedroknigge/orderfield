@@ -933,6 +933,32 @@ class CodexRecordedWorktree(unittest.TestCase):
         self.assertEqual(preview_tokens.count("--add-dir"), len(granted))
 
     @unittest.skipUnless(shutil.which("git"), "git not on PATH")
+    @unittest.skipUnless(shutil.which("git"), "git not on PATH")
+    def test_codex_worktree_prompt_points_at_absolute_field_contract(self) -> None:
+        self._record_worktree()
+        proc = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "codex",
+            "--packet",
+            self.packet,
+            "--dry-run",
+            extra_env={"OF_TRUST": "auto-edit"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        prompt = (
+            self.tmp
+            / ".orderfield"
+            / "waves"
+            / "001"
+            / "prompts"
+            / "wt1.md"
+        ).read_text(encoding="utf-8")
+        expected = (self.tmp / ".orderfield" / "SLAVE.md").resolve()
+        self.assertIn(str(expected), prompt)
+        self.assertNotIn("relative to the repo root", prompt)
+
     def test_codex_refuses_record_naming_main_worktree_or_foreign_repo(self) -> None:
         with self.assertRaises(SystemExit):
             of_adapters.CodexWorktree.argv_flags(self.tmp, self.tmp / ".orderfield", "wt1")

@@ -8,6 +8,18 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.12.0
+
+The handoff cut: an implementer `--verify-cmd` advisory, the resolved field-contract path for native Codex children in recorded worktrees, optional `residual.usage` provenance in `of status --json`, and the harness session-budget → handoff recipe. Same contract line; no new verb, no token budget, no hook or supervisor in the kernel.
+
+- **Implementer verify-cmd note:** `of pack --role implementer` without `--verify-cmd` emits an advisory `implementer_verify_cmd` note (`of: note — …` in plain mode; warning event kind in JSON mode); the packet is still written. A supplied `--verify-cmd` is silent. Proof: `tests/test_kernel_pack.py::ImplementerVerifyCmdNote` (`test_missing_verify_cmd_warns_and_writes_packet`, `test_present_verify_cmd_is_silent`, `test_explorer_without_verify_cmd_is_silent`, `test_json_warning_kind`).
+- **Recorded-worktree contract path:** a native Codex child spawned with a recorded `of worktree` gets the resolved field `.orderfield/SLAVE.md` path in its prompt (the field home is granted with `--add-dir`); ordinary pack/handoff prompts stay repo-relative. Proof: `tests/test_spawn_trust.py::CodexRecordedWorktree` (`test_codex_worktree_prompt_points_at_absolute_field_contract_path`); `tests/test_kernel_pack.py::RefLoadHandoff`.
+- **`reported_usage` provenance:** `of status --json` copies optional harness-reported `residual.usage` (`tokens?`, `model?`) from live-wave residuals into `reported_usage` rows (`child_id` plus reported fields; omitted when none). Provenance only — not a budget, score, or ledger; missing stays omitted. Proof: `tests/test_kernel_field.py::StatusReportJson` (`test_reported_usage_is_provenance_only`, `test_live_wave_document_matches_helpers`).
+- **Harness budget recipe:** [docs/harness-budget-handoff.md](docs/harness-budget-handoff.md) documents the harness hook → `of handoff` / `of resume` cut, CI event routing, Stop/goal circuit breakers, and the boundary: budgets, hooks, and process supervision stay in the harness/repo, not the kernel. Linked from README, `docs/context-control.md`, and `docs/troubleshooting.md`.
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/`of/SKILL.md`/architecture/features/roadmap/external-brief/context-control/reference appendix/feature-map/claims matrix/`install.sh` at 0.12.0; install payload re-measured in `tests/test_packaging.py`.
+- **Proof:** `python3 scripts/run_tests.py`; `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`.
+- Packaging: VERSION 0.12.0; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 1,810,196 B (measured dest 1,809,996 B, ceiling 1,810,196 B, 67 files, cap 80).
+
 ## 0.11.1
 
 The audit closure cuts: #464 read-only baseline covers tracked, untracked, and ignored generated paths; #459 case-folded ownership applies to dedupe and collect matching; #460 dir_fd containment covers leader-key create and WAL synced/blob/hardlink writes. Same contract line; no new regime.

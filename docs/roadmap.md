@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 0.11.1. This cut closes the #464/#459/#460 audit gaps on top of the 0.11.0 scale line: unchanged tracked, untracked, and ignored dirty baselines collect for read-only explorers while churn still fails `ScopeWrite`; case-folded owns-path dedupe and collect matching apply consistently on Darwin/Windows (Linux stays case-sensitive); leader-key create and WAL synced/blob/hardlink writes stay inside `dir_fd` + `O_NOFOLLOW` pinned parents. The 0.11.0 line remains: one authenticated WAL snapshot per command makes `of resume` / `of status` / `of doctor` O(1) reads at 50 children (0.087 s / 0.093 s / 0.136 s vs 1.14 s / 2.18 s / 0.79 s), `scripts/bench_of.py --scale-gate` enforces the N=50 thresholds, the child-forge guard resolves ancestry in one cached batch (mutating verbs ≤0.12 s), `scripts/run_tests.py` runs safe CLI tests in-process and finishes the full suite in ≤60 s, `of resume` stays compact at 50 children (2,613 B, `--json` keeps detail), and the skill appendix is split by verb (≤30 KB each). Deferred work is still deferred.
+The current line is 0.12.0. This cut adds the implementer `--verify-cmd` advisory, the resolved field-contract path for native Codex children in recorded worktrees, `reported_usage` provenance in `of status --json`, and the harness session-budget → handoff recipe. The 0.11.1 line closed the #464/#459/#460 audit gaps; the 0.11.0 line remains: one authenticated WAL snapshot per command makes `of resume` / `of status` / `of doctor` O(1) reads at 50 children (0.087 s / 0.093 s / 0.136 s vs 1.14 s / 2.18 s / 0.79 s), `scripts/bench_of.py --scale-gate` enforces the N=50 thresholds, the child-forge guard resolves ancestry in one cached batch (mutating verbs ≤0.12 s), `scripts/run_tests.py` runs safe CLI tests in-process and finishes the full suite in ≤60 s, `of resume` stays compact at 50 children (2,613 B, `--json` keeps detail), and the skill appendix is split by verb (≤30 KB each). Deferred work is still deferred.
 
 This page keeps the current line, deferred work, and the protocol decisions. Shipped lines before 0.9.21 live in [roadmap-history.md](roadmap-history.md). Not a second regime.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — the deferred work is still deferred. The 
 
 > Hub: [AGENTS.md](../AGENTS.md) · Current architecture: [architecture.md](architecture.md) · Release history: [CHANGELOG.md](../CHANGELOG.md) · [Roadmap history](roadmap-history.md)
 
-**Status:** Shipped · **Current release line:** `0.11.1`
+**Status:** Shipped · **Current release line:** `0.12.0`
 
 Orderfield remains a portable contract kernel: the harness owns processes, while ORDER, packets, residuals, validation, and regime decisions remain disk-backed and harness-neutral. The 0.5.0 operational contract preserves that boundary; runtime accounting stays reserved.
 
@@ -22,6 +22,15 @@ Not shipped. Each item needs a product decision before code. Do not claim any of
 - **W7b — deletions.** DONE in 0.9.12: `AdapterBalance`, `EfficiencySignal`, `UpdateAsk`; `contest.py` / `contend_cmd.py`; `scale_across` / `scale_up`, the across caps and counters, `budget.tokens`, `local_budget_pct`, and inherited depth, with an `of migrate` step. Deferred (moves, not deletions): `Plan*` extraction from `regime.py`; `host_ram.py` / `model_catalog.py` / `model_discovery.py` behind `doctor --advice`. Decision: `learn` and `issue` stay in the runtime.
 - **`OF_FIELD_STRICT` default-on.** Today strict field binding is opt-in (`OF_FIELD_STRICT=1`); default-on would make every mutation in a multi-field tree name its field.
 - **`eval_cmd` out of the runtime.** The 60 recovery eval fixture builders (~80 KB) moved out of `scripts/of/` into `scripts/eval_fixtures.py` in `0.9.1` so they do not bloat the installed skill surface; moving the remaining CLI runner to `tests/` or `tools/` stays optional.
+
+## 0.12.0 — handoff cut and provenance
+
+- **Implementer verify note:** `of pack --role implementer` without `--verify-cmd` emits an advisory `implementer_verify_cmd` note (plain `of: note —`; JSON warning kind); the packet is still written. A supplied `--verify-cmd` stays silent. Proof: `tests/test_kernel_pack.py::ImplementerVerifyCmdNote`.
+- **Recorded-worktree contract path:** a native Codex spawn with a recorded `of worktree` renders the resolved field `.orderfield/SLAVE.md` path in its prompt (the field home is granted with `--add-dir`); pack/handoff prompts stay repo-relative. Proof: `tests/test_spawn_trust.py::CodexRecordedWorktree`.
+- **`reported_usage` provenance:** `of status --json` copies optional harness-reported `residual.usage` (`tokens?`, `model?`) from live-wave residuals as `reported_usage` (rows carry `child_id` plus reported fields; omitted when none). Provenance only — not a budget, score, or ledger. Proof: `tests/test_kernel_field.py::StatusReportJson`.
+- **Harness budget recipe:** [docs/harness-budget-handoff.md](harness-budget-handoff.md) documents the harness session-budget hook → `of handoff` / `of resume` cut, CI event routing, and Stop/goal circuit breakers; budgets, hooks, and process supervision stay outside the kernel.
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/`of/SKILL.md`/architecture/features/roadmap/claims at 0.12.0; install payload re-measured in `tests/test_packaging.py`.
+- **Proof:** `python3 scripts/run_tests.py`; `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`.
 
 ## 0.11.1 — audit closure for #464/#459/#460
 

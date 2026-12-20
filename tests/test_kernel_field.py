@@ -3502,6 +3502,7 @@ class StatusReportJson(unittest.TestCase):
         self.assertEqual(cli["packed_age"], [])
         self.assertIsNone(cli["signal"])
         self.assertEqual(cli["origin"], {"harness": "cursor", "session_id": "dash-1"})
+        self.assertEqual(cli["reported_usage"], [])
         self.assertNotIn("runtime", cli)
         self.assertNotIn("tokens", cli)
         self.assertNotIn("waves", cli)
@@ -3525,6 +3526,40 @@ class StatusReportJson(unittest.TestCase):
         self.assertGreaterEqual(cli["packed_age"][0]["age_s"], of.PackedAge.SLA_SECONDS)
         human = run_of(tmp, "status")
         self.assertIn("packed_age  worker", human.stdout)
+
+    def test_reported_usage_is_provenance_only(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-status-json-usage-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self._init(tmp)
+        packed = run_of(
+            tmp,
+            "pack",
+            "--slice",
+            "map usage",
+            "--role",
+            "explorer",
+            "--child-id",
+            "u1",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        residual = write_bound_residual(tmp, "u1")
+        data = load_json(residual)
+        data["usage"] = {"tokens": 1234, "model": "cheap-x"}
+        residual.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        proc = run_of(tmp, "status", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cli = self._load(proc.stdout)
+        self.assertEqual(
+            cli["reported_usage"],
+            [{"child_id": "u1", "tokens": 1234, "model": "cheap-x"}],
+        )
+        self.assertEqual(
+            of.StatusReport.machine(of.StatusReport.live(tmp))["reported_usage"],
+            cli["reported_usage"],
+        )
+        human = run_of(tmp, "status")
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertNotIn("1234", human.stdout)
 
     def test_global_json_event_matches_document(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-status-json-event-"))

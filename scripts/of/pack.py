@@ -3867,24 +3867,36 @@ def slave_md() -> str:
     return "# Orderfield child\nWrite a residual JSON.\n"
 
 
-def slave_contract(inline: bool = False, root: Path | None = None) -> str:
-    """Reference-load by default: point at the child contract instead of pasting it.
+def slave_contract(
+    inline: bool = False,
+    root: Path | None = None,
+    absolute: bool = False,
+) -> str:
+    """Reference-load the child contract instead of pasting it.
 
     Prefers the field copy (`.orderfield/SLAVE.md`, repo-relative — portable
     across hosts; frozen protocol path synced from skill CHILD.md) over the
-    skill's absolute path. Falls back to the inline body when no file is on
-    disk, and when the caller asks for inline (adapters that do not read
-    local files reliably).
+    skill's absolute path. ``absolute=True`` names the resolved field copy so a
+    child that runs in a recorded worktree can read it through the field-home
+    grant. Falls back to the inline body when no file is on disk, and when the
+    caller asks for inline (adapters that do not read local files reliably).
     """
     if inline:
         return slave_md()
     field_copy = field_slave_md_path(root) if root is not None else None
     if field_copy is not None and field_is_file(field_copy):
-        ref = FIELD_SLAVE_MD
-        where = (
-            " The path is relative to the repo root — "
-            "the directory that holds `.orderfield/`."
-        )
+        if absolute:
+            ref = str(field_copy.resolve())
+            where = (
+                " The path is absolute for this recorded worktree child; "
+                "do not look for `.orderfield/` in this checkout."
+            )
+        else:
+            ref = FIELD_SLAVE_MD
+            where = (
+                " The path is relative to the repo root — "
+                "the directory that holds `.orderfield/`."
+            )
     elif _bound_slave_md_path().exists():
         ref = str(_bound_slave_md_path())
         where = ""
@@ -3957,8 +3969,9 @@ def render_prompt(
     packet: dict[str, Any],
     inline: bool = False,
     root: Path | None = None,
+    contract_abs: bool = False,
 ) -> str:
-    body = slave_contract(inline=inline, root=root)
+    body = slave_contract(inline=inline, root=root, absolute=contract_abs)
     role = str(packet.get("role") or "")
     contract = ROLE_CONTRACTS.get(role)
     if contract:

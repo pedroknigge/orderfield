@@ -41,3 +41,6 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Read-only dirty baseline | `of collect` | `tests/test_kernel_field.py`; `tests/test_kernel_new.py` |
 | Case-folded owns-path collision | `of pack` | `tests/test_kernel_pack.py`; `tests/test_reaudit_gaps.py` |
 | dir_fd containment | `of pack` | `tests/test_hotpath_cuts.py`; `tests/test_security_run1.py`; `tests/test_properties.py` |
+| Implementer verify-cmd note | `of pack` | `tests/test_kernel_pack.py` |
+| Reported usage provenance | `of status` | `tests/test_kernel_field.py` |
+| Worktree child contract path | `of spawn` | `tests/test_spawn_trust.py` |

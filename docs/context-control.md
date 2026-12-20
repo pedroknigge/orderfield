@@ -32,6 +32,7 @@ Orderfield is a contract kernel, not a model harness. Control context by putting
 | Deictic go-ahead, same session, no ORDER (`dale` / `do it` / `as discussed`) | Leader reconstructs the prior request into `--source` / `.orderfield/ingest.md` | `--source "dale"` compresses the contract. If the work fits this agent, skill beats child — do not open a field. |
 | Deictic go-ahead, ORDER already open | Steer: `of resume` → execute `next` | Not `of spec --amend "dale"` and not `of init --force` |
 | Deictic go-ahead, new session / compacted, no ORDER | Ask for the actual brief or refuse to init | Do not invent SPEC from chat the leader no longer has |
+| Optional harness-reported usage | `residual.usage` → `of status --json` `reported_usage` | Provenance only, never a budget or score; omit when the harness reported none |
 
 Kernel: `of init --source` / `of spec --amend` / `--revise` print an advisory **note** when the text looks like a go-ahead; SPEC is still written. Expand and `--revise-file` if a deictic already landed.
 
@@ -51,6 +52,18 @@ Eve compacts model context inside the harness. Orderfield compacts **reasoning**
 - Packets fit on one screen; SPEC may be long but is never silently rewritten. `of render` / `of handoff --packet` compact the prompt ORDER view to id/rev/mission/phase/spec_ref plus a line to read ORDER.json for constraints, backlog, workspace; the canonical packet file stays full. `of handoff` without `--packet` is the mid-epic field packet (next + in-flight paths); it does not unpack the field.
 - Nonempty scratch + missing residual → continue the packet (`HOLD`), do not repack.
 - `of checkpoint --summary` is episodic leader memory, not a substitute for residuals.
+
+## Session budget cut → handoff (harness recipe)
+
+Orderfield does not measure tokens, run hooks, or supervise processes. A
+harness/repo hook owns the session budget: warn near the limit, then stop the
+turn at the cut (for example 150k context, 2 compactions, or 50M tokens). At
+the cut the leader runs `of handoff`; a fresh session runs `of resume` and
+executes the printed `next`. A packed child writes its residual; if the cut
+lands before the residual, nonempty scratch stays in flight and the leader
+continues the same packet. One task/issue per field or phase. The full recipe,
+including CI event routing and Stop/goal circuit breakers, is
+[docs/harness-budget-handoff.md](harness-budget-handoff.md).
 
 ## Out of scope (by design)
 

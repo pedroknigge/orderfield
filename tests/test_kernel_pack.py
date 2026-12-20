@@ -2161,6 +2161,96 @@ class OwnsPathCoveragePack(unittest.TestCase):
         self.assertIn("tests/usePathname.test.ts", warns[0]["message"])
 
 
+class ImplementerVerifyCmdNote(unittest.TestCase):
+    """Implementer packets without --verify-cmd get an advisory pack note."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-verify-note-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        r = run_of(self.tmp, "init", "--mission", "verify note", "--phase", "build")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_missing_verify_cmd_warns_and_writes_packet(self) -> None:
+        packed = run_of(
+            self.tmp,
+            "pack",
+            "--slice",
+            "edit app.py",
+            "--role",
+            "implementer",
+            "--child-id",
+            "imp1",
+            "--owns-path",
+            "app.py",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        self.assertTrue(packet_path(self.tmp, "imp1").is_file())
+        self.assertIn("no --verify-cmd", packed.stderr)
+        self.assertNotIn("verify_cmd", load_json(packet_path(self.tmp, "imp1")))
+
+    def test_present_verify_cmd_is_silent(self) -> None:
+        packed = run_of(
+            self.tmp,
+            "pack",
+            "--slice",
+            "edit app.py",
+            "--role",
+            "implementer",
+            "--child-id",
+            "imp1",
+            "--owns-path",
+            "app.py",
+            "--verify-cmd",
+            "true",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        self.assertNotIn("no --verify-cmd", packed.stderr)
+        self.assertEqual(
+            load_json(packet_path(self.tmp, "imp1")).get("verify_cmd"), "true"
+        )
+
+    def test_explorer_without_verify_cmd_is_silent(self) -> None:
+        packed = run_of(
+            self.tmp,
+            "pack",
+            "--slice",
+            "map app.py",
+            "--role",
+            "explorer",
+            "--child-id",
+            "exp1",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        self.assertNotIn("no --verify-cmd", packed.stderr)
+
+    def test_json_warning_kind(self) -> None:
+        proc = run_of(
+            self.tmp,
+            "--json",
+            "pack",
+            "--slice",
+            "edit app.py",
+            "--role",
+            "implementer",
+            "--child-id",
+            "imp1",
+            "--owns-path",
+            "app.py",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        events = [
+            json.loads(line) for line in proc.stderr.splitlines() if line.strip()
+        ]
+        warns = [
+            row
+            for row in events
+            if row.get("event") == "warning"
+            and row.get("kind") == "implementer_verify_cmd"
+        ]
+        self.assertTrue(warns, proc.stderr)
+        self.assertIn("--verify-cmd", warns[0]["message"])
+
+
 class PackContinuationOwnsRequirement(unittest.TestCase):
     """#54 — continue a child that already owns a binding ID while others stay unowned."""
 
