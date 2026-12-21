@@ -128,6 +128,7 @@ from test_kernel_field import (  # noqa: E402,F401
     SpawnPidLiveness,
     MidEpicHandoffPacket,
     StatusReportJson,
+    ActivityReportHonesty,
     WaveRosterListShow,
 )
 from test_kernel_fields import (  # noqa: E402,F401

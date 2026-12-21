@@ -60,6 +60,7 @@ from of.field import (
     PROTOCOL_SLAVE_MD,
     PROTOCOL_WRITABLE_KEY,
     PUBLIC_SCHEMA_FILES,
+    PULSE_QUIET_SECONDS,
     PULSE_STALE_MINUTES,
     child_pulse_age,
     child_pulse_verdict,
@@ -132,7 +133,9 @@ from of.migrations import (
 )
 
 from of.spec import (
+    is_active_requirement,
     load_requirements,
+    requirement_close_ok,
     requirement_counts,
     spec_bytes_hash,
 )
@@ -1559,6 +1562,243 @@ class DriveAfterIntegrate:
         )
 
 
+class ActivityReport:
+    """Honest progress signals for one read-only screen. No bar, no percent.
+
+    - contract: close-gate checklist of binding requirements (verified/total)
+      and where the remainder sits (in flight, unowned, failed). It is a
+      count of checkpoints, not effort: a wave lands as a staircase and
+      ``of spec --amend`` moves the denominator.
+    - evidence: seconds since the freshest spawn/scratch write across flying
+      children. A dead-man signal, not process health. Default silence
+      threshold is PULSE_QUIET_SECONDS (the same 300s pulse edge).
+    - budget: packet ``budget.seconds`` against the spawn clock for the
+      soonest in-flight child. A declared deadline, not supervision.
+
+    Read-only. No second ledger, no daemon, no invented denominator.
+    """
+
+    SILENCE_AFTER_SECONDS = float(PULSE_QUIET_SECONDS)
+
+    @staticmethod
+    def silence_after(value: Any) -> float:
+        if value is None:
+            return ActivityReport.SILENCE_AFTER_SECONDS
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            die(f"--silence-after needs positive seconds (got {value!r})")
+        if not seconds > 0:
+            die("--silence-after needs positive seconds")
+        return seconds
+
+    @staticmethod
+    def contract(root: Path, flying: list[dict[str, Any]]) -> dict[str, int]:
+        data = load_requirements(root)
+        counts = requirement_counts(data)
+        items = [
+            item
+            for item in (data.get("requirements") or [])
+            if is_active_requirement(item)
+        ]
+        flying_ids = {
+            str(pkt.get("child_id") or "?")
+            for pkt in flying
+            if isinstance(pkt, dict)
+        }
+        verified = int(counts.get("verified_contract") or 0)
+        failed = int(counts.get("failed") or 0)
+        unowned = int(counts.get("unowned") or 0)
+        in_flight = sum(
+            1
+            for item in items
+            if not requirement_close_ok(item)
+            and str(item.get("status") or "") != "failed"
+            and any(
+                str(owner) in flying_ids
+                for owner in (item.get("owned_by") or [])
+            )
+        )
+        total = int(counts.get("total") or 0)
+        return {
+            "total": total,
+            "verified": verified,
+            "in_flight": in_flight,
+            "unowned": unowned,
+            "failed": failed,
+            "remaining": max(0, total - verified),
+        }
+
+    @staticmethod
+    def evidence(
+        root: Path,
+        flying: list[dict[str, Any]],
+        now: float,
+        silence_after: float | None = None,
+    ) -> dict[str, Any]:
+        threshold = ActivityReport.silence_after(silence_after)
+        ages: list[float] = []
+        for pkt in flying if isinstance(flying, list) else []:
+            if not isinstance(pkt, dict):
+                continue
+            age = child_pulse_age(root, pkt, now)
+            if age is not None:
+                ages.append(age)
+        last = int(min(ages)) if ages else None
+        return {
+            "last_evidence_age_s": last,
+            "silence_after_s": int(threshold),
+            "silent": bool(last is not None and last >= threshold),
+        }
+
+    @staticmethod
+    def budget(
+        root: Path,
+        flying: list[dict[str, Any]],
+        now: float,
+    ) -> dict[str, Any] | None:
+        rows: list[dict[str, Any]] = []
+        for pkt in flying if isinstance(flying, list) else []:
+            if not isinstance(pkt, dict):
+                continue
+            started = SpawnRecord.started_ts(root, pkt)
+            if started is None:
+                continue
+            raw = pkt.get("budget") if isinstance(pkt.get("budget"), dict) else {}
+            seconds = raw.get("seconds")
+            if (
+                not isinstance(seconds, int)
+                or isinstance(seconds, bool)
+                or seconds <= 0
+            ):
+                continue
+            used = max(0, int(now - started))
+            rows.append(
+                {
+                    "child_id": str(pkt.get("child_id") or "?"),
+                    "budget_s": int(seconds),
+                    "used_s": used,
+                    "left_s": max(0, int(started + seconds - now)),
+                    "over": bool(now >= started + seconds),
+                }
+            )
+        if not rows:
+            return None
+        soonest = min(rows, key=lambda row: row["left_s"])
+        return {"in_flight": len(rows), **soonest}
+
+    @staticmethod
+    def activity(
+        root: Path,
+        flying: list[dict[str, Any]],
+        now: float,
+        silence_after: float | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "contract": ActivityReport.contract(root, flying),
+            "evidence": ActivityReport.evidence(root, flying, now, silence_after),
+            "budget": ActivityReport.budget(root, flying, now),
+        }
+
+    @staticmethod
+    def normalized(raw: Any) -> dict[str, Any]:
+        data = raw if isinstance(raw, dict) else {}
+        contract = (
+            data.get("contract") if isinstance(data.get("contract"), dict) else {}
+        )
+        evidence = (
+            data.get("evidence") if isinstance(data.get("evidence"), dict) else {}
+        )
+        budget = data.get("budget") if isinstance(data.get("budget"), dict) else None
+        age = evidence.get("last_evidence_age_s")
+        if not isinstance(age, int) or isinstance(age, bool):
+            age = None
+        return {
+            "contract": {
+                "total": int(contract.get("total") or 0),
+                "verified": int(contract.get("verified") or 0),
+                "in_flight": int(contract.get("in_flight") or 0),
+                "unowned": int(contract.get("unowned") or 0),
+                "failed": int(contract.get("failed") or 0),
+                "remaining": int(contract.get("remaining") or 0),
+            },
+            "evidence": {
+                "last_evidence_age_s": age,
+                "silence_after_s": int(evidence.get("silence_after_s") or 0),
+                "silent": bool(evidence.get("silent")),
+            },
+            "budget": (
+                {
+                    "child_id": str(budget.get("child_id") or "?"),
+                    "in_flight": int(budget.get("in_flight") or 0),
+                    "budget_s": int(budget.get("budget_s") or 0),
+                    "used_s": int(budget.get("used_s") or 0),
+                    "left_s": int(budget.get("left_s") or 0),
+                    "over": bool(budget.get("over")),
+                }
+                if isinstance(budget, dict)
+                else None
+            ),
+        }
+
+    @staticmethod
+    def lines(
+        activity: dict[str, Any],
+        *,
+        key_width: int = 12,
+    ) -> list[str]:
+        data = ActivityReport.normalized(activity)
+        out: list[str] = []
+        contract = data["contract"]
+        total = contract["total"]
+        if total > 0:
+            parts = [
+                f"{contract['verified']}/{total} verified",
+                f"{contract['in_flight']} in flight",
+                f"{contract['unowned']} unowned",
+            ]
+            if contract["failed"]:
+                parts.append(f"{contract['failed']} failed")
+            text = " · ".join(parts)
+        else:
+            text = "0/0 verified — no binding requirements"
+        out.append(f"{'contract'.ljust(key_width)}{text}")
+        evidence = data["evidence"]
+        age = evidence["last_evidence_age_s"]
+        threshold = evidence["silence_after_s"]
+        if age is not None:
+            if evidence["silent"]:
+                text = (
+                    f"last evidence {fmt_age(age)} ago · SILENT past "
+                    f"{fmt_age(threshold)} — quote the last PULSE line or "
+                    "of pulse --watch"
+                )
+            elif threshold > 0:
+                text = (
+                    f"last evidence {fmt_age(age)} ago · silent past "
+                    f"{fmt_age(threshold)}"
+                )
+            else:
+                text = f"last evidence {fmt_age(age)} ago"
+            out.append(f"{'evidence'.ljust(key_width)}{text}")
+        budget = data["budget"]
+        if isinstance(budget, dict):
+            used = budget["used_s"]
+            total_s = budget["budget_s"]
+            left = budget["left_s"]
+            if budget["over"]:
+                text = f"{fmt_age(used)} used of {fmt_age(total_s)} · over budget"
+            else:
+                text = (
+                    f"{fmt_age(used)} used of {fmt_age(total_s)} · "
+                    f"{fmt_age(left)} left"
+                )
+            if budget["in_flight"] > 1:
+                text = f"soonest {budget['child_id']}: {text}"
+            out.append(f"{'budget'.ljust(key_width)}{text}")
+        return out
+
+
 class FieldView:
     """One computed view of a field for status, resume, handoff, and pulse.
 
@@ -1578,6 +1818,7 @@ class FieldView:
         session: dict[str, Any] | None = None,
         homes: list[Any] | None = None,
         now: float | None = None,
+        silence_after: float | None = None,
     ) -> None:
         self.root = root
         self.order = order
@@ -1587,6 +1828,7 @@ class FieldView:
         self.completed = completed or []
         self.session = session if isinstance(session, dict) else {}
         self.now = now if now is not None else time.time()
+        self.silence_after = ActivityReport.silence_after(silence_after)
         self.homes = homes
         self.plan = NextPlan.compute(
             root, order, state, session=self.session, homes=homes, now=self.now
@@ -1594,8 +1836,14 @@ class FieldView:
         self.action = str(self.plan.get("action") or "")
         self.nxt_lines = [self.plan.get("label") or self.action.upper(), self.plan.get("detail") or ""]
 
+    def activity(self) -> dict[str, Any]:
+        return ActivityReport.activity(
+            self.root, self.flying, self.now, self.silence_after
+        )
+
     def base(self) -> dict[str, Any]:
         return {
+            **self.activity(),
             "v": 1,
             "ok": True,
             "id": self.order["id"],
@@ -1683,6 +1931,7 @@ class StatusReport:
             "verified",
             "verified_internal",
             "verified_contract",
+            "in_flight",
             "failed",
             "unowned",
             "unverified",
@@ -1743,19 +1992,34 @@ class StatusReport:
         session: dict[str, Any] | None = None,
         *,
         now: float | None = None,
+        silence_after: float | None = None,
     ) -> dict[str, Any]:
         from of.field import ActiveField
         from of.host_ram import AgentBand
 
         view = FieldView(
-            root, order, state, packets, flying, session=session, now=now
+            root,
+            order,
+            state,
+            packets,
+            flying,
+            session=session,
+            now=now,
+            silence_after=silence_after,
         )
         stored = str(order.get("spec_hash") or "")
         live = spec_bytes_hash(root)
         caps = order.get("caps") if isinstance(order.get("caps"), dict) else {}
         verdicts = view.verdicts()
+        base = view.base()
+        req_counts = StatusReport.requirement_counts(
+            requirement_counts(load_requirements(root))
+        )
+        req_counts["in_flight"] = int(
+            (base.get("contract") or {}).get("in_flight") or 0
+        )
         return {
-            **view.base(),
+            **base,
             "kind": StatusReport.KIND_STATUS,
             "spec_closed": bool(order.get("spec_closed")),
             "done_when_closed": done_when_closed(order),
@@ -1774,22 +2038,32 @@ class StatusReport:
             ],
             "last_regime": state.get("last_regime"),
             "spec_mismatch": bool(stored and live and live != stored),
-            "requirements": StatusReport.requirement_counts(
-                requirement_counts(load_requirements(root))
-            ),
+            "requirements": req_counts,
             "phase_override": StatusReport.phase_override_row(state),
             "reported_usage": StatusReport.reported_usage(root, packets),
         }
 
     @staticmethod
-    def live(root: Path, *, now: float | None = None) -> dict[str, Any]:
+    def live(
+        root: Path,
+        *,
+        now: float | None = None,
+        silence_after: float | None = None,
+    ) -> dict[str, Any]:
         order = load_order(root)
         state = load_state(root)
         wave = int(state.get("wave") or 1)
         packets = packed_children(root, wave)
         flying = [] if order.get("spec_closed") else in_flight_children(root, wave)
         return StatusReport.document(
-            root, order, state, packets, flying, load_session(root), now=now
+            root,
+            order,
+            state,
+            packets,
+            flying,
+            load_session(root),
+            now=now,
+            silence_after=silence_after,
         )
 
     @staticmethod
@@ -1836,6 +2110,7 @@ class StatusReport:
             for row in (doc.get("in_flight_detail") or [])
             if isinstance(row, dict)
         ]
+        activity = ActivityReport.normalized(doc)
         return {
             "v": 1,
             "ok": bool(doc.get("ok")),
@@ -1867,6 +2142,9 @@ class StatusReport:
             "spawn_blocked": bool(doc.get("spawn_blocked")),
             "signal": doc.get("signal"),
             "packed_age": packed,
+            "contract": activity["contract"],
+            "evidence": activity["evidence"],
+            "budget": activity["budget"],
             "spec_hash": str(doc.get("spec_hash") or ""),
             "spec_mismatch": bool(doc.get("spec_mismatch")),
             "requirements": StatusReport.requirement_counts(doc.get("requirements")),
@@ -1926,10 +2204,19 @@ class StatusReport:
         print(json.dumps(StatusReport.machine(doc), sort_keys=True))
 
     @staticmethod
-    def emit_event(root: Path | None = None, doc: dict[str, Any] | None = None) -> None:
+    def emit_event(
+        root: Path | None = None,
+        doc: dict[str, Any] | None = None,
+        *,
+        silence_after: float | None = None,
+    ) -> None:
         if not json_events_enabled():
             return
-        payload = StatusReport.live(root) if doc is None else doc
+        payload = (
+            StatusReport.live(root, silence_after=silence_after)
+            if doc is None
+            else doc
+        )
         emit_event("status", **StatusReport.event_fields(payload))
 
 
@@ -1997,6 +2284,7 @@ class HandoffReport:
         session: dict[str, Any] | None = None,
         *,
         now: float | None = None,
+        silence_after: float | None = None,
     ) -> dict[str, Any]:
         wave = int(state.get("wave") or 1)
         view = FieldView(
@@ -2008,6 +2296,7 @@ class HandoffReport:
             completed=completed,
             session=session,
             now=now,
+            silence_after=silence_after,
         )
         verdicts = view.verdicts()
         summary = view.session.get("summary")
@@ -2031,7 +2320,12 @@ class HandoffReport:
         }
 
     @staticmethod
-    def live(root: Path, *, now: float | None = None) -> dict[str, Any]:
+    def live(
+        root: Path,
+        *,
+        now: float | None = None,
+        silence_after: float | None = None,
+    ) -> dict[str, Any]:
         order = load_order(root)
         state = load_state(root)
         wave = int(state.get("wave") or 1)
@@ -2047,6 +2341,7 @@ class HandoffReport:
             completed,
             load_session(root),
             now=now,
+            silence_after=silence_after,
         )
 
     @staticmethod
@@ -2083,6 +2378,7 @@ class HandoffReport:
             for row in (doc.get("packed_age") or [])
             if isinstance(row, dict)
         ]
+        activity = ActivityReport.normalized(doc)
         return {
             "v": 1,
             "ok": bool(doc.get("ok")),
@@ -2104,6 +2400,9 @@ class HandoffReport:
             "in_flight": flying,
             "completed_ids": [str(cid) for cid in (doc.get("completed_ids") or [])],
             "packed_age": packed,
+            "contract": activity["contract"],
+            "evidence": activity["evidence"],
+            "budget": activity["budget"],
             "signal": doc.get("signal"),
             "spec_hash": str(doc.get("spec_hash") or ""),
             "summary": str(doc.get("summary") or ""),
@@ -2204,6 +2503,7 @@ class HandoffReport:
 @_read_scoped
 def cmd_status(args: argparse.Namespace) -> None:
     machine = bool(getattr(args, "status_json", False))
+    silence_after = ActivityReport.silence_after(getattr(args, "silence_after", None))
     root = find_root()
     from of.host_ram import AgentBand
     from of.field import (
@@ -2237,7 +2537,7 @@ def cmd_status(args: argparse.Namespace) -> None:
         StatusReport.emit_event(doc=doc)
         return
     if machine:
-        doc = StatusReport.live(root)
+        doc = StatusReport.live(root, silence_after=silence_after)
         StatusReport.emit_bound(doc)
         StatusReport.emit_event(doc=doc)
         return
@@ -2309,11 +2609,21 @@ def cmd_status(args: argparse.Namespace) -> None:
         root, int(state["wave"])
     )
     print(f"in_flight   {len(flying)}")
+    session = load_session(root)
+    status_doc = StatusReport.document(
+        root,
+        order,
+        state,
+        packets,
+        flying,
+        session,
+        silence_after=silence_after,
+    )
+    for line in ActivityReport.lines(status_doc, key_width=12):
+        print(line)
     PackedAge.emit(flying)
     for pkt in completed_children(root, int(state["wave"])):
         ObservationPack.emit(root, pkt, key_width=12)
-    session = load_session(root)
-    status_doc = StatusReport.document(root, order, state, packets, flying, session)
     StatusReport.emit_running(status_doc)
     status_verdicts = {
         str(row.get("child_id") or "?"): str(row.get("pulse") or "")
@@ -2367,7 +2677,7 @@ def cmd_status(args: argparse.Namespace) -> None:
             "do not implement in the leader tree; of contrast before close"
         )
     print_audit_block(root)
-    StatusReport.emit_event(root)
+    StatusReport.emit_event(root, silence_after=silence_after)
 
 
 def cmd_detect(args: argparse.Namespace) -> None:
@@ -3238,6 +3548,7 @@ def _resume_compact_text(
     closed: bool,
     now: float,
     home_rel: Any,
+    activity: dict[str, Any] | None = None,
 ) -> str:
     """Compact resume: summary + one row per in-flight child, <=4KB at N=50."""
     lines: list[str] = []
@@ -3283,6 +3594,8 @@ def _resume_compact_text(
         status = "in-flight"
     lines.append(f"status        {status}")
     lines.append(f"in_flight     {len(flying)}")
+    if activity is not None:
+        lines.extend(ActivityReport.lines(activity, key_width=14))
     if completed:
         ids = ", ".join(
             str(p.get("child_id") or "?") for p in completed[:8]
@@ -3352,6 +3665,7 @@ def _resume_compact_text(
 
 @_read_scoped
 def cmd_resume(args: argparse.Namespace) -> None:
+    silence_after = ActivityReport.silence_after(getattr(args, "silence_after", None))
     root = find_root()
     from of.field import (
         ROSTER_EXIT,
@@ -3402,6 +3716,7 @@ def cmd_resume(args: argparse.Namespace) -> None:
     nxt = plan["action"]
     closed = plan["closed"]
     flying = plan["flying"]
+    activity = ActivityReport.activity(root, flying, now, silence_after)
     rows = {row["child_id"]: row for row in plan["children"]}
     completed = (
         completed_children(root, wave)
@@ -3436,6 +3751,7 @@ def cmd_resume(args: argparse.Namespace) -> None:
         "repaired": repaired,
         "children": plan.get("children") or [],
         "pulse_verdicts": verdicts,
+        **activity,
         **NextPlan.machine(plan),
     }
     if bool(getattr(args, "resume_json", False)):
@@ -3461,6 +3777,7 @@ def cmd_resume(args: argparse.Namespace) -> None:
             closed=closed,
             now=now,
             home_rel=home_rel,
+            activity=activity,
         )
         sys.stdout.write(text)
         emit_event("resume", ok=True, **payload)
@@ -3502,6 +3819,8 @@ def cmd_resume(args: argparse.Namespace) -> None:
         status = "in-flight"
     print(f"status        {status}")
     print(f"in_flight     {len(flying)}")
+    for line in ActivityReport.lines(activity, key_width=14):
+        print(line)
     PackedAge.emit(flying, now=now, key_width=14)
     if flying:
         print(InFlightSignal.banner(verdicts, key_width=14))

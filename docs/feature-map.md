@@ -9,6 +9,7 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Init | `of init` | `tests/test_kernel_new.py`; `verify-of init-plan` |
 | Resume | `of resume` | `tests/test_resume_next.py` |
 | Status | `of status` | `tests/test_kernel_cli.py` |
+| Activity lines (contract/evidence/budget) | `of status` | `tests/test_kernel_field.py` |
 | Detect | `of detect` | `tests/test_kernel_cli.py` |
 | Doctor | `of doctor` | `tests/test_kernel_cli.py`; `verify-of doctor` |
 | Pack | `of pack` | `tests/test_kernel_pack.py`; `verify-of pack-wave` |

@@ -8,6 +8,18 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.12.1
+
+The observability cut: `of status` and `of resume` print a `contract` checklist fraction, an `evidence` age line with a dead-man `SILENT` warning, and the soonest in-flight `budget` deadline, all as plain English text and additive JSON keys. No percent bar, no invented data, no daemon or cron, no new verb or schema.
+
+- **Contract checklist fraction:** `contract N/M verified · X in flight · Y unowned` (plus `Z failed` when >0), or `0/0 verified — no binding requirements`. Numerator is `verified_contract`, denominator is active requirements; `in_flight` counts active requirements owned by a flying child. A count of checkpoints, never effort or a percent bar. Proof: `tests/test_kernel_field.py::ActivityReportHonesty` (`test_status_and_resume_show_contract_evidence_budget`, `test_idle_field_does_not_invent_activity`, `test_over_budget_failed_and_soonest_are_named`).
+- **Evidence age and SILENT warning:** `evidence last evidence <age> ago · silent past <threshold>` from the freshest spawn/scratch signal across flying children; past the threshold (default 300 s, `--silence-after SECONDS` on `status`/`resume`) it prints `SILENT past <threshold> — quote the last PULSE line or of pulse --watch`. With no signal the line is omitted. Proof: `tests/test_kernel_field.py::ActivityReportHonesty` (`test_silent_evidence_warns_and_silence_after_overrides`, `test_silence_after_refuses_non_positive`); `tests/test_hotpath_cuts.py::HotPathCutTests`.
+- **Soonest in-flight budget deadline:** `budget <used> used of <total> · <left> left` or `... · over budget` for the soonest in-flight packet `budget.seconds` against the spawn clock (`soonest <child_id>:` prefix when several fly); omitted when no spawned packet has a budget. A deadline signal, not paid usage, a ledger, or a kill. Proof: `tests/test_kernel_field.py::ActivityReportHonesty` (`test_over_budget_failed_and_soonest_are_named`).
+- **Additive JSON and events:** `status --json` and `resume --json` carry top-level `contract` / `evidence` / `budget`; `status --json` adds `requirements.in_flight`; status/resume events share the same facts; `--json`/`OF_JSON=1` parity covered. Proof: `tests/test_kernel_field.py::ActivityReportHonesty` (`test_status_and_resume_show_contract_evidence_budget`, `test_silent_evidence_warns_and_silence_after_overrides`).
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/`of/SKILL.md`/architecture/features/roadmap/external-brief/context-control/feature-map/claims matrix/`install.sh` at 0.12.1; install payload re-measured in `tests/test_packaging.py`.
+- **Proof:** `python3 scripts/run_tests.py`; `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`.
+- Packaging: VERSION 0.12.1; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 1,823,415 B (measured dest 1,823,215 B, ceiling 1,823,415 B, 67 files, cap 80).
+
 ## 0.12.0
 
 The handoff cut: an implementer `--verify-cmd` advisory, the resolved field-contract path for native Codex children in recorded worktrees, optional `residual.usage` provenance in `of status --json`, and the harness session-budget → handoff recipe. Same contract line; no new verb, no token budget, no hook or supervisor in the kernel.
