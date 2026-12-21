@@ -71,18 +71,18 @@ Orderfield does not park compute, run Workflow SDK steps, or host NDJSON session
 
 ## Surface diet (0.11.0, SCL-006)
 
-`SKILL.md` stays the always-loaded core: 18,947 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index plus six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
+`SKILL.md` stays the always-loaded core: 18,989 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index plus six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
 
 | Verb route | File | Load bytes (index + file) |
 |---|---|---:|
-| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 25,811 B |
+| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 27,260 B |
 | pack | `references/verbs/pack.md` | 24,677 B |
 | spawn, pulse | `references/verbs/spawn.md` | 18,341 B |
 | collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 14,883 B |
 | close, close --checklist, issue | `references/verbs/close.md` | 28,711 B |
 | flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,515 B |
 
-Before (one file): every verb read 117,666 B. After: max verb load 28,711 B (close), 75.6% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (117,798 B) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,805,790 B / 67 files measured, 1,805,990 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it).
+Before (one file): every verb read 117,666 B. After: max verb load 28,711 B (close), 75.6% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (119,442 B) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,823,215 B / 67 files measured, 1,823,415 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it).
 
 ## Audit closure (0.11.1, #464/#459/#460)
 

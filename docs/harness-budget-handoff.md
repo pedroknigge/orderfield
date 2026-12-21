@@ -15,7 +15,10 @@ fix has two layers.
 Orderfield does **not** measure tokens, run harness hooks, route CI events, or
 supervise processes. Only `budget.seconds` is enforced (spawn wall-clock).
 `of status --json` `reported_usage` copies optional `residual.usage` from the
-current wave as provenance only; it is not a budget, score, or ledger. Keep the
+current wave as provenance only; it is not a budget, score, or ledger. The
+`budget` activity line on `of status` / `of resume` is the declared packet
+`budget.seconds` deadline against the spawn clock (used / total / left, or
+over budget) — a deadline signal, not paid usage or a second ledger. Keep the
 measured baseline in the harness/Orca export (see `pnpm agent:audit` in the
 consumer repo), not in the kernel.
 

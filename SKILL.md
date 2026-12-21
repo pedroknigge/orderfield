@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v0.12.0. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v0.12.1. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "0.12.0"
+  version: "0.12.1"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -81,12 +81,12 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | audit OVER / fat scratch | `of gc` shrinks **before** `of close` (`of gc --audit` is plan-only). WARN, not FAIL, not a close gate |
 | `of doctor` prints FAIL | leftover root ORDER.json SKEW needs `of migrate` (FAIL). Sibling fields without CLOSE are hygiene (WARN). skill SKEW and closed-field historical packs are informational (not FAIL). Do not rewrite a closed audit trail. |
 | incoming plan / cited `docs/plans/…` | classify folder\|chat\|prompt (`plan_ingress`). Materialize+fidelity **before pack**. folder: cite the path. chat: `--chat-capture-file -`. prompt: promote `--source` **verbatim**, pin `plan_source sha=`. Not `@folder` / chat paste. `--owns-requirement`/`--owns-path`. high effort on ORDER only; children medium (do not re-architect). `plan_fidelity` HOLD pack. doctor `plan_cover` orphan; `plan_cover fail-closed`. write-back needs OwnedWrite. `docs_sync=done` after change or skip. **Mode A default** when owns_path else **Mode B** ask. project finding → dump. `PlanDocSync` WARN. Not a close gate. |
-| any residual MISSING (`running`) | spawned flying: `of status` / `of resume` print live `PULSE` (stream-json / grok `streaming-json` on the same scratch) + `speak` — quote one line; do not claim done. No manual `of pulse`. Started-only re-spawn dominates a leftover residual — stay `running` + speak. PACKED / not spawned is next SPAWN, not quote-PULSE |
+| any residual MISSING (`running`) | spawned flying: `of status` / `of resume` print `PULSE` (stream-json / grok `streaming-json` on the same scratch) + `speak` — quote one line; do not claim done. No manual pulse. `SILENT` → quote PULSE; `pulse --wait --timeout 90` bounded. `contract` before a long step; `budget` over = signal, not kill. Started-only re-spawn dominates a leftover residual — stay `running` + speak. PACKED/not spawned = next SPAWN, not quote-PULSE |
 | grok spawn residual / metadata | `of spawn --adapter grok` `--output-format streaming-json` before `-p`. Residual extract reuses claude/cursor stdout. Metadata finalized on exit / timeout / missing binary (`outcome` + `exit` + `ended_at`) |
 | leader HITL `of issue` | TTY y/N or `HITL.md`+`--confirm`. Bare `--confirm` off-TTY/cloud refuses. `--dry-run` is **not HITL**. `--search [QUERY]` lists open issues (empty=all; query filters). `--body-file` `.orderfield/work/scratch/<child_id>/` (leader: `ISSUE.md`/`ISSUE-*.md`). Children never post. |
 | status/resume/pulse says `PACKED` / not spawned / `next SPAWN` | no spawn record / no live pid. `of spawn` if detect present. present:none → HOLD. `of handoff --packet` ≠ spawned child / dogfood. Do not HOLD or quote-PULSE as if running. `spawned` counts spawn metadata |
 | residual / `OF_TRUST` | write-floor default. unsupported WARN + next. `conservative` opt-out. `OF_TRUST=yolo` / `OF_SPAWN_ENV=inherit` **must ask** — not silent defaults; operator action; never invent. `plan` → `--mode plan` / grok `--sandbox read-only`. agy/grok isolate MCP (`OF_SPAWN_MCP=inherit`). Pulse `cpu=` on `no writes yet`. |
-| 0.11.1 cuts | #464 tracked/untracked/ignored dirty-baseline collect + churn refusal; #459 case-folded owns-path dedupe + collect matching; #460 dir_fd pinned leader-key + WAL synced/blob/hardlink writes; 0.11.0 scale cuts stay. |
+| 0.11.1 cuts | #464 dirty-baseline collect + churn refusal; #459 case-folded owns-path; #460 dir_fd pinned leader-key + WAL writes; 0.11.0 scale cuts stay. |
 | full procedure (steps 0–7, Forbidden, Roles, Orca teardown, stay-on-the-run) | **Load by verb:** [references/skill-appendix.md](references/skill-appendix.md) → one verb file ≤30KB; the index names the file |
 
 ## When to use

@@ -699,6 +699,29 @@ class HotPathCutTests(unittest.TestCase):
         state = {"wave": 1, "last_regime": "hold", "spawn_blocked": False}
         session = {"last_cmd": "pack"}
         verdicts = {f"c{i:02d}": "ALIVE" for i in range(1, 51)}
+        activity = {
+            "contract": {
+                "total": 8,
+                "verified": 3,
+                "in_flight": 2,
+                "unowned": 2,
+                "failed": 1,
+                "remaining": 5,
+            },
+            "evidence": {
+                "last_evidence_age_s": 40,
+                "silence_after_s": 300,
+                "silent": False,
+            },
+            "budget": {
+                "child_id": "c01",
+                "in_flight": 50,
+                "budget_s": 1200,
+                "used_s": 420,
+                "left_s": 780,
+                "over": False,
+            },
+        }
         text = ops_mod._resume_compact_text(
             order=order,
             state=state,
@@ -717,6 +740,7 @@ class HotPathCutTests(unittest.TestCase):
             closed=False,
             now=time.time(),
             home_rel=".orderfield",
+            activity=activity,
         )
         self.assertLessEqual(len(text.encode("utf-8")), 4096)
         for i in range(1, 51):
@@ -724,6 +748,9 @@ class HotPathCutTests(unittest.TestCase):
         self.assertIn("next", text)
         self.assertIn("HOLD", text)
         self.assertIn("of resume --json", text)
+        self.assertIn("3/8 verified · 2 in flight · 2 unowned · 1 failed", text)
+        self.assertIn("last evidence 40s ago", text)
+        self.assertIn("soonest c01: 7m00s used of 20m00s · 13m00s left", text)
         self.assertIn(ops_mod.InFlightSignal.speak_line(key_width=14), text)
 
     def test_resume_text_is_compact_at_scale_and_json_keeps_detail(self) -> None:

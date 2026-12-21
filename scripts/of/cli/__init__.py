@@ -286,6 +286,9 @@ _COMMANDS: dict[str, dict] = {
         args=[
             A("--json", dest="status_json", action="store_true",
               help="print one live-status JSON object on stdout (dashboard path)"),
+            A("--silence-after", dest="silence_after", metavar="SECONDS",
+              help="evidence age threshold (default 300) before the evidence "
+                   "line prints SILENT"),
         ],
     ),
     "resume": dict(
@@ -295,6 +298,9 @@ _COMMANDS: dict[str, dict] = {
             A("--json", dest="resume_json", action="store_true",
               help="print the structured next (action, reason_code, targets[].argv, "
                    "inputs_digest) as one JSON object on stdout"),
+            A("--silence-after", dest="silence_after", metavar="SECONDS",
+              help="evidence age threshold (default 300) before the evidence "
+                   "line prints SILENT"),
         ],
     ),
     "pulse": dict(

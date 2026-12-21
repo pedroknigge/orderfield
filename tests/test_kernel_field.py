@@ -3587,6 +3587,252 @@ class StatusReportJson(unittest.TestCase):
         self.assertEqual(ev.get("in_flight_detail"), cli["in_flight_detail"])
 
 
+class ActivityReportHonesty(unittest.TestCase):
+    """status/resume contract fraction, evidence age, budget. No bar."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-activity-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        r = run_of(
+            self.tmp,
+            "init",
+            "--mission",
+            "activity report",
+            "--phase",
+            "build",
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for rid, text in (
+            ("OBS-001", "contract checklist verified slice"),
+            ("OBS-002", "in flight implementer slice"),
+            ("OBS-003", "unowned remaining slice"),
+        ):
+            added = run_of(self.tmp, "spec", "--add", rid, "--text", text)
+            self.assertEqual(added.returncode, 0, added.stderr)
+        (self.tmp / "proof.log").write_text("ok\n", encoding="utf-8")
+
+    def _verify_contract(self, rid: str) -> None:
+        r = run_of(
+            self.tmp, "spec", "--verified-contract", rid, "--cite", "proof.log"
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def _pack(
+        self,
+        child_id: str,
+        req_id: str | None = None,
+        seconds: int = 600,
+        role: str = "implementer",
+    ) -> None:
+        args = [
+            "pack",
+            "--slice",
+            f"implement {child_id}",
+            "--role",
+            role,
+            "--child-id",
+            child_id,
+            "--seconds",
+            str(seconds),
+        ]
+        if req_id:
+            args += ["--owns-requirement", req_id]
+        r = run_of(self.tmp, *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    @staticmethod
+    def _iso(ts: float) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+    def _spawn(self, child_id: str, started_at: str, **extra: object) -> None:
+        dest = (
+            self.tmp
+            / ".orderfield"
+            / "waves"
+            / "001"
+            / "spawns"
+            / f"{child_id}.json"
+        )
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        data = {"child_id": child_id, "started_at": started_at}
+        data.update(extra)
+        dest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    def _plant_worker(self) -> None:
+        self._verify_contract("OBS-001")
+        self._pack("worker", "OBS-002", seconds=600)
+        now = time.time()
+        self._spawn("worker", self._iso(now - 120))
+        scratch = self.tmp / ".orderfield" / "work" / "scratch" / "worker"
+        scratch.mkdir(parents=True, exist_ok=True)
+        pulse = scratch / "PULSE"
+        pulse.write_text("still writing\n", encoding="utf-8")
+        stamp = now - 30
+        os.utime(pulse, (stamp, stamp))
+
+    def test_status_and_resume_show_contract_evidence_budget(self) -> None:
+        self._plant_worker()
+        status = run_of(self.tmp, "status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn(
+            "contract    1/3 verified · 1 in flight · 1 unowned", status.stdout
+        )
+        self.assertRegex(
+            status.stdout, r"evidence    last evidence 3\ds ago · silent past 5m00s"
+        )
+        self.assertRegex(
+            status.stdout,
+            r"budget      2m0\ds used of 10m00s · (7m5\ds|8m00s) left",
+        )
+        for line in status.stdout.splitlines():
+            if line.startswith(("contract", "evidence", "budget")):
+                self.assertNotIn("%", line)
+                self.assertNotIn("█", line)
+        proc = run_of(self.tmp, "status", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        self.assertEqual(
+            doc["contract"],
+            {
+                "total": 3,
+                "verified": 1,
+                "in_flight": 1,
+                "unowned": 1,
+                "failed": 0,
+                "remaining": 2,
+            },
+        )
+        self.assertEqual(doc["requirements"]["verified_contract"], 1)
+        self.assertEqual(doc["requirements"]["in_flight"], 1)
+        ev = doc["evidence"]
+        self.assertEqual(ev["silence_after_s"], 300)
+        self.assertFalse(ev["silent"])
+        self.assertTrue(25 <= ev["last_evidence_age_s"] <= 45, ev)
+        b = doc["budget"]
+        self.assertEqual(b["child_id"], "worker")
+        self.assertEqual(b["budget_s"], 600)
+        self.assertEqual(b["in_flight"], 1)
+        self.assertTrue(115 <= b["used_s"] <= 130, b)
+        self.assertTrue(465 <= b["left_s"] <= 485, b)
+        self.assertFalse(b["over"])
+        resume = run_of(self.tmp, "resume")
+        self.assertEqual(resume.returncode, 0, resume.stderr)
+        self.assertIn(
+            "contract      1/3 verified · 1 in flight · 1 unowned", resume.stdout
+        )
+        self.assertIn("last evidence", resume.stdout)
+        self.assertIn("used of 10m00s", resume.stdout)
+        rj = run_of(self.tmp, "resume", "--json")
+        self.assertEqual(rj.returncode, 0, rj.stderr)
+        rdoc = json.loads(rj.stdout)
+        self.assertEqual(rdoc["contract"], doc["contract"])
+        self.assertEqual(rdoc["evidence"]["silence_after_s"], 300)
+        self.assertEqual(rdoc["budget"]["child_id"], "worker")
+
+    def test_silent_evidence_warns_and_silence_after_overrides(self) -> None:
+        self._plant_worker()
+        human = run_of(self.tmp, "status", "--silence-after", "5")
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("SILENT past 5s", human.stdout)
+        self.assertIn("quote the last PULSE line", human.stdout)
+        proc = run_of(
+            self.tmp, "status", "--json", "--silence-after", "5"
+        )
+        silent = json.loads(proc.stdout)
+        self.assertEqual(silent["evidence"]["silence_after_s"], 5)
+        self.assertTrue(silent["evidence"]["silent"])
+        wide = json.loads(
+            run_of(
+                self.tmp, "status", "--json", "--silence-after", "600"
+            ).stdout
+        )
+        self.assertFalse(wide["evidence"]["silent"])
+        both = run_of(self.tmp, "--json", "status", "--silence-after", "5")
+        events = [
+            json.loads(line)
+            for line in both.stderr.splitlines()
+            if line.strip()
+        ]
+        ev = next(e for e in events if e.get("event") == "status")
+        self.assertEqual(ev["evidence"]["silence_after_s"], 5)
+        self.assertTrue(ev["evidence"]["silent"])
+        self.assertEqual(ev["contract"], silent["contract"])
+        resume = run_of(self.tmp, "resume", "--silence-after", "5")
+        self.assertEqual(resume.returncode, 0, resume.stderr)
+        self.assertIn("SILENT past 5s", resume.stdout)
+        rdoc = json.loads(
+            run_of(
+                self.tmp, "resume", "--json", "--silence-after", "5"
+            ).stdout
+        )
+        self.assertTrue(rdoc["evidence"]["silent"])
+        self.assertEqual(rdoc["evidence"]["silence_after_s"], 5)
+
+    def test_silence_after_refuses_non_positive(self) -> None:
+        for bad in ("0", "-5", "abc"):
+            r = run_of(self.tmp, "status", "--silence-after", bad)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn(
+                "--silence-after needs positive seconds", r.stderr
+            )
+
+    def test_idle_field_does_not_invent_activity(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-activity-idle-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        r = run_of(tmp, "init", "--mission", "idle", "--phase", "build")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        status = run_of(tmp, "status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn(
+            "contract    0/0 verified — no binding requirements", status.stdout
+        )
+        self.assertNotIn("last evidence", status.stdout)
+        self.assertNotIn("budget      ", status.stdout)
+        doc = json.loads(run_of(tmp, "status", "--json").stdout)
+        self.assertEqual(doc["contract"]["total"], 0)
+        self.assertIsNone(doc["evidence"]["last_evidence_age_s"])
+        self.assertFalse(doc["evidence"]["silent"])
+        self.assertIsNone(doc["budget"])
+        resume = run_of(tmp, "resume")
+        self.assertEqual(resume.returncode, 0, resume.stderr)
+        self.assertIn(
+            "contract      0/0 verified — no binding requirements",
+            resume.stdout,
+        )
+        self.assertNotIn("last evidence", resume.stdout)
+        rdoc = json.loads(run_of(tmp, "resume", "--json").stdout)
+        self.assertIsNone(rdoc["evidence"]["last_evidence_age_s"])
+        self.assertIsNone(rdoc["budget"])
+
+    def test_over_budget_failed_and_soonest_are_named(self) -> None:
+        self._pack("early", "OBS-002", seconds=60)
+        self._pack("late", "OBS-003", seconds=300, role="explorer")
+        now = time.time()
+        self._spawn("early", self._iso(now - 120))
+        self._spawn("late", self._iso(now - 10))
+        added = run_of(
+            self.tmp, "spec", "--add", "OBS-004", "--text", "broken slice"
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        failed = run_of(self.tmp, "spec", "--failed", "OBS-004")
+        self.assertEqual(failed.returncode, 0, failed.stderr)
+        status = run_of(self.tmp, "status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn(
+            "contract    0/4 verified · 2 in flight · 1 unowned · 1 failed",
+            status.stdout,
+        )
+        self.assertRegex(
+            status.stdout,
+            r"budget      soonest early: 2m0\ds used of 1m00s · over budget",
+        )
+        doc = json.loads(run_of(self.tmp, "status", "--json").stdout)
+        self.assertTrue(doc["budget"]["over"])
+        self.assertEqual(doc["budget"]["left_s"], 0)
+        self.assertEqual(doc["budget"]["child_id"], "early")
+        self.assertEqual(doc["budget"]["in_flight"], 2)
+
+
 class InFlightVisibility(unittest.TestCase):
     """status / resume / pulse scream residual MISSING. of eval --kernel."""
 
