@@ -77,12 +77,12 @@ Orderfield does not park compute, run Workflow SDK steps, or host NDJSON session
 |---|---|---:|
 | resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 27,260 B |
 | pack | `references/verbs/pack.md` | 24,677 B |
-| spawn, pulse | `references/verbs/spawn.md` | 18,341 B |
+| spawn, pulse | `references/verbs/spawn.md` | 18,320 B |
 | collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 14,883 B |
-| close, close --checklist, issue | `references/verbs/close.md` | 28,711 B |
-| flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,515 B |
+| close, close --checklist, issue | `references/verbs/close.md` | 28,732 B |
+| flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,710 B |
 
-Before (one file): every verb read 117,666 B. After: max verb load 28,711 B (close), 75.6% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (119,442 B) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,823,215 B / 67 files measured, 1,823,415 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it).
+Before (one file): every verb read 117,666 B. After: max verb load 28,732 B (close), 75.6% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (119,442 B) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,846,959 B / 67 files measured, 1,847,159 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it).
 
 ## Audit closure (0.11.1, #464/#459/#460)
 

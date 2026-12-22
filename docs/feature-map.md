@@ -45,3 +45,8 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Implementer verify-cmd note | `of pack` | `tests/test_kernel_pack.py` |
 | Reported usage provenance | `of status` | `tests/test_kernel_field.py` |
 | Worktree child contract path | `of spawn` | `tests/test_spawn_trust.py` |
+| Review witness refresh (#469) | `of spawn` | `tests/test_review_witness.py`; `tests/test_review_fixes.py` |
+| HostMcp temp overlay + symlink guard (#472) | `of spawn` | `tests/test_spawn_trust.py` |
+| Init plan baseline refresh (#473) | `of init` | `tests/test_kernel_new.py` |
+| Nested-field spawn progress (PULSE-001) | `of spawn` | `tests/test_review_fixes.py`; `tests/test_stream_json.py` |
+| OpenCode v2 permissions + milestones (OPENCODE-001..005) | `of spawn` | `tests/test_spawn_trust.py`; `tests/test_stream_json.py`; `tests/test_wave_integrity.py` |

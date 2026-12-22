@@ -62,6 +62,8 @@ class VersionSync(unittest.TestCase):
             "docs/features/adapters/README.md",
         ):
             self.assertIn(f"`{ver}`", (ROOT / rel).read_text(encoding="utf-8"), rel)
+        brief = (ROOT / "docs" / "external-brief.md").read_text(encoding="utf-8")
+        self.assertIn(f"Current line `{ver}`", brief)
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("docs/roadmap.md", agents)
         # The working roadmap keeps the current line and decisions; shipped
@@ -258,8 +260,25 @@ class InstallScript(unittest.TestCase):
         files = [p for p in dest.rglob("*") if p.is_file()]
         self.assertLessEqual(len(files), 80, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 1823215
-        self.assertLessEqual(size, 1_823_415, size)
+        # measured_dest: 1846959
+        self.assertLessEqual(size, 1_847_159, size)
+        ceiling = 1_847_159
+        for rel in ("docs/context-control.md", "docs/architecture.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn(f"{size:,} B / {len(files)} files measured", text, rel)
+            self.assertIn(f"{ceiling:,} B ceiling", text, rel)
+
+    def test_docs_quote_actual_surface_loads(self) -> None:
+        ctx = (ROOT / "docs" / "context-control.md").read_text(encoding="utf-8")
+        arch = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
+        index = (ROOT / "references" / "skill-appendix.md").stat().st_size
+        verbs = sorted((ROOT / "references" / "verbs").glob("*.md"))
+        loads = {p.name: index + p.stat().st_size for p in verbs}
+        self.assertIn(f"{index:,} B", ctx)
+        for name, load in loads.items():
+            self.assertIn(f"{load:,} B", ctx, name)
+        self.assertIn(f"max verb load {max(loads.values()):,} B", ctx)
+        self.assertIn(f"max {max(loads.values()):,} B", arch)
 
     def test_generic_only_flag(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-install-g-"))
