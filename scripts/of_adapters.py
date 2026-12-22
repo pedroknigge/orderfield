@@ -618,10 +618,8 @@ class SensorTrust:
     Per harness (argv/env only; host settings are never edited):
       claude   --permission-mode dontAsk + --allowedTools allowlist
       qwen     --approval-mode auto-edit + --allowed-tools=run_shell_command(...)
-      opencode unconfined: v2 headless ``run`` ignores env/file permissions
-               and policies (probes 0.9.16), so no floor argv/env exists —
-               the child runs with the harness default and collect
-               ScopeWrite is the backstop. Leader gets a WARN.
+      opencode OPENCODE_CONFIG_CONTENT V2 ``permissions`` allowlist
+               (read-only shell/edit floor; subagent deny unless allow_nested)
       codex    --sandbox workspace-write (commands run; writes not confined
                to the child's scratch — collect ScopeWrite is the backstop)
       cursor / grok / agy / orca: no allowlist argv → write-floor as before
@@ -670,10 +668,10 @@ class SensorTrust:
             "claude/qwen/codex"
         ),
         "opencode": (
-            "v2 headless run has no enforceable per-spawn floor (env/file "
-            "permissions and policies are ignored); the child runs "
-            "unconfined — collect ScopeWrite is the backstop. next: pack "
-            "sensor roles on claude/qwen/codex for a real allowlist"
+            "opencode v2 OPENCODE_CONFIG_CONTENT permissions deny subagent "
+            "unless packet.allow_nested; sensor allowlist applies on the "
+            "default write-floor profile. next: keep OF_TRUST default or "
+            "pack this role on claude/qwen/codex"
         ),
         "orca": "task-create has no trust argv; sensor perms stay on the Orca worker",
         "generic": "OF_TRUST is OF_AGENT's job; include read-only command approvals",
@@ -744,26 +742,88 @@ class SensorTrust:
             return out
         return None
 
+    OPENCODE_ENV = "OPENCODE_CONFIG_CONTENT"
+
+    @staticmethod
+    def opencode_rules(
+        profile: str | None,
+        packet: Any,
+        writes: list[str] | None = None,
+    ) -> list[dict[str, str]]:
+        """Ordered V2 permission rules; later matches win over base allow."""
+        pkt = packet if isinstance(packet, dict) else {}
+        rules: list[dict[str, str]] = []
+        if SensorTrust.applies("opencode", profile, packet):
+            globs = SensorTrust.write_globs(packet) if writes is None else writes
+            rules.append({"action": "edit", "resource": "*", "effect": "deny"})
+            for glob in globs:
+                text = str(glob or "").strip()
+                if text:
+                    rules.append({"action": "edit", "resource": text, "effect": "allow"})
+            rules.append({"action": "shell", "resource": "*", "effect": "deny"})
+            for cmd in SensorTrust.COMMANDS:
+                rules.append({"action": "shell", "resource": f"{cmd} *", "effect": "allow"})
+            for action in ("webfetch", "websearch"):
+                rules.append({"action": action, "resource": "*", "effect": "deny"})
+        if not pkt.get("allow_nested"):
+            rules.append({"action": "subagent", "resource": "*", "effect": "deny"})
+        return rules
+
+    @staticmethod
+    def _merge_opencode_config(
+        existing: str | None, rules: list[dict[str, str]]
+    ) -> str | None:
+        """Append rules after existing permissions; keep other keys intact."""
+        if not rules:
+            return None
+        base: dict[str, Any] = {}
+        raw = str(existing or "").strip()
+        if raw:
+            try:
+                loaded = json.loads(raw)
+            except json.JSONDecodeError:
+                return None  # never destroy an unparseable operator config
+            if not isinstance(loaded, dict):
+                return None
+            base = loaded
+        prior = base.get("permissions")
+        if prior is None:
+            merged: list[Any] = list(rules)
+        elif isinstance(prior, list):
+            merged = list(prior) + rules
+        else:
+            return None
+        out = dict(base)
+        out["permissions"] = merged
+        return json.dumps(out, separators=(",", ":"))
+
     @staticmethod
     def env(
         adapter: str,
         profile: str | None,
         packet: Any,
         writes: list[str] | None = None,
+        *,
+        existing: str | None = None,
     ) -> dict[str, str]:
-        return {}
+        if adapter != "opencode":
+            return {}
+        rules = SensorTrust.opencode_rules(profile, packet, writes)
+        if not rules:
+            return {}
+        raw = os.environ.get(SensorTrust.OPENCODE_ENV) if existing is None else existing
+        merged = SensorTrust._merge_opencode_config(raw, rules)
+        return {SensorTrust.OPENCODE_ENV: merged} if merged is not None else {}
 
     @staticmethod
     def mode(adapter: str, profile: str | None, packet: Any) -> str | None:
         """Meta label: allowlist / sandbox / unconfined / unsupported / None."""
         if not SensorTrust.applies(adapter, profile, packet):
             return None
-        if adapter in {"claude", "qwen"}:
+        if adapter in {"claude", "qwen", "opencode"}:
             return "allowlist"
         if adapter == "codex":
             return "sandbox-workspace-write"
-        if adapter == "opencode":
-            return "unconfined"
         return "unsupported"
 
     @staticmethod
@@ -872,22 +932,84 @@ class HostMcp:
         )
 
     @staticmethod
+    def _overlaps_target(target: Path, overlay_res: Path) -> bool:
+        return (
+            target == overlay_res
+            or target in overlay_res.parents
+            or overlay_res in target.parents
+        )
+
+    @staticmethod
     def _overlaps_overlay(src: Path, overlay: Path) -> bool:
         """True when linking src could recurse into overlay or an ancestor."""
         try:
-            src_res = src.resolve()
+            return HostMcp._overlaps_target(src.resolve(), overlay.resolve())
+        except (OSError, RuntimeError):
+            return True
+
+    @staticmethod
+    def _subtree_overlaps(src: Path, overlay: Path, *, limit: int = 2048) -> bool:
+        """True when a linked subtree holds a symlink into, inside, or above overlay."""
+        try:
             overlay_res = overlay.resolve()
         except (OSError, RuntimeError):
             return True
-        return (
-            src_res == overlay_res
-            or src_res in overlay_res.parents
-            or overlay_res in src_res.parents
-        )
+        try:
+            if not src.is_dir():
+                return False
+        except OSError:
+            return True
+        stack = [src]
+        seen: set[Path] = set()
+        budget = limit
+        while stack:
+            current = stack.pop()
+            try:
+                resolved = current.resolve()
+            except (OSError, RuntimeError):
+                return True
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            if HostMcp._overlaps_target(resolved, overlay_res):
+                return True
+            try:
+                entries = list(current.iterdir())
+            except OSError:
+                continue
+            budget -= len(entries) + 1
+            if budget < 0:
+                return True
+            for entry in entries:
+                try:
+                    linked = entry.is_symlink()
+                except OSError:
+                    return True
+                if linked:
+                    try:
+                        target = entry.resolve()
+                    except (OSError, RuntimeError):
+                        return True
+                    if HostMcp._overlaps_target(target, overlay_res):
+                        return True
+                    try:
+                        if target.is_dir():
+                            stack.append(target)
+                    except OSError:
+                        return True
+                else:
+                    try:
+                        if entry.is_dir():
+                            stack.append(entry)
+                    except OSError:
+                        return True
+        return False
 
     @staticmethod
     def _link_entry(src: Path, dest: Path, *, overlay: Path) -> None:
         if HostMcp._overlaps_overlay(src, overlay):
+            return
+        if HostMcp._subtree_overlaps(src, overlay):
             return
         if dest.exists() or dest.is_symlink():
             return
@@ -1716,7 +1838,8 @@ class StreamJson:
     is argv translation for harnesses that already document a live event
     stream. agy and qwen document stream-json since their recent CLIs
     (audit 0.9.16); the kernel keeps their JSON blobs until a probe
-    proves the event shape. opencode keeps its JSON blob.
+    proves the event shape. opencode ``run --format json`` already emits
+    NDJSON events (part.type tool with state.input.command/path).
     """
 
     STATUSES = frozenset({"done", "blocked", "threshold"})
@@ -1802,6 +1925,28 @@ class StreamJson:
         ).strip()
         if typ.lower() in StreamJson.SKIP_TYPES:
             return None
+        part = event.get("part")
+        if isinstance(part, dict):
+            ptype = str(part.get("type") or "").strip().lower()
+            if ptype in {"step-start", "step-finish", "text", "reasoning"}:
+                return None
+            if ptype == "tool":
+                tool = str(part.get("tool") or part.get("name") or "tool").strip()
+                state = part.get("state")
+                state = state if isinstance(state, dict) else {}
+                inp = state.get("input")
+                if not isinstance(inp, dict):
+                    inp = part.get("input")
+                inp = inp if isinstance(inp, dict) else {}
+                cmd = inp.get("command") or inp.get("cmd")
+                if cmd:
+                    return StreamJson.clip(f"cmd {cmd}")
+                path = inp.get("path") or inp.get("filePath") or inp.get("file")
+                if path:
+                    base = Path(str(path)).name
+                    if base:
+                        return StreamJson.clip(f"tool {tool} {base}")
+                return StreamJson.clip(f"tool {tool}")
         message = event.get("message")
         if isinstance(message, dict):
             content = message.get("content")

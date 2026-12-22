@@ -821,6 +821,9 @@ class ReviewWitnessClose(unittest.TestCase):
         # the launch snapshot of the CURRENT bytes.
         meta_path = self.tmp / ".orderfield/waves/001/spawns/ver1.json"
         meta_path.parent.mkdir(parents=True, exist_ok=True)
+        snapshot = of.ReviewWitness.snapshot(self.tmp, packet, self.tmp)
+        snapshot["checkout"] = str(self.tmp.resolve())
+        snapshot["completed"] = True
         meta = {
             "child_id": "ver1",
             "adapter": "generic",
@@ -828,7 +831,7 @@ class ReviewWitnessClose(unittest.TestCase):
             "ended_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "outcome": "ok",
             "ok": True,
-            "review_start": of.ReviewWitness.snapshot(self.tmp, packet, self.tmp),
+            "review_start": snapshot,
         }
         meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         of.ReviewWitness.stamp(self.tmp, packet)
@@ -983,6 +986,86 @@ class ReviewWitnessClose(unittest.TestCase):
         listed = run_of(self.tmp, "close", "--checklist")
         self.assertNotIn("ver1", listed.stderr)
         self.assertNotIn("stale ver1", listed.stdout)
+
+    def test_handoff_witness_stays_stale_after_failed_or_dry_run_spawn(self) -> None:
+        """HARDEN-001 F1: a failed/dry-run spawn never refreshes stale bytes."""
+        self._stamp()
+        original = load_json(witness_path(self.tmp, "ver1"))
+        self.assertNotIn("attempt_id", original)
+        packet = load_json(packet_path(self.tmp, "ver1"))
+        self.app.write_text("changed\n", encoding="utf-8")
+        changed_sha = hashlib.sha256(b"changed\n").hexdigest()
+        rel = str(packet_path(self.tmp, "ver1").relative_to(self.tmp))
+        failed = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "generic",
+            "--packet",
+            rel,
+            OF_AGENT=shlex.quote(str(self.tmp / "absent-reviewer")),
+        )
+        self.assertNotEqual(failed.returncode, 0)
+        meta = load_json(self.tmp / ".orderfield/waves/001/spawns/ver1.json")
+        self.assertEqual(meta["outcome"], "missing_binary")
+        self.assertFalse((meta.get("review_start") or {}).get("completed"))
+        of.ReviewWitness.stamp(self.tmp, packet)
+        kept = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(kept["paths"], original["paths"])
+        self.assertNotIn("attempt_id", kept)
+        row = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertTrue(row["stale"], row)
+        self.assertIn("ver1", of.ReviewWitness.undecided(of.ReviewWitness.document(self.tmp)))
+        # A dry-run preview record also never refreshes the stale witness.
+        (self.tmp / ".orderfield/waves/001/spawns/ver1.json").unlink()
+        preview = self._spawn_review("ver1", "pass", "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
+        self.assertEqual(
+            load_json(self.tmp / ".orderfield/waves/001/spawns/ver1.json")["outcome"],
+            "dry_run",
+        )
+        of.ReviewWitness.stamp(self.tmp, packet)
+        kept = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(kept["paths"], original["paths"])
+        self.assertNotEqual(
+            {row["path"]: row["sha256"] for row in kept["paths"]}.get("app.py"),
+            changed_sha,
+        )
+        # Even a forged completed snapshot on a failed record never launders.
+        meta = load_json(self.tmp / ".orderfield/waves/001/spawns/ver1.json")
+        forged = of.ReviewWitness.snapshot(self.tmp, packet, self.tmp)
+        forged.update(checkout=str(self.tmp.resolve()), completed=True)
+        meta.update(
+            attempt_id="forged-failed",
+            outcome="missing_binary",
+            ok=False,
+            review_start=forged,
+        )
+        meta.pop("dry_run", None)
+        (self.tmp / ".orderfield/waves/001/spawns/ver1.json").write_text(
+            json.dumps(meta), encoding="utf-8"
+        )
+        of.ReviewWitness.stamp(self.tmp, packet)
+        kept = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(kept["paths"], original["paths"])
+        # A timestamp-only legacy failure is not a new attempt either.
+        meta.pop("attempt_id", None)
+        meta["started_at"] = "2999-01-01T00:00:00Z"
+        meta.pop("review_start", None)
+        (self.tmp / ".orderfield/waves/001/spawns/ver1.json").write_text(
+            json.dumps(meta), encoding="utf-8"
+        )
+        of.ReviewWitness.stamp(self.tmp, packet)
+        kept = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(kept["paths"], original["paths"])
+        row = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertTrue(row["stale"], row)
 
     def test_later_wave_pack_inherits_stale_same_role_scope(self) -> None:
         self._stamp()

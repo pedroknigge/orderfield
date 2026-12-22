@@ -1870,7 +1870,15 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     # reads OF_FIELD, so a sibling-field child running `of spec ...` would
     # otherwise hit the roster and exit 2.
     child_env = spawn_env(adapter)
-    child_env.update(SensorTrust.env(adapter, profile, packet, sensor_writes))
+    child_env.update(
+        SensorTrust.env(
+            adapter,
+            profile,
+            packet,
+            sensor_writes,
+            existing=child_env.get(SensorTrust.OPENCODE_ENV),
+        )
+    )
     child_env[OF_FIELD_ENV] = str(order["id"])
     child_env[OF_CHILD_ENV] = str(child_id)
     # A harness with an isolated HOME still shares its launcher's registry.
