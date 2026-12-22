@@ -234,30 +234,44 @@ _TRUST_FLAGS: dict[str, dict[str, list[str]]] = {
     },
     "codex": {
         "plan": ["--sandbox", "read-only"],
-        "auto-edit": ["--sandbox", "workspace-write"],
-        "auto": ["--sandbox", "workspace-write"],
+        # codex exec --approve-for-me (0.177+): route approval requests
+        # through automatic review under the workspace-write sandbox, so a
+        # conserved user/project approval policy cannot decline a headless
+        # residual write (0.174+ honors configured approvals).
+        "auto-edit": ["--sandbox", "workspace-write", "--approve-for-me"],
+        "auto": ["--sandbox", "workspace-write", "--approve-for-me"],
     },
     "cursor": {
         "plan": ["--mode", "plan"],
         # auto-edit/auto: no accept-edits flag; --force is yolo only
     },
     "agy": {
+        # 1.6.2 --mode accepts accept-edits|auto|plan only (no explicit
+        # default/request-review value; `--mode default` warns unrecognized).
+        # Conservative therefore omits --mode rather than inventing one.
         "plan": ["--mode", "plan"],
         "auto-edit": ["--mode", "accept-edits"],
         "auto": ["--mode", "accept-edits"],
     },
     "grok": {
-        "plan": ["--sandbox", "read-only"],
-        # auto-edit/auto: no accept-edits flag; --always-approve is yolo only.
-        # --sandbox workspace would tighten conservative (sandbox off); omit.
+        # Documented --permission-mode values (grok 2.0.21):
+        # default|acceptEdits|auto|dontAsk|bypassPermissions|plan.
+        # Conservative is explicit default; auto mirrors Claude acceptEdits
+        # (never --always-approve, which is yolo only).
+        "conservative": ["--permission-mode", "default"],
+        "plan": ["--sandbox", "read-only", "--permission-mode", "plan"],
+        "auto-edit": ["--permission-mode", "acceptEdits"],
+        "auto": ["--permission-mode", "acceptEdits"],
     },
     # Qwen-owned --approval-mode. Always passed (even conservative) so a user
     # setting such as tools.approvalMode=yolo cannot silently escalate.
+    # `auto` maps to auto-edit: 0.31.0 auto declines outside-workspace reads in
+    # non-interactive runs and 0.30.5 can enter proactive Plan mode.
     "qwen": {
         "conservative": ["--approval-mode", "default"],
         "plan": ["--approval-mode", "plan"],
         "auto-edit": ["--approval-mode", "auto-edit"],
-        "auto": ["--approval-mode", "auto"],
+        "auto": ["--approval-mode", "auto-edit"],
     },
 }
 
@@ -456,7 +470,7 @@ class WriteFloor:
 
     Capable adapters (those with _TRUST_FLAGS auto-edit): apply those
     flags in build_spawn_argv. Unsupported adapters: speak WARN + named
-    next — never invent Cursor/Grok/OpenCode/Orca permission flags,
+    next — never invent Cursor/OpenCode/Orca permission flags,
     never silent fail, never edit/commit host settings.
     """
 
@@ -470,11 +484,6 @@ class WriteFloor:
         "cursor": (
             "no accept-edits flag; residual write depends on host Write "
             "(#200). next: ask OF_TRUST=yolo (--force) or residual-capable "
-            "OF_AGENT --adapter generic"
-        ),
-        "grok": (
-            "no accept-edits flag; HostMcp isolate (#269). next: ask "
-            "OF_TRUST=yolo (--always-approve) or residual-capable "
             "OF_AGENT --adapter generic"
         ),
         "opencode": (
@@ -619,11 +628,14 @@ class SensorTrust:
     Per harness (argv/env only; host settings are never edited):
       claude   --permission-mode dontAsk + --allowedTools allowlist
       qwen     --approval-mode auto-edit + --allowed-tools=run_shell_command(...)
+      grok     --permission-mode dontAsk + --allow/--deny rules
+               (Bash prefix allowlist, read-only git branch forms,
+                Edit/Write scratch+residual globs, destructive shell denies)
       opencode OPENCODE_CONFIG_CONTENT V2 ``permissions`` allowlist
                (read-only shell/edit floor; subagent deny unless allow_nested)
       codex    --sandbox workspace-write (commands run; writes not confined
                to the child's scratch — collect ScopeWrite is the backstop)
-      cursor / grok / agy / orca: no allowlist argv → write-floor as before
+      cursor / agy / orca: no allowlist argv → write-floor as before
                plus a leader-directed WARN. generic: OF_AGENT's job.
     """
 
@@ -671,17 +683,35 @@ class SensorTrust:
         "*|*mkdir*", "*|*touch*", "*|*chmod*", "*|*chown*", "*|*ln *",
     )
     CLAUDE_TOOLS = ("Read", "Grep", "Glob", "LS")
+    GROK_READ_RULES = ("Read", "Grep")
+    # Grok deny rules win over allow rules (README --allow/--deny). Shell
+    # globs are single-level * on the command string; deny chaining,
+    # redirection, destructive tools and write-shaped git branch flags.
+    GROK_SHELL_DENY = (
+        "Bash(*;*)", "Bash(*&&*)", "Bash(*||*)", "Bash(*|*)",
+        "Bash(*>*)", "Bash(*<(*)", "Bash(*$(*)", "Bash(*`*)",
+        "Bash(*--output*)", "Bash(*--ext-diff*)", "Bash(*--textconv*)",
+        "Bash(rm *)", "Bash(sudo *)",
+        "Bash(find *-delete*)", "Bash(find *-exec*)", "Bash(find *-ok*)",
+        "Bash(git branch -d*)", "Bash(git branch -D*)",
+        "Bash(git branch -m*)", "Bash(git branch -M*)",
+        "Bash(git branch -c*)", "Bash(git branch -C*)",
+        "Bash(git branch -f*)", "Bash(git branch -t*)",
+        "Bash(git branch -u*)", "Bash(git branch --set-upstream*)",
+        "Bash(git branch --delete*)", "Bash(git branch --move*)",
+        "Bash(git branch --copy*)", "Bash(git branch --force*)",
+        "Bash(git branch --edit-description*)",
+        "Bash(git branch --unset-upstream*)",
+        "Bash(git branch --track*)", "Bash(git branch --no-track*)",
+        "Bash(git branch --create-reflog*)",
+        "Bash(git branch --color*)", "Bash(git branch --abbrev*)",
+        "Bash(git branch --format*)",
+    )
     NEXT = {
         "cursor": (
             "no allowlist argv; sensor keeps the write-floor (test/lint may "
             "be denied). next: leader re-runs the named sensor commands or "
             "packs this role on claude/qwen/codex"
-        ),
-        "grok": (
-            "grok has --allow/--deny/--permission-mode (CLI audit 0.9.16) "
-            "but their rule syntax is undocumented; not wired. next: leader "
-            "re-runs the named sensor commands or packs this role on "
-            "claude/qwen/codex"
         ),
         "agy": (
             "no allowlist argv (accept-edits only). next: leader re-runs the "
@@ -738,6 +768,27 @@ class SensorTrust:
         return ",".join(rules)
 
     @staticmethod
+    def grok_rules(writes: list[str]) -> tuple[list[str], list[str]]:
+        """Documented grok --allow / --deny rules for a read-only sensor."""
+        allowed: list[str] = list(SensorTrust.GROK_READ_RULES)
+        for cmd in SensorTrust.COMMANDS:
+            if cmd == "git branch":
+                # Prefix-matching git branch would allow -D/-m/-c writes;
+                # allow only the exact read-only forms below.
+                continue
+            allowed.append(f"Bash({cmd})")
+            allowed.append(f"Bash({cmd}:*)")
+        for pat in SensorTrust.OPENCODE_BRANCH_ALLOW:
+            allowed.append(f"Bash({pat})")
+        for glob in writes:
+            text = str(glob or "").strip()
+            if text:
+                allowed.append(f"Edit(./{text})")
+                allowed.append(f"Write(./{text})")
+        denied = [*SensorTrust.GROK_SHELL_DENY, "WebFetch", "MCPTool"]
+        return allowed, denied
+
+    @staticmethod
     def flags(
         adapter: str,
         profile: str | None,
@@ -760,6 +811,15 @@ class SensorTrust:
             out = ["--approval-mode", "auto-edit"]
             for cmd in SensorTrust.COMMANDS:
                 out.append(f"--allowed-tools=run_shell_command({cmd})")
+            return out
+        if adapter == "grok":
+            globs = SensorTrust.write_globs(packet) if writes is None else writes
+            allowed, denied = SensorTrust.grok_rules(globs)
+            out = ["--permission-mode", "dontAsk"]
+            for rule in allowed:
+                out.extend(["--allow", rule])
+            for rule in denied:
+                out.extend(["--deny", rule])
             return out
         return None
 
@@ -880,7 +940,7 @@ class SensorTrust:
         """Meta label: allowlist / sandbox / unconfined / unsupported / None."""
         if not SensorTrust.applies(adapter, profile, packet):
             return None
-        if adapter in {"claude", "qwen"}:
+        if adapter in {"claude", "qwen", "grok"}:
             return "allowlist"
         if adapter == "opencode":
             rules = SensorTrust.opencode_rules(profile, packet)
@@ -2040,6 +2100,7 @@ class StreamJson:
             "step_finish",
             "step-start",
             "step-finish",
+            "keep_alive",
         }
     )
     # Documented live streams only. Other adapters keep their JSON blob.
@@ -2103,6 +2164,16 @@ class StreamJson:
         return words
 
     @staticmethod
+    def _warning_text(value: Any) -> str:
+        if isinstance(value, dict):
+            for key in ("message", "text", "detail", "reason", "error"):
+                inner = value.get(key)
+                if isinstance(inner, str) and inner.strip():
+                    return inner.strip()
+            return ""
+        return value.strip() if isinstance(value, str) else ""
+
+    @staticmethod
     def milestone(event: dict[str, Any]) -> str | None:
         if StreamJson.looks_residual(event):
             return None
@@ -2111,6 +2182,12 @@ class StreamJson:
         ).strip()
         if typ.lower() in StreamJson.SKIP_TYPES:
             return None
+        if typ.lower() in {"warning", "warn"}:
+            msg = StreamJson._warning_text(
+                event.get("message") or event.get("text") or event.get("detail")
+                or event
+            )
+            return StreamJson.clip(f"warning {msg}" if msg else "warning")
         part = event.get("part")
         if isinstance(part, dict):
             ptype = str(part.get("type") or "").strip().lower()
@@ -2150,6 +2227,12 @@ class StreamJson:
             if cmd:
                 return StreamJson.clip(f"cmd {cmd}")
             item_type = str(item.get("type") or "").strip()
+            if item_type.lower() in {"warning", "warn"}:
+                msg = StreamJson._warning_text(
+                    item.get("message") or item.get("text") or item.get("detail")
+                    or item
+                )
+                return StreamJson.clip(f"warning {msg}" if msg else "warning")
             if item_type:
                 return StreamJson.clip(item_type.replace("_", " "))
         name = event.get("name") or event.get("tool")
@@ -2182,6 +2265,11 @@ class OutputSchema:
     Do not pass a file path (the CLI rejects it). Do not inline a
     parallel schema stack. Qwen omit: ``--json-schema`` is a
     structured_output tool, not residual delivery.
+
+    agy 1.5.29+ blocks external file://, relative-path and remote ``$ref`` /
+    ``$schema`` loads while preserving embedded metaschemas and internal
+    ``#/$defs``. The bundled schema has only the standard draft ``$schema``
+    URL and internal refs (no external refs), and probe 1.6.2 accepted it.
     """
 
     FILENAME = "residual.codex.schema.json"
@@ -2243,6 +2331,10 @@ class AdapterResume:
     KEY = "session_id"
     ADAPTER_KEY = "session_adapter"
     # Documented resume-by-id only. --continue is id-less; never emit.
+    # Claude 2.1.341+/2.1.348+ guard cross-account / API-key resume; keep
+    # --resume same-account (never emit --allow-account-switch or the env
+    # opt-out). agy 1.5.20+: unknown --conversation fails loud nonzero
+    # (probe 1.6.2) rather than opening a new session; do not fall back.
     ARGV = {
         "claude": ["--resume"],
         "cursor": ["--resume"],
@@ -2683,6 +2775,9 @@ def build_spawn_argv(
             *model,
             *schema,
             *resume,
+            # 1.6.0 shared local server: embedded server, never attach to
+            # or start a shared one (trust-neutral isolation).
+            "--no-server",
             *print_timeout,
             "--output-format",
             "json",

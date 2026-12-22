@@ -112,7 +112,11 @@ Optional consented model/tier preference on `ORDER.adapter_hints` (field or wave
 
 ## model-catalog
 
-Advisory living table of harness / model id / tier hint / public `$/unit` / notes / `last_checked`. Machine copy: [model-catalog.json](model-catalog.json). Cite public sheets or mark unknown. Smarter is not always costlier. Not IQ ranks. Not a token budget. Skill consults before propose/mix; kernel does not route spawn from it. Class: `ModelCatalog`.
+Advisory living table of harness / model id / tier hint / public `$/unit` / notes / `last_checked`. Machine copy: [model-catalog.json](model-catalog.json). Cite public sheets or mark unknown. Smarter is not always costlier. Not IQ ranks. Not a token budget. Skill consults before propose/mix; kernel does not route spawn from it. Class: `ModelCatalog`. Live enrichment (`model_enrich`) infers family tokens (`sonnet`/`terra` mid, `neon`/`carbon`/`argon`/`orchestrator` frontier, `helium`/`hydrogen` cheap) and carries `tier_note`; `-fast`/`-ultrafast` variants are never promoted (they often consume about 2x tokens, so they stay cheap/unknown). `agy models` trailing effort suffixes parse into `efforts`/`default_effort`. `docs/model-catalog.json`/`.md` carry live 2026-12-22 rows (Claude 5.6, Codex 6.3, Grok 4.7) with sourced or unknown prices. Proof: `tests/test_model_discovery.py`; `tests/test_packaging.py::ModelCatalogHonesty`.
+
+## Orchestrator / swarm (agy)
+
+Antigravity Orchestrator (`gemini-pro-orchestrator*`) is user/harness-side: orderfield only passes it via consented named `--model NAME` (tier-only no-op) and never selects it silently. Antigravity `/swarm` is an upstream **preview** interactive feature (workers/reviewers/monitor, shared board); orderfield does not pass swarm flags, launch, or supervise swarm workers — one headless `-p` child per packet. Proof: `references/adapters.md`; `tests/test_model_discovery.py`.
 
 ## session_id (residual)
 

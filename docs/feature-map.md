@@ -50,3 +50,10 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Init plan baseline refresh (#473) | `of init` | `tests/test_kernel_new.py` |
 | Nested-field spawn progress (PULSE-001) | `of spawn` | `tests/test_review_fixes.py`; `tests/test_stream_json.py` |
 | OpenCode v2 permissions + milestones (OPENCODE-001..005) | `of spawn` | `tests/test_spawn_trust.py`; `tests/test_stream_json.py`; `tests/test_wave_integrity.py` |
+| Grok permission profiles + sensor allowlist | `of spawn` | `tests/test_spawn_trust.py` |
+| Codex approve-for-me + JSON fixtures | `of spawn` | `tests/test_spawn_trust.py`; `tests/test_stream_json.py` |
+| Qwen auto→auto-edit | `of spawn` | `tests/test_spawn_trust.py` |
+| agy no-server / schema / resume probes | `of spawn` | `tests/test_spawn_trust.py`; `tests/test_output_schema.py`; `tests/test_adapter_resume.py` |
+| Claude keep_alive / is_error / account guard | `of spawn` | `tests/test_stream_json.py`; `tests/test_adapter_resume.py` |
+| Model classification + fast guard | `of models` | `tests/test_model_discovery.py`; `tests/test_packaging.py` |
+| agy Orchestrator / swarm boundary | `of models` | `tests/test_model_discovery.py`; `tests/test_spawn_trust.py` |
