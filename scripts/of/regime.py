@@ -3586,7 +3586,9 @@ def wave_transition_blockers(
             children = ", ".join(str(p.get("child_id") or "?") for p in flying)
             errors.append((WaveBlock.IN_FLIGHT, f"children still in flight: {children}"))
         if report is None:
-            errors.append((WaveBlock.NOT_INTEGRATED, f"current wave {wave} is not integrated"))
+            # Empty wave has nothing to integrate (#476).
+            if packets:
+                errors.append((WaveBlock.NOT_INTEGRATED, f"current wave {wave} is not integrated"))
         elif not wave_report_covers_packets(root, state, report):
             errors.append((WaveBlock.DRIFT, IntegrationDigest.drift_error(wave)))
     if state.get("spawn_blocked"):

@@ -8,6 +8,15 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 0.12.4
+
+The #476 replay/empty-wave repair cut: `DiscoveryReplay` counts every wave report with `regime=escalate_up` for the requirements of that wave (even when `reason` names a field residual, not a requirement id), and `of next-wave` accepts an empty unintegrated wave (zero packets) while still refusing a wave with packets. Same contract line; no new verb, schema, or regime.
+
+- **#476 replay ESCALATE + empty-wave next-wave:** `DiscoveryReplay._escalated` returns true on `report.regime == "escalate_up"` without requiring the requirement id in `reason`, and `wave_transition_blockers` raises `NOT_INTEGRATED` only when the current wave has packets; after `of patch` the printed next works (`of next-wave` advances an empty unintegrated wave to the next wave, and `of resume` / `of resume --json` report CONTINUE instead of ESCALATE). Proof: `tests/test_replay_policy.py` (`test_escalate_regime_counts_even_when_reason_names_another_target`, `test_field_residual_escalation_unblocks_after_patch_and_empty_wave`); `tests/test_kernel_regime.py` (`test_next_wave_accepts_empty_wave_and_rejects_in_flight`, `test_next_wave_rejects_unintegrated_wave_with_packets`); `tests/test_resume_next.py` (`test_empty_wave_after_patch_allows_next_wave`).
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/`of/SKILL.md`/architecture/features/roadmap/external-brief/glossary/context-control/feature-map/claims matrix/reference verbs/`install.sh` at 0.12.4; install payload re-measured in `tests/test_packaging.py`; tag/release publication stays with the leader.
+- **Proof:** `python3 scripts/run_tests.py --top 20`; `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`; `git diff --check`.
+- Packaging: VERSION 0.12.4; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 1,859,343 B (measured dest 1,859,143 B, ceiling 1,859,343 B, 67 files, cap 80).
+
 ## 0.12.3
 
 The harness 30-day changelog cut: adapter trust/sensor/resume/stream fixes for the official headless CLIs (F1–F9), current model classification (Claude 5.6 / Codex 6.3 live rows, family tokens, fast-variant guard), and the agy Orchestrator/swarm boundary. Same contract line; no new verb, schema, or regime.

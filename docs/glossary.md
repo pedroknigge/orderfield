@@ -42,7 +42,7 @@ The closed menu `of integrate` may choose: `escalate_up | scale_out | human | ho
 
 ## escalate_up
 
-The field is insufficient. A residual that names `mission` / `phase` / `constraints` / `done_when` / `workspace` selects this regime. Pack and spawn in that wave are forbidden until the leader patches ORDER and runs guarded `of next-wave`. A threshold residual does not mutate ORDER by itself.
+The field is insufficient. A residual that names `mission` / `phase` / `constraints` / `done_when` / `workspace` selects this regime. Pack and spawn in that wave are forbidden until the leader patches ORDER and runs guarded `of next-wave`. A threshold residual does not mutate ORDER by itself. Replay counts the `escalate_up` regime on the wave report for that wave's requirements even when `reason` names a field residual rather than a requirement id, and a patched empty unintegrated wave (zero packets) advances with `of next-wave` while a wave with packets still requires integrate (#476). Proof: `tests/test_replay_policy.py`; `tests/test_kernel_regime.py`; `tests/test_resume_next.py`.
 
 ## parked
 

@@ -270,10 +270,8 @@ class DiscoveryReplay:
             return False
         if not isinstance(report, dict):
             return False
-        reason = str(report.get("reason") or "")
-        return report.get("regime") == "escalate_up" and bool(
-            re.search(rf"(?<![\w-]){re.escape(rid)}(?![\w-])", reason)
-        )
+        # Regime counts even if reason names another.
+        return report.get("regime") == "escalate_up"
 
     @staticmethod
     def unstable(root: Path) -> str | None:
