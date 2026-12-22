@@ -1442,7 +1442,13 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     wave = packet.get("wave") or state["wave"]
     profile = resolve_trust_profile()
     speak_warning(WriteFloor.UNSUPPORTED_KIND, WriteFloor.speak_line(adapter, profile))
-    speak_warning(SensorTrust.KIND, SensorTrust.speak_line(adapter, profile, packet))
+    speak_warning(
+        SensorTrust.KIND,
+        SensorTrust.speak_line(
+            adapter, profile, packet,
+            existing=os.environ.get(SensorTrust.OPENCODE_ENV),
+        ),
+    )
     speak_warning(WriteFloor.HOST_KIND, WriteFloor.host_advisory(adapter, root))
     if (
         profile == "conservative"
@@ -1717,7 +1723,10 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         meta["force_reason"] = force_reason.strip()
     WriteFloor.apply_meta(meta, adapter, profile)
     OperatorAction.apply_meta(meta)
-    sensor_mode = SensorTrust.mode(adapter, profile, packet)
+    sensor_mode = SensorTrust.mode(
+        adapter, profile, packet,
+        existing=os.environ.get(SensorTrust.OPENCODE_ENV),
+    )
     if sensor_mode:
         meta[SensorTrust.KIND] = sensor_mode
     model_name = AdapterHints.spawn_model(adapter, packet)
@@ -1870,15 +1879,18 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     # reads OF_FIELD, so a sibling-field child running `of spec ...` would
     # otherwise hit the roster and exit 2.
     child_env = spawn_env(adapter)
-    child_env.update(
-        SensorTrust.env(
-            adapter,
-            profile,
-            packet,
-            sensor_writes,
-            existing=child_env.get(SensorTrust.OPENCODE_ENV),
-        )
+    sensor_env = SensorTrust.env(
+        adapter,
+        profile,
+        packet,
+        sensor_writes,
+        existing=child_env.get(SensorTrust.OPENCODE_ENV),
     )
+    for key, value in sensor_env.items():
+        if value is None:
+            child_env.pop(key, None)
+        else:
+            child_env[key] = value
     child_env[OF_FIELD_ENV] = str(order["id"])
     child_env[OF_CHILD_ENV] = str(child_id)
     # A harness with an isolated HOME still shares its launcher's registry.

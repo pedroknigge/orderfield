@@ -174,10 +174,14 @@ class StreamJsonParse(unittest.TestCase):
             {"type": "step-start"},
             {"type": "step-finish"},
             {"type": "text", "text": "hello"},
+            {"type": "patch", "path": "app.py"},
+            {"type": "snapshot", "id": "snap_1"},
         ):
             self.assertIsNone(of.StreamJson.milestone({
                 "type": part["type"].replace("-", "_"), "part": part,
             }))
+        for event_type in ("step_start", "step_finish"):
+            self.assertIsNone(of.StreamJson.milestone({"type": event_type}))
 
     def test_residual_from_result_string_and_object(self) -> None:
         body = {

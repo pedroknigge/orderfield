@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -48,6 +49,7 @@ SPAWN_ENV_KEYS = (
     "OF_SPAWN_MCP",
     "OF_FIELD",
     "OF_JSON",
+    "OPENCODE_CONFIG_CONTENT",
 )
 
 
@@ -77,6 +79,21 @@ def run_of(
 
 def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def opencode_effect(rules: list[dict], action: str, resource: str) -> str:
+    """Mirror opencode v2 last-match-wins wildcard permission resolution."""
+    for rule in reversed(rules):
+        if rule.get("action") != action:
+            continue
+        pat = str(rule.get("resource") or "").replace("\\", "/")
+        pat = re.sub(r"([.+^${}()|\[\]\\])", r"\\\1", pat)
+        pat = pat.replace("*", ".*").replace("?", ".")
+        if pat.endswith(" .*"):
+            pat = pat[:-3] + "( .*)?"
+        if re.fullmatch(pat, resource.replace("\\", "/"), re.S):
+            return str(rule.get("effect"))
+    return "ask"
 
 
 def dry_run_preview(proc: subprocess.CompletedProcess[str]) -> str:
@@ -1329,6 +1346,26 @@ class HostMcpIsolate(unittest.TestCase):
                 self.assertNotIn(overlay_res, target.parents)
                 self.assertNotIn(target, overlay_res.parents)
 
+    def test_materialize_links_large_normal_home_dirs_without_budget_cutoff(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="of-host-large-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        big = home / "big"
+        big.mkdir()
+        for i in range(2100):
+            (big / f"f{i}.txt").write_text("x", encoding="utf-8")
+        late = home / "late"
+        late.mkdir()
+        for i in range(2050):
+            (late / f"f{i}.txt").write_text("x", encoding="utf-8")
+        (late / "to-repo").symlink_to(repo)
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertTrue((overlay / "big").is_symlink())
+        self.assertFalse((overlay / "late").exists())
+        self.assertFalse((overlay / "late").is_symlink())
+
     def test_apply_rewrites_home_unless_inherit_or_other_adapter(self) -> None:
         home = Path(tempfile.mkdtemp(prefix="of-apply-home-"))
         scratch = Path(tempfile.mkdtemp(prefix="of-apply-scratch-"))
@@ -1829,6 +1866,235 @@ class SensorTrustProfile(unittest.TestCase):
         self.assertEqual(
             SensorTrust.env("opencode", "auto-edit", pkt, existing="{bad json"), {}
         )
+
+    def test_opencode_shell_denies_write_and_destructive_bypasses(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+        }
+        rules = json.loads(
+            SensorTrust.env("opencode", "auto-edit", pkt)["OPENCODE_CONFIG_CONTENT"]
+        )["permissions"]
+        denied = (
+            "cat README.md > out.txt",
+            "cat README.md >> out.txt",
+            "cat README.md 2> err.txt",
+            "git diff --output=out.txt",
+            "find . -delete",
+            "find . -exec rm {} +",
+            "git branch -D topic",
+            "git branch created-topic",
+            "git branch -m old new",
+            "tee out.txt",
+            "dd if=a of=b",
+            "rm -rf x",
+            "cat $(touch out.txt)",
+            "cat `touch out.txt`",
+            "cat x | tee out.txt",
+            "ls; rm x",
+            "ls && rm x",
+            "rg --pre 'touch x' foo",
+            "of patch --mission x",
+            "of learn note",
+        )
+        for cmd in denied:
+            self.assertEqual(
+                opencode_effect(rules, "shell", cmd), "deny", cmd
+            )
+        allowed = (
+            "npm test",
+            "npm run lint",
+            "python3 -m unittest tests.test_spawn_trust",
+            "pytest -q",
+            "git status --short",
+            "git diff HEAD",
+            "git log -n 5",
+            "git show HEAD:scripts/of_adapters.py",
+            "git branch",
+            "git branch -a",
+            "git branch --show-current",
+            "git branch --list feat*",
+            "git ls-files",
+            "cat README.md",
+            "ls -la",
+            "grep -rn SensorTrust scripts",
+            "rg SensorTrust scripts",
+            "find . -name '*.py'",
+            "head -5 README.md",
+            "shasum -a 256 README.md",
+            "of status",
+            "gh pr view 1 --json title",
+        )
+        for cmd in allowed:
+            self.assertEqual(
+                opencode_effect(rules, "shell", cmd), "allow", cmd
+            )
+
+    def test_opencode_nested_child_isolates_inherited_sensor_rules(self) -> None:
+        from of_adapters import SensorTrust
+
+        parent_pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+            "allow_nested": True,
+        }
+        parent_raw = SensorTrust.env(
+            "opencode", "auto-edit", parent_pkt, existing=""
+        )["OPENCODE_CONFIG_CONTENT"]
+        self.assertIn(
+            '"permissions"', parent_raw
+        )
+        # Nested implementer (allow_nested) must not inherit parent sensor rules.
+        impl_pkt = {
+            "role": "implementer",
+            "scratch_dir": ".orderfield/work/scratch/i1",
+            "residual_path": ".orderfield/waves/001/residuals/i1.json",
+            "allow_nested": True,
+        }
+        updates = SensorTrust.env(
+            "opencode", "auto-edit", impl_pkt, existing=parent_raw
+        )
+        self.assertEqual(updates, {"OPENCODE_CONFIG_CONTENT": None})
+        # Nested implementer without allow_nested gets only subagent deny.
+        no_nest = dict(impl_pkt, allow_nested=False)
+        raw = SensorTrust.env(
+            "opencode", "auto-edit", no_nest, existing=parent_raw
+        )["OPENCODE_CONFIG_CONTENT"]
+        rules = json.loads(raw)["permissions"]
+        self.assertEqual(
+            rules, [{"action": "subagent", "resource": "*", "effect": "deny"}]
+        )
+        # Nested sensor gets its own scratch allowlist, not the parent's.
+        child_sensor = {
+            "role": "verifier",
+            "scratch_dir": ".orderfield/work/scratch/v2",
+            "residual_path": ".orderfield/waves/001/residuals/v2.json",
+            "allow_nested": True,
+        }
+        child_raw = SensorTrust.env(
+            "opencode", "auto-edit", child_sensor, existing=parent_raw
+        )["OPENCODE_CONFIG_CONTENT"]
+        child_rules = json.loads(child_raw)["permissions"]
+        actions = [(r["action"], r["resource"], r["effect"]) for r in child_rules]
+        self.assertNotIn(
+            ("edit", ".orderfield/work/scratch/e1/**", "allow"), actions
+        )
+        self.assertIn(
+            ("edit", ".orderfield/work/scratch/v2/**", "allow"), actions
+        )
+        self.assertNotIn(("subagent", "*", "deny"), actions)
+        # Operator base config survives marker stripping on nested spawn.
+        base = {
+            "theme": "dark",
+            "permissions": [
+                {"action": "read", "resource": "*", "effect": "allow"}
+            ],
+        }
+        marked = SensorTrust.env(
+            "opencode", "auto-edit", parent_pkt,
+            existing=json.dumps(base),
+        )["OPENCODE_CONFIG_CONTENT"]
+        restored = SensorTrust.env(
+            "opencode", "auto-edit", impl_pkt, existing=marked
+        )["OPENCODE_CONFIG_CONTENT"]
+        self.assertEqual(json.loads(restored), base)
+
+    def test_opencode_nested_spawn_env_strips_parent_sensor_rules(self) -> None:
+        from of_adapters import SensorTrust
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-opencode-nested-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(
+            run_of(tmp, "init", "--mission", "m", "--phase", "build").returncode, 0
+        )
+        pack = run_of(
+            tmp, "pack", "--slice", "s", "--role", "implementer",
+            "--child-id", "i1", "--allow-nested",
+        )
+        self.assertEqual(pack.returncode, 0, pack.stderr)
+        packet = pack.stdout.splitlines()[0].strip()
+        parent_pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+            "allow_nested": True,
+        }
+        parent_raw = SensorTrust.env(
+            "opencode", "auto-edit", parent_pkt, existing=""
+        )["OPENCODE_CONFIG_CONTENT"]
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        out = tmp / "env-dump.json"
+        write_script(
+            bindir / "opencode",
+            "#!/usr/bin/env python3\n"
+            "import json, os\n"
+            "from pathlib import Path\n"
+            "info = {k: os.environ.get(k) for k in ('OPENCODE_CONFIG_CONTENT',)}\n"
+            f"Path({str(out)!r}).write_text(json.dumps(info), encoding='utf-8')\n",
+        )
+        (bindir / "opencode").chmod(0o755)
+        spawned = run_of(
+            tmp, "spawn", "--adapter", "opencode", "--packet", packet,
+            extra_env={
+                "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+                "OPENCODE_CONFIG_CONTENT": parent_raw,
+            },
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        dumped = load_json(out)
+        self.assertIsNone(dumped["OPENCODE_CONFIG_CONTENT"])
+
+    def test_opencode_refused_config_is_not_allowlist(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+        }
+        for bad in ('{"permissions": {"edit": "allow"}}', "{bad json", "[]"):
+            env = SensorTrust.env("opencode", "auto-edit", pkt, existing=bad)
+            self.assertEqual(env, {}, bad)
+            self.assertNotEqual(
+                SensorTrust.mode("opencode", "auto-edit", pkt, existing=bad),
+                "allowlist",
+                bad,
+            )
+            line = SensorTrust.speak_line(
+                "opencode", "auto-edit", pkt, existing=bad
+            )
+            self.assertIsNotNone(line, bad)
+            self.assertIn("unconfined", line)
+            self.assertNotIn("allowlist", line)
+        self.assertEqual(
+            SensorTrust.mode("opencode", "auto-edit", pkt, existing=""),
+            "allowlist",
+        )
+
+    def test_opencode_refused_config_wave_meta_and_warning(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-opencode-refused-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(
+            run_of(tmp, "init", "--mission", "m", "--phase", "explore").returncode, 0
+        )
+        pack = run_of(tmp, "pack", "--slice", "s", "--role", "explorer", "--child-id", "s1")
+        self.assertEqual(pack.returncode, 0, pack.stderr)
+        packet = pack.stdout.splitlines()[0].strip()
+        proc = run_of(
+            tmp, "spawn", "--adapter", "opencode", "--packet", packet, "--dry-run",
+            extra_env={"OPENCODE_CONFIG_CONTENT": "{bad json"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        meta = load_json(tmp / ".orderfield/waves/001/spawns/s1.json")
+        self.assertNotEqual(meta.get("sensor_trust"), "allowlist")
+        self.assertEqual(meta.get("sensor_trust"), "unconfined")
+        self.assertIn("unconfined", proc.stderr)
+        self.assertNotIn("sensor-trust allowlist", proc.stderr)
 
     def test_opencode_spawn_env_injects_merged_permissions(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-opencode-env-"))
