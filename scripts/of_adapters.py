@@ -648,7 +648,7 @@ class SensorTrust:
         # (HOME is forwarded) and `gh api -X POST|DELETE` would mutate GitHub state.
         # The gh read subcommands above cover a sensor's needs.
         "shasum", "sha256sum", "ls", "cat", "wc", "head",
-        "tail", "rg", "grep", "find", "of",
+        "tail", "rg", "grep", "find",
     )
     # opencode shell rules are last-match-wins glob patterns. Exact read-only
     # branch forms only (no prefixes: extra flags like -D/-m/-c must fall to deny).
@@ -784,7 +784,7 @@ class SensorTrust:
                     rules.append({"action": "edit", "resource": text, "effect": "allow"})
             rules.append({"action": "shell", "resource": "*", "effect": "deny"})
             for cmd in SensorTrust.COMMANDS:
-                if cmd in {"git branch", "of"}:
+                if cmd == "git branch":
                     continue
                 rules.append({"action": "shell", "resource": f"{cmd} *", "effect": "allow"})
             for pat in SensorTrust.OPENCODE_BRANCH_ALLOW:
@@ -1029,14 +1029,16 @@ class HostMcp:
         overlay: Path,
         *,
         full_guard: bool = False,
-        max_dirs: int = 4,
-        max_entries: int = 5000,
+        max_dirs: int = 4096,
+        max_entries: int = 20000,
     ) -> bool:
-        """True only when the checked subtree holds a symlink overlapping overlay.
+        """True when the subtree holds a symlink overlapping overlay.
 
-        Full guard is cycle-guarded and unbounded (no fail-open truncation) for
-        overlays inside real_home. Outside-home overlays use the bounded scan so
-        large HOME trees link fast.
+        Cycle-guarded traversal with generous budgets; exhausting either budget
+        returns True (skip the entry, fail-closed), never fail-open. Normal
+        large HOME directories (2100 files) still fit and link, while deep or
+        late symlinks cannot be linked. ``full_guard`` is kept for callers; both
+        traversal modes now use this fail-closed guard.
         """
         try:
             overlay_res = overlay.resolve()
@@ -1064,15 +1066,15 @@ class HostMcp:
             if HostMcp._overlaps_target(resolved, overlay_res):
                 return True
             visited += 1
-            if not full_guard and visited > max_dirs:
-                return False
+            if visited > max_dirs:
+                return True
             try:
                 with os.scandir(current) as scan:
                     count = 0
                     for entry in scan:
                         count += 1
-                        if not full_guard and count > max_entries:
-                            break
+                        if count > max_entries:
+                            return True
                         try:
                             linked = entry.is_symlink()
                         except OSError:
@@ -1154,12 +1156,6 @@ class HostMcp:
         if overlay.is_symlink():
             raise OSError(f"overlay home is a symlink: {overlay}")
         try:
-            full_guard = HostMcp._overlaps_target(
-                overlay.resolve(), real_home.resolve()
-            )
-        except (OSError, RuntimeError):
-            full_guard = True
-        try:
             home_entries = list(real_home.iterdir())
         except OSError:
             home_entries = []
@@ -1167,44 +1163,55 @@ class HostMcp:
         for entry in home_entries:
             if entry.name in skip_home:
                 continue
-            HostMcp._link_entry(
-                entry, overlay / entry.name, overlay=overlay,
-                full_guard=full_guard,
-            )
+            HostMcp._link_entry(entry, overlay / entry.name, overlay=overlay)
         gemini = real_home / ".gemini"
         HostMcp._link_tree(
             gemini, overlay / ".gemini", {"config", "antigravity-cli"},
-            overlay=overlay, full_guard=full_guard,
+            overlay=overlay,
         )
         HostMcp._link_tree(
             gemini / "config", overlay / ".gemini" / "config", {"mcp_config.json"},
-            overlay=overlay, full_guard=full_guard,
+            overlay=overlay,
         )
         HostMcp._link_tree(
             gemini / "antigravity-cli",
             overlay / ".gemini" / "antigravity-cli",
             {"mcp_config.json"},
-            overlay=overlay, full_guard=full_guard,
+            overlay=overlay,
         )
         for rel in HostMcp.AGY_MCP_RELS:
             HostMcp._write_file(overlay / rel, HostMcp.EMPTY_MCP)
         HostMcp._link_tree(
             real_home / ".grok", overlay / ".grok", {"config.toml"},
-            overlay=overlay, full_guard=full_guard,
+            overlay=overlay,
         )
         HostMcp._write_file(overlay / ".grok" / "config.toml", HostMcp.GROK_ISOLATE_TOML)
         cursor = real_home / ".cursor"
         if cursor.is_dir():
             HostMcp._link_tree(
                 cursor, overlay / ".cursor", {"mcp.json"}, overlay=overlay,
-                full_guard=full_guard,
             )
+
+    @staticmethod
+    def _repo_root(scratch: Path) -> Path | None:
+        """Repo root derived from scratch's .orderfield (or .git) ancestry."""
+        try:
+            resolved = scratch.resolve()
+        except (OSError, RuntimeError):
+            return None
+        for parent in (resolved, *resolved.parents):
+            if parent.name == ".orderfield":
+                return parent.parent
+            if (parent / ".git").exists():
+                return parent
+        return None
 
     @staticmethod
     def _temp_overlay(real: Path, scratch: Path) -> Path:
         """Private temp overlay outside real_home and the repo/scratch tree."""
         real_res = real.resolve()
         scratch_res = scratch.resolve()
+        repo_root = HostMcp._repo_root(scratch)
         last: OSError | None = None
         for raw in (tempfile.gettempdir(), "/tmp", "/var/tmp"):
             if not raw:
@@ -1216,6 +1223,10 @@ class HostMcp:
                 if HostMcp._overlaps_target(base, real_res):
                     continue
                 if HostMcp._overlaps_target(base, scratch_res):
+                    continue
+                if repo_root is not None and HostMcp._overlaps_target(
+                    base, repo_root.resolve()
+                ):
                     continue
                 return Path(
                     tempfile.mkdtemp(prefix=HostMcp.OVERLAY_PREFIX, dir=str(base))

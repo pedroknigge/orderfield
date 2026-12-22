@@ -19,6 +19,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -1391,6 +1392,118 @@ class HostMcpIsolate(unittest.TestCase):
             )
         )
 
+    def test_subtree_overlaps_fails_closed_on_budget_exhaustion(self) -> None:
+        """OPENCODE-004: budget exhaustion skips the entry, never fail-open."""
+        home = Path(tempfile.mkdtemp(prefix="of-budget-home-"))
+        overlay = Path(tempfile.mkdtemp(prefix="of-spawn-home-budget-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        wide = home / "wide"
+        wide.mkdir()
+        for i in range(6):
+            (wide / f"f{i}.txt").write_text("x", encoding="utf-8")
+        (wide / "escape").symlink_to(overlay)
+        self.assertTrue(
+            of_adapters.HostMcp._subtree_overlaps(wide, overlay, max_entries=2)
+        )
+        deep = home / "notes"
+        for name in ("d1", "d2", "d3", "d4", "d5"):
+            deep = deep / name
+        deep.mkdir(parents=True)
+        (deep / "escape").symlink_to(overlay.parent)
+        self.assertTrue(
+            of_adapters.HostMcp._subtree_overlaps(home / "notes", overlay, max_dirs=2)
+        )
+        self.assertTrue(of_adapters.HostMcp._subtree_overlaps(home / "notes", overlay))
+        clean = home / "clean"
+        clean.mkdir()
+        (clean / "keep.txt").write_text("keep", encoding="utf-8")
+        self.assertFalse(of_adapters.HostMcp._subtree_overlaps(clean, overlay))
+
+    def test_apply_temp_overlay_fails_closed_on_deep_symlink_to_tmp_ancestor(self) -> None:
+        """OPENCODE-004: production temp overlay skips deep symlink to TMPDIR ancestor."""
+        home = Path(tempfile.mkdtemp(prefix="of-apply-deep-home-"))
+        scratch = Path(tempfile.mkdtemp(prefix="of-apply-deep-scratch-"))
+        fake_tmp = Path(tempfile.mkdtemp(prefix="of-apply-deep-tmp-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, scratch, True)
+        self.addCleanup(shutil.rmtree, fake_tmp, True)
+        deep = home / "notes"
+        chain = ("d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8")
+        for name in chain:
+            deep = deep / name
+        deep.mkdir(parents=True)
+        (deep / "escape-tmp").symlink_to(fake_tmp)
+        (home / "plain").mkdir()
+        (home / "plain" / "keep.txt").write_text("keep", encoding="utf-8")
+        env = {"HOME": str(home), "PATH": "/bin"}
+        with mock.patch.object(
+            of_adapters.tempfile, "gettempdir", return_value=str(fake_tmp)
+        ):
+            mode = of_adapters.HostMcp.apply("agy", env, scratch)
+            self.assertEqual(mode, "isolate")
+            overlay = Path(env["HOME"])
+            self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+            self.assertEqual(overlay.resolve().parent, fake_tmp.resolve())
+            self.assertFalse((overlay / "notes").exists())
+            self.assertFalse((overlay / "notes").is_symlink())
+            self.assertTrue((overlay / "plain").is_symlink())
+            self.assertTrue(
+                (overlay / "plain" / "keep.txt").resolve().samefile(
+                    home / "plain" / "keep.txt"
+                )
+            )
+            of_adapters.HostMcp.cleanup(overlay)
+            self.assertFalse(overlay.exists())
+
+    def test_apply_temp_overlay_excludes_repo_root_when_tmpdir_inside_repo(self) -> None:
+        """OPENCODE-004: _temp_overlay excludes repo root, not just real_home/scratch."""
+        base = Path(tempfile.mkdtemp(prefix="of-apply-repo-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        repo = base / "repo"
+        home = base / "home"
+        scratch = repo / ".orderfield" / "work" / "scratch" / "c1"
+        repo_tmp = repo / "tmp"
+        for path in (home, scratch, repo_tmp):
+            path.mkdir(parents=True)
+        env = {"HOME": str(home), "PATH": "/bin"}
+        with mock.patch.object(
+            of_adapters.tempfile, "gettempdir", return_value=str(repo_tmp)
+        ):
+            mode = of_adapters.HostMcp.apply("agy", env, scratch)
+            self.assertEqual(mode, "isolate")
+            overlay = Path(env["HOME"])
+            self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+            repo_res = repo.resolve()
+            overlay_res = overlay.resolve()
+            self.assertNotEqual(overlay_res.parent, repo_tmp.resolve())
+            self.assertNotEqual(overlay_res, repo_res)
+            self.assertNotIn(repo_res, overlay_res.parents)
+            self.assertNotIn(overlay_res, repo_res.parents)
+            self.assertTrue((overlay_res / ".gemini" / "config" / "mcp_config.json").is_file())
+            of_adapters.HostMcp.cleanup(overlay)
+            self.assertFalse(overlay.exists())
+
+    def test_apply_temp_overlay_links_large_clean_home_dir(self) -> None:
+        """OPENCODE-004: generous limits keep 2100-file normal HOME dirs linked."""
+        home = Path(tempfile.mkdtemp(prefix="of-apply-large-home-"))
+        scratch = Path(tempfile.mkdtemp(prefix="of-apply-large-scratch-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, scratch, True)
+        big = home / "big"
+        big.mkdir()
+        for i in range(2100):
+            (big / f"f{i}.txt").write_text("x", encoding="utf-8")
+        env = {"HOME": str(home), "PATH": "/bin"}
+        mode = of_adapters.HostMcp.apply("agy", env, scratch)
+        self.assertEqual(mode, "isolate")
+        overlay = Path(env["HOME"])
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        self.assertTrue((overlay / "big").is_symlink())
+        self.assertTrue(
+            (overlay / "big" / "f0.txt").resolve().samefile(big / "f0.txt")
+        )
+
     def test_apply_rewrites_home_unless_inherit_or_other_adapter(self) -> None:
         home = Path(tempfile.mkdtemp(prefix="of-apply-home-"))
         scratch = Path(tempfile.mkdtemp(prefix="of-apply-scratch-"))
@@ -1800,6 +1913,8 @@ class SensorTrustProfile(unittest.TestCase):
         self.assertNotIn("Bash(*)", allowed)
         self.assertNotIn("Edit", allowed)
         self.assertNotIn("Edit(./.orderfield/**)", allowed)
+        self.assertNotIn("of", SensorTrust.COMMANDS)
+        self.assertFalse(any(rule.startswith("Bash(of") for rule in allowed))
 
     def test_roles_and_profiles(self) -> None:
         from of_adapters import SensorTrust
@@ -1821,6 +1936,8 @@ class SensorTrustProfile(unittest.TestCase):
         qwen = SensorTrust.flags("qwen", "auto-edit", pkt)
         self.assertIn("--allowed-tools=run_shell_command(npm test)", qwen)
         self.assertEqual(qwen[:2], ["--approval-mode", "auto-edit"])
+        self.assertFalse(any("run_shell_command(of" in flag for flag in qwen))
+        self.assertNotIn("of", SensorTrust.COMMANDS)
         # opencode v2: OPENCODE_CONFIG_CONTENT permissions enforce a sensor
         # allowlist and deny subagents by default; meta is allowlist.
         env = SensorTrust.env("opencode", "auto-edit", pkt)
