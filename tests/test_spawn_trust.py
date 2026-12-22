@@ -1420,6 +1420,83 @@ class HostMcpIsolate(unittest.TestCase):
         (clean / "keep.txt").write_text("keep", encoding="utf-8")
         self.assertFalse(of_adapters.HostMcp._subtree_overlaps(clean, overlay))
 
+    def test_subtree_overlaps_fails_closed_on_scandir_oserror(self) -> None:
+        """OPENCODE-005: unreadable execute-only dir skips the entry."""
+        home = Path(tempfile.mkdtemp(prefix="of-unreadable-home-"))
+        overlay = Path(tempfile.mkdtemp(prefix="of-spawn-home-unreadable-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        notes = home / "notes"
+        hidden = notes / "hidden"
+        hidden.mkdir(parents=True)
+        (hidden / "escape").symlink_to(overlay)
+        hidden.chmod(0o111)
+        self.addCleanup(lambda: hidden.chmod(0o755))
+        (home / "plain").mkdir()
+        (home / "plain" / "keep.txt").write_text("keep", encoding="utf-8")
+        self.assertTrue(of_adapters.HostMcp._subtree_overlaps(notes, overlay))
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertFalse((overlay / "notes").exists())
+        self.assertFalse((overlay / "notes").is_symlink())
+        self.assertTrue((overlay / "plain").is_symlink())
+
+    def test_subtree_overlaps_max_entries_is_total_across_dirs(self) -> None:
+        """OPENCODE-005: max_entries bounds the whole traversal, not per dir."""
+        home = Path(tempfile.mkdtemp(prefix="of-multi-dir-home-"))
+        overlay = Path(tempfile.mkdtemp(prefix="of-spawn-home-multi-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        multi = home / "multi"
+        for name in ("a", "b"):
+            sub = multi / name
+            sub.mkdir(parents=True)
+            for i in range(2):
+                (sub / f"f{i}.txt").write_text("x", encoding="utf-8")
+        # 6 total entries, at most 2 per directory: max_entries=3 must trip.
+        self.assertTrue(
+            of_adapters.HostMcp._subtree_overlaps(multi, overlay, max_entries=3)
+        )
+        self.assertFalse(
+            of_adapters.HostMcp._subtree_overlaps(multi, overlay, max_entries=6)
+        )
+
+    def test_apply_temp_overlay_excludes_repo_when_orderfield_symlinked(self) -> None:
+        """OPENCODE-005: lexical .orderfield ancestry still excludes repo root."""
+        base = Path(tempfile.mkdtemp(prefix="of-apply-symlink-repo-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        repo = base / "repo"
+        home = base / "home"
+        repo.mkdir()
+        home.mkdir()
+        real_of = base / "real-orderfield"
+        real_of.mkdir()
+        (repo / ".orderfield").symlink_to(real_of)
+        scratch = repo / ".orderfield" / "fields" / "ord_x" / "work" / "scratch" / "c1"
+        scratch.mkdir(parents=True)
+        repo_tmp = repo / "tmp"
+        repo_tmp.mkdir()
+        self.assertEqual(
+            of_adapters.HostMcp._repo_root(scratch).resolve(), repo.resolve()
+        )
+        env = {"HOME": str(home), "PATH": "/bin"}
+        with mock.patch.object(
+            of_adapters.tempfile, "gettempdir", return_value=str(repo_tmp)
+        ):
+            mode = of_adapters.HostMcp.apply("agy", env, scratch)
+            self.assertEqual(mode, "isolate")
+            overlay = Path(env["HOME"])
+            self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+            repo_res = repo.resolve()
+            overlay_res = overlay.resolve()
+            self.assertNotEqual(overlay_res.parent, repo_tmp.resolve())
+            self.assertNotIn(repo_res, overlay_res.parents)
+            self.assertNotIn(overlay_res, repo_res.parents)
+            self.assertTrue(
+                (overlay_res / ".gemini" / "config" / "mcp_config.json").is_file()
+            )
+            of_adapters.HostMcp.cleanup(overlay)
+            self.assertFalse(overlay.exists())
+
     def test_apply_temp_overlay_fails_closed_on_deep_symlink_to_tmp_ancestor(self) -> None:
         """OPENCODE-004: production temp overlay skips deep symlink to TMPDIR ancestor."""
         home = Path(tempfile.mkdtemp(prefix="of-apply-deep-home-"))

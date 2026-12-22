@@ -1035,10 +1035,10 @@ class HostMcp:
         """True when the subtree holds a symlink overlapping overlay.
 
         Cycle-guarded traversal with generous budgets; exhausting either budget
-        returns True (skip the entry, fail-closed), never fail-open. Normal
-        large HOME directories (2100 files) still fit and link, while deep or
-        late symlinks cannot be linked. ``full_guard`` is kept for callers; both
-        traversal modes now use this fail-closed guard.
+        or failing to read a directory returns True (skip the entry, fail-closed),
+        never fail-open. Normal large HOME directories (2100 files) still fit
+        and link, while deep or late symlinks cannot be linked. ``full_guard``
+        is kept for callers; both traversal modes use this fail-closed guard.
         """
         try:
             overlay_res = overlay.resolve()
@@ -1053,6 +1053,7 @@ class HostMcp:
         seen: set[Path] = set()
         index = 0
         visited = 0
+        entries = 0
         while index < len(queue):
             current = queue[index]
             index += 1
@@ -1070,10 +1071,9 @@ class HostMcp:
                 return True
             try:
                 with os.scandir(current) as scan:
-                    count = 0
                     for entry in scan:
-                        count += 1
-                        if count > max_entries:
+                        entries += 1
+                        if entries > max_entries:
                             return True
                         try:
                             linked = entry.is_symlink()
@@ -1098,7 +1098,7 @@ class HostMcp:
                             except OSError:
                                 return True
             except OSError:
-                continue
+                return True
         return False
 
     @staticmethod
@@ -1195,6 +1195,12 @@ class HostMcp:
     @staticmethod
     def _repo_root(scratch: Path) -> Path | None:
         """Repo root derived from scratch's .orderfield (or .git) ancestry."""
+        # Lexical ancestry first: a symlinked .orderfield still marks the repo
+        # root before scratch.resolve() follows the link elsewhere.
+        lexical = Path(os.path.abspath(str(scratch)))
+        for parent in (lexical, *lexical.parents):
+            if parent.name == ".orderfield":
+                return parent.parent
         try:
             resolved = scratch.resolve()
         except (OSError, RuntimeError):
