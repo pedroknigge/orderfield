@@ -1,7 +1,7 @@
 {
   "v": 1,
   "kind": "model-catalog",
-  "last_checked": "2026-09-07",
+  "last_checked": "2026-12-22",
   "disclaimer": "Advisory for the /of skill and leader only. Not a router. Not IQ ranks. Not budget.tokens. Public API list prices are not the same as a CLI subscription or Cursor usage pool. Smarter is not always costlier. Refresh from the cited sheets; mark unknown rather than invent.",
   "sources": [
     {
@@ -39,6 +39,18 @@
       "title": "Antigravity models, headless slugs, and enterprise CLI identifiers",
       "url": "https://antigravity.google/docs/models/",
       "checked": "2026-11-25"
+    },
+    {
+      "id": "anthropic-releases",
+      "title": "Claude Code release notes v2.1.354 (Opus 5.6, Sonnet 5.6 pricing)",
+      "url": "https://github.com/anthropics/claude-code/releases/tag/v2.1.354",
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "openrouter-models",
+      "title": "OpenRouter public model catalog and pricing cache",
+      "url": "https://openrouter.ai/api/v1/models",
+      "checked": "2026-12-22"
     }
   ],
   "models": [
@@ -81,6 +93,46 @@
       "source_id": "anthropic-api",
       "notes": "Named model only. About 2x Opus 5 list. Cursor notes security-guardrail traffic can route to Opus. Do not invent an IQ rank.",
       "last_checked": "2026-09-07"
+    },
+    {
+      "harness": "claude",
+      "model_id": "claude-opus-5-6",
+      "tier_hint": "frontier",
+      "price_public": "$4 / $20 per MTok in/out (Opus 5.6 API)",
+      "price_known": true,
+      "source_id": "anthropic-releases",
+      "notes": "Live opus/default resolution on Claude Code 2.1.355 (2026-12-22). Claude v2.1.354 release notes: $4/$20, 1M context, default on most plans. Claude Code may bill a subscription, not this API sheet. Not an IQ rank.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "claude",
+      "model_id": "claude-sonnet-5-6",
+      "tier_hint": "mid",
+      "price_public": "$2 / $10 per MTok in/out (Sonnet 5.6 API)",
+      "price_known": true,
+      "source_id": "anthropic-releases",
+      "notes": "Live sonnet resolution on Claude Code 2.1.355 (2026-12-22). Claude v2.1.354 release notes: $2/$10, 1M context. Named model only; no invented mid alias.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "claude",
+      "model_id": "claude-haiku-5-5",
+      "tier_hint": "cheap",
+      "price_public": "unknown",
+      "price_known": false,
+      "source_id": "anthropic-api",
+      "notes": "Live haiku resolution on Claude Code 2.1.355 (2026-12-22). Public $/MTok not re-verified in this cut; older haiku alias row cites the Haiku 4.5 sheet.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "claude",
+      "model_id": "claude-fable-5-2",
+      "tier_hint": "frontier",
+      "price_public": "unknown",
+      "price_known": false,
+      "source_id": "anthropic-api",
+      "notes": "Live fable resolution on Claude Code 2.1.355 (2026-12-22). Public $/MTok not re-verified in this cut; do not carry forward Fable 5 pricing silently.",
+      "last_checked": "2026-12-22"
     },
     {
       "harness": "codex",
@@ -131,6 +183,76 @@
       "source_id": "openai-api",
       "notes": "Named --model only. Higher list than Sol. Do not assume it uses fewer tokens.",
       "last_checked": "2026-09-07"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6.3-astra",
+      "tier_hint": "frontier",
+      "price_public": "$8 / $40 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live default on Codex CLI 0.179.0 (2026-12-22); rust-v0.179.0 default for eligible accounts. Price is the OpenRouter public cache, not re-checked on the official OpenAI sheet. Long context may cost more. Not an IQ rank.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6.2-astra",
+      "tier_hint": "frontier",
+      "price_public": "$8 / $40 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live discovered on Codex CLI 0.179.0 (2026-12-22). Price is the OpenRouter public cache, not re-checked on the official OpenAI sheet. Not an IQ rank.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6.2-sol",
+      "tier_hint": "frontier",
+      "price_public": "$2 / $10 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live discovered on Codex CLI 0.179.0 (2026-12-22). Name token sol is frontier; the provider description says Fast but the id is not a fast variant. OpenRouter cache price; official sheet not re-checked.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6.1-sol",
+      "tier_hint": "frontier",
+      "price_public": "$2 / $10 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live discovered on Codex CLI 0.179.0 (2026-12-22). OpenRouter cache price; official OpenAI sheet not re-checked.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6.1-terra",
+      "tier_hint": "mid",
+      "price_public": "$1 / $5 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live discovered on Codex CLI 0.179.0 (2026-12-22). Name token terra is mid. OpenRouter cache price; official OpenAI sheet not re-checked.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6-sol",
+      "tier_hint": "frontier",
+      "price_public": "$2 / $10 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live discovered on Codex CLI 0.179.0 (2026-12-22). OpenRouter cache price; official OpenAI sheet not re-checked.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "codex",
+      "model_id": "gpt-6-luna",
+      "tier_hint": "cheap",
+      "price_public": "$0.10 / $0.50 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live discovered on Codex CLI 0.179.0 (2026-12-22). Name token luna is cheap. OpenRouter cache price; official OpenAI sheet not re-checked.",
+      "last_checked": "2026-12-22"
     },
     {
       "harness": "cursor",
@@ -201,6 +323,26 @@
       "source_id": "xai-api",
       "notes": "Named --model only. Cheaper list than Claude Opus 5. ≥200k prompt doubles. Do not invent a cheap/frontier alias.",
       "last_checked": "2026-09-07"
+    },
+    {
+      "harness": "grok",
+      "model_id": "grok-4.7",
+      "tier_hint": "frontier",
+      "price_public": "$2 / $6 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Live default in the unified grok models list (2.0.21, 2026-12-22). OpenRouter cache price; xAI sheet not re-checked. Advisory tier hint, not an IQ rank.",
+      "last_checked": "2026-12-22"
+    },
+    {
+      "harness": "grok",
+      "model_id": "gemini-helium",
+      "tier_hint": "cheap",
+      "price_public": "$1.50 / $7.50 per MTok in/out (OpenRouter fetched cache)",
+      "price_known": true,
+      "source_id": "openrouter-models",
+      "notes": "Cross-provider row in the unified grok models list (2.0.21, 2026-12-22). Family token helium is cheap; agy publishes separate gemini-helium-* effort slugs with no $/MTok. OpenRouter cache price, not Google's sheet.",
+      "last_checked": "2026-12-22"
     },
     {
       "harness": "agy",

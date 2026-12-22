@@ -488,6 +488,32 @@ class AdapterHintsArgv(unittest.TestCase):
         self.assertEqual(argv[argv.index("--model") + 1], "opencode-go/glm-5.3-flash")
         self.assertLess(argv.index("--model"), argv.index("PROMPT"))
 
+    def test_agy_no_server_and_named_model_stay_before_dash_p(self) -> None:
+        packet = {
+            "child_id": "c1",
+            "budget": {"seconds": 60},
+            "adapter_hints": {"model": "gemini-3.5-flash-medium"},
+        }
+        argv = self.argv("agy", packet)
+        self.assertIn("--no-server", argv)
+        self.assertEqual(argv[argv.index("--model") + 1], "gemini-3.5-flash-medium")
+        self.assertLess(argv.index("--no-server"), argv.index("-p"))
+        self.assertLess(argv.index("--model"), argv.index("-p"))
+
+    def test_codex_named_model_keeps_write_floor_review_and_schema(self) -> None:
+        packet = {
+            "child_id": "c1",
+            "budget": {"seconds": 60},
+            "adapter_hints": {"model": "gpt-5.4"},
+        }
+        argv = self.argv("codex", packet)
+        self.assertEqual(argv[argv.index("--model") + 1], "gpt-5.4")
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        self.assertIn("--approve-for-me", argv)
+        self.assertIn("--output-schema", argv)
+        self.assertLess(argv.index("--model"), argv.index("PROMPT"))
+        self.assertLess(argv.index("--approve-for-me"), argv.index("PROMPT"))
+
     def test_opencode_tier_only_stays_noop(self) -> None:
         packet = {
             "child_id": "c1",

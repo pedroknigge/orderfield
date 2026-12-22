@@ -189,8 +189,36 @@ class TrustMatrixInProcess(unittest.TestCase):
         qwen = self.argv("qwen")
         self.assertEqual(qwen[qwen.index("--approval-mode") + 1], "auto-edit")
         # no non-bypass mode known: behave as conservative
-        for adapter in ("cursor", "opencode", "grok"):
+        for adapter in ("cursor", "opencode"):
             self.assertEqual(self.argv(adapter), self._conservative(adapter))
+        grok = self.argv("grok")
+        self.assertEqual(grok[grok.index("--permission-mode") + 1], "acceptEdits")
+
+    def test_codex_write_floor_routes_approvals_automatically(self) -> None:
+        os.environ["OF_TRUST"] = "auto"
+        codex = self.argv("codex")
+        self.assertEqual(codex[codex.index("--sandbox") + 1], "workspace-write")
+        self.assertIn("--approve-for-me", codex)
+        self.assertEqual(
+            of_adapters.trust_flags("codex", "auto-edit"),
+            ["--sandbox", "workspace-write", "--approve-for-me"],
+        )
+        self.assertEqual(
+            of_adapters.trust_flags("codex", "plan"), ["--sandbox", "read-only"]
+        )
+
+    def test_agy_conservative_omits_unrecognized_mode_and_isolates_server(self) -> None:
+        os.environ["OF_TRUST"] = "conservative"
+        self.assertEqual(of_adapters.trust_flags("agy", "conservative"), [])
+        agy = self.argv("agy")
+        self.assertNotIn("--mode", agy)
+        self.assertNotIn("--mode default", " ".join(agy))
+        self.assertIn("--no-server", agy)
+        self.assertLess(agy.index("--no-server"), agy.index("-p"))
+        os.environ["OF_TRUST"] = "auto-edit"
+        agy = self.argv("agy")
+        self.assertEqual(agy[agy.index("--mode") + 1], "accept-edits")
+        self.assertIn("--no-server", agy)
 
     def _conservative(self, adapter: str) -> list[str]:
         saved = os.environ.get("OF_TRUST")
@@ -214,6 +242,7 @@ class TrustMatrixInProcess(unittest.TestCase):
         self.assertEqual(agy[agy.index("--mode") + 1], "plan")
         grok = self.argv("grok")
         self.assertEqual(grok[grok.index("--sandbox") + 1], "read-only")
+        self.assertEqual(grok[grok.index("--permission-mode") + 1], "plan")
 
     def test_aliases(self) -> None:
         os.environ["OF_TRUST"] = "escalated"
@@ -266,7 +295,8 @@ class TrustNativeFlags(unittest.TestCase):
         )
         self.assertEqual(of_adapters.trust_flags("agy", "plan"), ["--mode", "plan"])
         self.assertEqual(
-            of_adapters.trust_flags("grok", "plan"), ["--sandbox", "read-only"]
+            of_adapters.trust_flags("grok", "plan"),
+            ["--sandbox", "read-only", "--permission-mode", "plan"],
         )
         for tok in ESCALATION_TOKENS:
             self.assertNotIn(tok, of_adapters.trust_flags("cursor", "plan"))
@@ -282,7 +312,7 @@ class TrustNativeFlags(unittest.TestCase):
             of_adapters.trust_flags("claude", "auto"),
             ["--permission-mode", "auto"],
         )
-        for adapter in ("cursor", "opencode", "grok"):
+        for adapter in ("cursor", "opencode"):
             self.assertEqual(
                 of_adapters.trust_flags(adapter, "auto-edit"),
                 of_adapters.trust_flags(adapter, "conservative"),
@@ -291,6 +321,22 @@ class TrustNativeFlags(unittest.TestCase):
                 of_adapters.trust_flags(adapter, "auto"),
                 of_adapters.trust_flags(adapter, "conservative"),
             )
+        self.assertEqual(
+            of_adapters.trust_flags("grok", "conservative"),
+            ["--permission-mode", "default"],
+        )
+        self.assertEqual(
+            of_adapters.trust_flags("grok", "auto-edit"),
+            ["--permission-mode", "acceptEdits"],
+        )
+        self.assertEqual(
+            of_adapters.trust_flags("grok", "auto"),
+            ["--permission-mode", "acceptEdits"],
+        )
+        self.assertEqual(
+            of_adapters.trust_flags("qwen", "auto"),
+            ["--approval-mode", "auto-edit"],
+        )
         self.assertEqual(of_adapters.trust_flags("orca", "plan"), [])
         self.assertEqual(of_adapters.trust_flags("generic", "plan"), [])
 
@@ -330,6 +376,7 @@ class WriteFloorMatrix(unittest.TestCase):
             ("claude", "--permission-mode", "acceptEdits"),
             ("codex", "--sandbox", "workspace-write"),
             ("agy", "--mode", "accept-edits"),
+            ("grok", "--permission-mode", "acceptEdits"),
             ("qwen", "--approval-mode", "auto-edit"),
         ):
             with self.subTest(adapter=adapter):
@@ -343,7 +390,7 @@ class WriteFloorMatrix(unittest.TestCase):
 
     def test_conservative_opt_out_drops_write_floor(self) -> None:
         os.environ["OF_TRUST"] = "conservative"
-        for adapter in ("claude", "codex", "agy"):
+        for adapter in ("claude", "codex", "agy", "grok"):
             with self.subTest(adapter=adapter):
                 self.assertFalse(of_adapters.WriteFloor.applied(adapter))
                 argv = self.argv(adapter)
@@ -352,12 +399,16 @@ class WriteFloorMatrix(unittest.TestCase):
                 self.assertNotIn("accept-edits", argv)
                 for tok in ESCALATION_TOKENS:
                     self.assertNotIn(tok, argv)
+        self.assertEqual(
+            of_adapters.trust_flags("grok", "conservative"),
+            ["--permission-mode", "default"],
+        )
         qwen = self.argv("qwen")
         self.assertEqual(qwen[qwen.index("--approval-mode") + 1], "default")
 
     def test_unsupported_rows_warn_and_invent_no_flags(self) -> None:
         os.environ.pop("OF_TRUST", None)
-        for adapter in ("cursor", "grok", "opencode", "orca", "generic"):
+        for adapter in ("cursor", "opencode", "orca", "generic"):
             with self.subTest(adapter=adapter):
                 self.assertFalse(of_adapters.WriteFloor.capable(adapter))
                 self.assertFalse(of_adapters.WriteFloor.applied(adapter))
@@ -449,9 +500,13 @@ class WriteFloorMatrix(unittest.TestCase):
         self.assertTrue(meta["write_floor"])
         self.assertNotIn("write_floor_next", meta)
         grok: dict = {"trust": "auto-edit"}
-        self.assertFalse(of_adapters.WriteFloor.apply_meta(grok, "grok"))
-        self.assertFalse(grok["write_floor"])
-        self.assertIn("write_floor_next", grok)
+        self.assertTrue(of_adapters.WriteFloor.apply_meta(grok, "grok"))
+        self.assertTrue(grok["write_floor"])
+        self.assertNotIn("write_floor_next", grok)
+        cursor: dict = {"trust": "auto-edit"}
+        self.assertFalse(of_adapters.WriteFloor.apply_meta(cursor, "cursor"))
+        self.assertFalse(cursor["write_floor"])
+        self.assertIn("write_floor_next", cursor)
         opt: dict = {"trust": "conservative"}
         self.assertFalse(of_adapters.WriteFloor.apply_meta(opt, "claude"))
         self.assertFalse(opt["write_floor"])
@@ -572,8 +627,9 @@ class WriteFloorCli(unittest.TestCase):
 
     def test_capable_default_dry_run_snapshots(self) -> None:
         expect = {
-            # explorer packet: claude gets the read-only sensor allowlist.
+            # explorer packet: claude/grok get the read-only sensor allowlist.
             "claude": "--permission-mode dontAsk",
+            "grok": "--permission-mode dontAsk",
             "codex": "--sandbox workspace-write",
             "agy": "--mode accept-edits",
             "qwen": "--approval-mode '<approval>'",
@@ -592,7 +648,7 @@ class WriteFloorCli(unittest.TestCase):
                 self.assertNotIn("write_floor_next", meta)
 
     def test_unsupported_default_speaks_named_next(self) -> None:
-        for adapter in ("cursor", "grok", "opencode", "orca", "generic"):
+        for adapter in ("cursor", "opencode", "orca", "generic"):
             with self.subTest(adapter=adapter):
                 extra = {"OF_AGENT": f"{sys.executable} -c 'print(1)'"} if adapter == "generic" else None
                 proc = run_of(
@@ -2030,11 +2086,70 @@ class SensorTrustProfile(unittest.TestCase):
         self.assertEqual(SensorTrust.mode("opencode", "auto-edit", pkt), "allowlist")
         self.assertIsNone(SensorTrust.speak_line("opencode", "auto-edit", pkt))
         self.assertEqual(SensorTrust.mode("codex", "auto-edit", pkt), "sandbox-workspace-write")
-        for gap in ("cursor", "grok", "agy"):
+        for gap in ("cursor", "agy"):
             self.assertEqual(SensorTrust.mode(gap, "auto-edit", pkt), "unsupported")
             line = SensorTrust.speak_line(gap, "auto-edit", pkt)
             self.assertIn("leader re-runs", line)
             self.assertNotIn("ask the user to run", line)
+        self.assertEqual(SensorTrust.mode("grok", "auto-edit", pkt), "allowlist")
+
+    def test_grok_sensor_allowlist(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+        }
+        flags = SensorTrust.flags("grok", "auto-edit", pkt)
+        self.assertEqual(flags[:2], ["--permission-mode", "dontAsk"])
+        self.assertNotIn("--always-approve", flags)
+        allowed = [flags[i + 1] for i, tok in enumerate(flags) if tok == "--allow"]
+        denied = [flags[i + 1] for i, tok in enumerate(flags) if tok == "--deny"]
+        for rule in (
+            "Read",
+            "Grep",
+            "Bash(npm test)",
+            "Bash(npm test:*)",
+            "Bash(git diff)",
+            "Bash(git diff:*)",
+            "Bash(git branch)",
+            "Bash(git branch --show-current)",
+            "Edit(./.orderfield/work/scratch/e1/**)",
+            "Write(./.orderfield/waves/001/residuals/e1.json)",
+        ):
+            self.assertIn(rule, allowed)
+        self.assertNotIn("Bash(git branch:*)", allowed)
+        self.assertNotIn("Bash(*)", allowed)
+        self.assertNotIn("Bash(of:*)", allowed)
+        for rule in (
+            "Bash(*;*)",
+            "Bash(*&&*)",
+            "Bash(*|*)",
+            "Bash(*>*)",
+            "Bash(git branch -d*)",
+            "Bash(git branch -D*)",
+            "Bash(git branch --delete*)",
+            "Bash(git branch --move*)",
+            "Bash(git branch --copy*)",
+            "Bash(git branch --force*)",
+            "Bash(git branch --edit-description*)",
+            "Bash(git branch --unset-upstream*)",
+            "Bash(git branch --track*)",
+            "Bash(git branch --no-track*)",
+            "Bash(git branch --create-reflog*)",
+            "Bash(find *-delete*)",
+            "WebFetch",
+            "MCPTool",
+        ):
+            self.assertIn(rule, denied)
+        self.assertEqual(SensorTrust.mode("grok", "auto-edit", pkt), "allowlist")
+        self.assertIsNone(SensorTrust.speak_line("grok", "auto-edit", pkt))
+        for profile in ("conservative", "plan", "yolo"):
+            self.assertIsNone(SensorTrust.flags("grok", profile, pkt))
+        self.assertIsNone(
+            SensorTrust.flags("grok", "auto-edit", {"role": "implementer"})
+        )
 
     def test_opencode_sensor_permissions_allowlist(self) -> None:
         from of_adapters import SensorTrust

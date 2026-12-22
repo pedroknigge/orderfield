@@ -22,7 +22,7 @@ from of.field import skill_root
 from of.model_enrich import enrich_models
 from of_adapters import (
     ADAPTER_BINS, ADAPTER_ORDER, SIN_DATO, USAGE, USAGE_ORDER,
-    orca_rate_limits, usage_windows,
+    AdapterHints, orca_rate_limits, usage_windows,
 )
 
 
@@ -237,7 +237,12 @@ def _listed(text: str, adapter: str) -> list[dict]:
         if adapter == "agy":
             match = re.fullmatch(r"([\w./:-]+)\t([^\t]+)", line)
             if match:
-                items.append({"id": match[1], "displayName": match[2]})
+                item = {"id": match[1], "displayName": match[2]}
+                effort = AdapterHints.effort_suffix(match[1])
+                if effort:
+                    item["supportedReasoningEfforts"] = [effort]
+                    item["defaultReasoningEffort"] = effort
+                items.append(item)
             continue
         if adapter == "opencode":
             # `opencode models` prints bare provider/model rows, no header
@@ -468,6 +473,8 @@ def cmd_models(args) -> None:
                     f"tier={row.get('tier_hint', 'unknown')}({row.get('tier_source', 'unknown')}) "
                     f"price={row.get('price_public', 'unknown')}({row.get('price_source', 'unknown')})"
                 )
+                if row.get("tier_note"):
+                    print(f"    note={row['tier_note']}")
                 print(f"    {row['display_name']} — {row['description']}")
                 print(f"    efforts={row['efforts']} default_effort={row['default_effort']} recommendation={row['recommendation']}")
         for row in (room or {}).get("headroom", []):

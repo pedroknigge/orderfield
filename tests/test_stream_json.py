@@ -112,6 +112,56 @@ class StreamJsonParse(unittest.TestCase):
         self.assertIn("--verbose", claude)
         self.assertLess(p_idx, fmt_idx)
 
+    def test_keep_alive_is_skipped_from_pulse(self) -> None:
+        self.assertIn("keep_alive", of.StreamJson.SKIP_TYPES)
+        for event in (
+            {"type": "keep_alive"},
+            {"type": "keep_alive", "message": "keep alive"},
+        ):
+            with self.subTest(event=event):
+                self.assertIsNone(of.StreamJson.milestone(event))
+                self.assertIsNone(of.StreamJson.residual(event))
+
+    def test_codex_warning_hook_and_subagent_events_are_not_residuals(self) -> None:
+        events = [
+            {"type": "warning", "message": "human reviewer required; request declined"},
+            {
+                "type": "item.completed",
+                "item": {"type": "warning", "message": "hook prompt skipped"},
+            },
+            {"type": "item.completed", "item": {"type": "hook_prompt", "prompt": "allow?"}},
+            {
+                "type": "item.completed",
+                "item": {"type": "subagent_activity", "agent": "explore"},
+            },
+        ]
+        for event in events:
+            with self.subTest(event=event):
+                self.assertFalse(of.StreamJson.looks_residual(event))
+                self.assertIsNone(of.StreamJson.residual(event))
+                line = of.StreamJson.milestone(event)
+                self.assertIsNotNone(line)
+                assert line is not None
+                self.assertLessEqual(len(line.split()), of.StreamJson.MAX_WORDS)
+        warn = of.StreamJson.milestone(events[0])
+        assert warn is not None
+        self.assertTrue(warn.startswith("warning "))
+        self.assertNotIn("error", warn.casefold())
+        self.assertEqual(of.StreamJson.milestone(events[2]), "hook prompt")
+        self.assertEqual(of.StreamJson.milestone(events[3]), "subagent activity")
+
+    def test_claude_is_error_result_is_not_residual(self) -> None:
+        event = {
+            "type": "result",
+            "subtype": "error_during_execution",
+            "is_error": True,
+            "session_id": "sess_err",
+            "result": "auto mode could not check action",
+        }
+        self.assertFalse(of.StreamJson.looks_residual(event))
+        self.assertIsNone(of.StreamJson.residual(event))
+        self.assertEqual(of.AdapterResume.from_event(event), "sess_err")
+
     def test_milestone_from_claude_and_codex_events(self) -> None:
         tool = of.StreamJson.milestone(
             {

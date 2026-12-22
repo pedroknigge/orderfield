@@ -56,7 +56,7 @@ if name in ('grok', 'agent', 'cursor-agent', 'agy', 'opencode'):
     if mode == 'empty':
         print('No models available for this account.')
     elif name == 'agy':
-        print('Available models:\nfuture-z\tFuture Z\nfuture-a\tFuture A\nTip: use --model <id>')
+        print('Available models:\ngemini-4-neon-high\tGemini Neon (High)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nfuture-z\tFuture Z\nfuture-a\tFuture A\nTip: use --model <id>')
     elif name == 'opencode':
         print('opencode-go/glm-5.3-flash\nopenai/gpt-5.6-luna\nOpenCode v2.4.2 tips live here')
     elif name == 'grok':
@@ -224,8 +224,16 @@ class LiveModelDiscovery(unittest.TestCase):
         result, report = self.run_cli('agy')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(report['source'], 'agy models')
-        self.assertEqual([r['model_id'] for r in report['models']], ['future-z', 'future-a'])
-        self.assertEqual(report['models'][0]['display_name'], 'Future Z')
+        self.assertEqual(
+            [r['model_id'] for r in report['models']],
+            ['gemini-4-neon-high', 'gemini-pro-orchestrator', 'future-z', 'future-a'],
+        )
+        self.assertEqual(report['models'][0]['display_name'], 'Gemini Neon (High)')
+        self.assertEqual(report['models'][0]['efforts'], [{'effort': 'high', 'description': None}])
+        self.assertEqual(report['models'][0]['default_effort'], 'high')
+        self.assertEqual(report['models'][1]['display_name'], 'Orchestrator (Carbon)')
+        self.assertEqual(report['models'][1]['efforts'], [])
+        self.assertIsNone(report['models'][1]['default_effort'])
         self.assertTrue(all(r['is_default'] is None for r in report['models']))
         self.assert_stopped()
 
@@ -550,6 +558,85 @@ class ModelEnrichProvenance(unittest.TestCase):
             rows[0]["price_source"],
             "fetched:https://example.test/api/v1/models@2026-11-08T12:00:00Z",
         )
+
+    def test_family_tokens_mid_frontier_cheap(self):
+        from of.model_enrich import enrich_models
+
+        cases = [
+            ("claude-sonnet-5-6", "mid"),
+            ("gpt-6.1-terra", "mid"),
+            ("gemini-4-neon", "frontier"),
+            ("gemini-4-carbon", "frontier"),
+            ("gemini-4-argon", "frontier"),
+            ("gemini-pro-orchestrator", "frontier"),
+            ("gemini-pro-orchestrator-neon", "frontier"),
+            ("gemini-helium", "cheap"),
+            ("gemini-4-hydrogen", "cheap"),
+        ]
+        rows = enrich_models(
+            ROOT, "opencode", [{"model_id": model_id} for model_id, _tier in cases]
+        )
+        for row, (_model_id, tier) in zip(rows, cases):
+            with self.subTest(model_id=row["model_id"]):
+                self.assertEqual(row["tier_hint"], tier)
+                self.assertEqual(row["tier_source"], "inferred")
+                self.assertIsNone(row["tier_note"])
+        self.assertEqual(rows[0]["price_public"], "unknown")
+
+    def test_fast_variants_are_never_promoted(self):
+        from of.model_enrich import FAST_VARIANT_NOTE, enrich_models
+
+        rows = enrich_models(
+            ROOT,
+            "opencode",
+            [
+                {"model_id": "openai/gpt-6-astra-fast"},
+                {"model_id": "openai/gpt-6.1-sol-ultrafast"},
+                {"model_id": "openai/gpt-6.3-astra"},
+            ],
+        )
+        self.assertEqual(rows[0]["tier_hint"], "cheap")
+        self.assertEqual(rows[0]["tier_source"], "inferred")
+        self.assertEqual(rows[0]["tier_note"], FAST_VARIANT_NOTE)
+        self.assertEqual(rows[1]["tier_hint"], "unknown")
+        self.assertEqual(rows[1]["tier_source"], "unknown")
+        self.assertEqual(rows[1]["tier_note"], FAST_VARIANT_NOTE)
+        self.assertEqual(rows[2]["tier_hint"], "frontier")
+        self.assertIsNone(rows[2]["tier_note"])
+
+    def test_live_catalog_rows_are_present_and_sourced_or_unknown(self):
+        from of.model_catalog import ModelCatalog
+
+        self.assertEqual(ModelCatalog.errors(ROOT), [])
+        doc = ModelCatalog.load(ROOT)
+        index = {
+            (row["harness"], row["model_id"]): row for row in ModelCatalog.models(doc)
+        }
+        for key in (
+            ("claude", "claude-opus-5-6"),
+            ("claude", "claude-sonnet-5-6"),
+            ("codex", "gpt-6.3-astra"),
+            ("codex", "gpt-6.2-astra"),
+            ("codex", "gpt-6.1-terra"),
+            ("codex", "gpt-6-luna"),
+            ("grok", "grok-4.7"),
+            ("grok", "gemini-helium"),
+        ):
+            with self.subTest(key=key):
+                self.assertIn(key, index)
+                row = index[key]
+                self.assertEqual(row["last_checked"], "2026-12-22")
+                if row["price_known"]:
+                    self.assertTrue(row["price_public"].startswith("$"))
+                    self.assertTrue(row["source_id"])
+                else:
+                    self.assertEqual(row["price_public"], "unknown")
+        self.assertEqual(index[("claude", "claude-opus-5-6")]["tier_hint"], "frontier")
+        self.assertEqual(index[("claude", "claude-sonnet-5-6")]["tier_hint"], "mid")
+        self.assertEqual(index[("codex", "gpt-6.3-astra")]["tier_hint"], "frontier")
+        self.assertEqual(index[("codex", "gpt-6.1-terra")]["tier_hint"], "mid")
+        self.assertEqual(index[("grok", "gemini-helium")]["tier_hint"], "cheap")
+
 
 class ModelEnrichCli(unittest.TestCase):
     """CLI enrich path: refresh failure must not fail of models."""

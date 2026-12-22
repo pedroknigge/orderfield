@@ -103,6 +103,34 @@ class OutputSchemaArgv(unittest.TestCase):
         self.assertLess(argv.index("--json-schema"), argv.index("-p"))
         self.assertEqual(argv[argv.index("-p") + 1], "PROMPT")
         self.assertEqual(argv[argv.index("--output-format") + 1], "json")
+        self.assertIn("--no-server", argv)
+        self.assertLess(argv.index("--no-server"), argv.index("-p"))
+
+    def test_bundled_schema_has_no_external_refs_for_agy(self) -> None:
+        schema = json.loads(CODEX_RESIDUAL_SCHEMA.read_text(encoding="utf-8"))
+        self.assertEqual(
+            schema["$schema"], "https://json-schema.org/draft/2020-12/schema"
+        )
+        self.assertEqual(schema["$id"], "orderfield/residual.codex.schema.json")
+        refs: list[str] = []
+
+        def walk(node: object) -> None:
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == "$ref" and isinstance(value, str):
+                        refs.append(value)
+                    else:
+                        walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+
+        walk(schema)
+        for ref in refs:
+            self.assertTrue(ref.startswith("#/"), ref)
+        raw = CODEX_RESIDUAL_SCHEMA.read_text(encoding="utf-8")
+        self.assertNotIn("file://", raw)
+        self.assertEqual(raw.count('"$schema"'), 1)
 
     def test_claude_omits_schema_flag_and_keeps_stream_json(self) -> None:
         argv = self.argv("claude")

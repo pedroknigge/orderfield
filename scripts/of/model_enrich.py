@@ -21,10 +21,16 @@ from of.model_catalog import TIERS, ModelCatalog
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 
 CHEAP_TOKENS = frozenset(
-    "mini flash haiku lite luna build nano small fast".split()
+    "mini flash haiku lite luna build nano small fast helium hydrogen".split()
 )
+MID_TOKENS = frozenset("sonnet terra".split())
 FRONTIER_TOKENS = frozenset(
-    "opus sol astra pro ultra flagship frontier fable powerful capable".split()
+    "opus sol astra pro ultra flagship frontier fable powerful capable "
+    "neon carbon argon orchestrator".split()
+)
+FAST_VARIANT_TOKENS = frozenset("fast ultrafast".split())
+FAST_VARIANT_NOTE = (
+    "fast variant: often uses about 2x tokens; keep cheap or unknown, do not promote"
 )
 RECOMMENDED_LABEL = re.compile(r"\b(default|recommended)\b", re.I)
 
@@ -68,13 +74,23 @@ def _seed_lookup(
     return None
 
 
+def _words(text: str) -> set[str]:
+    return set(re.split(r"[^a-z0-9]+", text.casefold()))
+
+
 def _token_tier(text: str) -> str | None:
-    words = set(re.split(r"[^a-z0-9]+", text.casefold()))
+    words = _words(text)
     if words & CHEAP_TOKENS:
         return "cheap"
+    if words & MID_TOKENS:
+        return "mid"
     if words & FRONTIER_TOKENS:
         return "frontier"
     return None
+
+
+def _fast_variant(*parts: str) -> bool:
+    return any(_words(part) & FAST_VARIANT_TOKENS for part in parts if part)
 
 
 def _family_tier(
@@ -106,43 +122,41 @@ def _infer_tier(
     peers: list[dict],
     seed_row: dict | None,
     by_key: dict[tuple[str, str], dict],
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     if seed_row:
         tier = str(seed_row.get("tier_hint") or "unknown")
         if tier in TIERS and tier != "unknown":
-            return tier, "seed"
+            return tier, "seed", None
     model_id = str(row.get("model_id") or "")
     resolved = str(row.get("resolved_model") or "")
+    display = str(row.get("display_name") or "")
+    if _fast_variant(model_id, resolved):
+        words = _words(" ".join((model_id, resolved)))
+        if words & CHEAP_TOKENS:
+            return "cheap", "inferred", FAST_VARIANT_NOTE
+        return "unknown", "unknown", FAST_VARIANT_NOTE
     family = _family_tier(harness, model_id, resolved, by_key)
     if family:
-        return family
-    blob = " ".join(
-        part
-        for part in (
-            model_id,
-            resolved,
-            str(row.get("display_name") or ""),
-            str(row.get("description") or ""),
-        )
-        if part
-    )
-    token = _token_tier(blob)
+        return family[0], family[1], None
+    token = _token_tier(" ".join(part for part in (model_id, resolved, display) if part))
     if token:
-        return token, "inferred"
+        return token, "inferred", None
+    token = _token_tier(str(row.get("description") or ""))
+    if token:
+        return token, "inferred", None
     upgrade = str(row.get("recommendation") or "").strip()
     if upgrade:
-        return "mid", "inferred"
+        return "mid", "inferred", None
     if any(str(other.get("recommendation") or "") == model_id for other in peers):
-        return "frontier", "inferred"
-    display = str(row.get("display_name") or "")
+        return "frontier", "inferred", None
     if RECOMMENDED_LABEL.search(display):
-        return "mid", "inferred"
+        return "mid", "inferred", None
     if row.get("is_default") is True:
-        return "mid", "inferred"
+        return "mid", "inferred", None
     defaults = [p for p in peers if p.get("is_default") is True]
     if defaults and row not in defaults and len(peers) <= 8:
-        return "cheap", "inferred"
-    return "unknown", "unknown"
+        return "cheap", "inferred", None
+    return "unknown", "unknown", None
 
 
 def _format_mtok(prompt: str, completion: str) -> str:
@@ -289,7 +303,7 @@ def enrich_models(
         model_id = str(row.get("model_id") or "")
         resolved = row.get("resolved_model") if isinstance(row.get("resolved_model"), str) else None
         seed_row = _seed_lookup(by_key, harness, model_id, resolved)
-        tier, tier_src = _infer_tier(harness, row, rows, seed_row, by_key)
+        tier, tier_src, tier_note = _infer_tier(harness, row, rows, seed_row, by_key)
         price, price_src = _seed_price(seed_row, sources)
         if price == "unknown":
             fetched = _match_fetched(model_id, resolved, cache)
@@ -297,6 +311,7 @@ def enrich_models(
                 price, price_src = fetched
         merged["tier_hint"] = tier
         merged["tier_source"] = tier_src
+        merged["tier_note"] = tier_note
         merged["price_public"] = price
         merged["price_source"] = price_src
         out.append(merged)

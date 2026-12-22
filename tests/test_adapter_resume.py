@@ -132,6 +132,12 @@ class AdapterResumeGate(unittest.TestCase):
         agy = self.argv("agy", residual)
         self.assertEqual(agy[agy.index("--conversation") + 1], "sess_abc")
         self.assertLess(agy.index("--conversation"), agy.index("-p"))
+        self.assertEqual(
+            of.AdapterResume.argv_flags(
+                "agy", {"session_id": "sess_abc", "session_adapter": "agy"}
+            ),
+            ["--conversation", "sess_abc"],
+        )
         qwen = self.argv("qwen", residual)
         self.assertEqual(qwen[qwen.index("--resume") + 1], "sess_abc")
         self.assertLess(qwen.index("--resume"), qwen.index("PROMPT"))
@@ -147,6 +153,36 @@ class AdapterResumeGate(unittest.TestCase):
                 self.assertNotIn("--resume", argv)
                 self.assertNotIn("--continue", argv)
                 self.assertIn(adapter, of.AdapterResume.OMIT)
+
+    def test_claude_resume_never_opts_out_of_account_switch_guard(self) -> None:
+        for profile in ("conservative", "plan", "auto-edit", "auto", "yolo"):
+            os.environ["OF_TRUST"] = profile
+            argv = self.argv("claude", {"session_id": "sess_abc"})
+            self.assertNotIn("--allow-account-switch", argv)
+            self.assertNotIn(
+                "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", " ".join(argv)
+            )
+        self.assertIn("--resume", argv)
+
+    def test_codex_resume_keeps_explicit_trust_sandbox(self) -> None:
+        """Explicit trust flags override saved sandbox on codex resume (0.172+/0.178+)."""
+        residual = {"session_id": "sess_abc", "session_adapter": "codex"}
+        os.environ["OF_TRUST"] = "auto-edit"
+        argv = self.argv("codex", residual)
+        self.assertEqual(
+            argv[argv.index("exec"): argv.index("exec") + 3],
+            ["exec", "resume", "sess_abc"],
+        )
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        self.assertIn("--approve-for-me", argv)
+        os.environ["OF_TRUST"] = "plan"
+        argv = self.argv("codex", residual)
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
+        self.assertNotIn("--approve-for-me", argv)
+        os.environ["OF_TRUST"] = "conservative"
+        argv = self.argv("codex", residual)
+        self.assertNotIn("--sandbox", argv)
+        self.assertNotIn("--approve-for-me", argv)
 
     def test_prior_spawn_record_resumes_after_timeout(self) -> None:
         """No residual, prior meta carries the id the same adapter minted."""
@@ -339,6 +375,91 @@ class AdapterResumeSpawn(unittest.TestCase):
         self.assertEqual(landed["session_id"], "from-stream")
         collected = run_of(self.tmp, "collect")
         self.assertEqual(collected.returncode, 0, collected.stderr)
+
+    def test_agy_stale_prior_conversation_fails_loud_nonzero(self) -> None:
+        spawn_meta = self.tmp / ".orderfield/waves/001/spawns/r1.json"
+        spawn_meta.parent.mkdir(parents=True, exist_ok=True)
+        spawn_meta.write_text(
+            json.dumps(
+                {
+                    "session_id": "stale-conv",
+                    "session_adapter": "agy",
+                    "adapter": "agy",
+                    "outcome": "timeout",
+                    "ended_at": "2026-12-22T00:00:00Z",
+                    "ok": False,
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._install(
+            "agy",
+            """
+            import json, sys
+            if "--conversation" in sys.argv:
+                cid = sys.argv[sys.argv.index("--conversation") + 1]
+                print(json.dumps({
+                    "conversation_id": cid,
+                    "status": "ERROR",
+                    "error": f'conversation "{cid}" not found',
+                }))
+                print(f'error: conversation "{cid}" not found', file=sys.stderr)
+                sys.exit(1)
+            sys.exit(0)
+            """,
+        )
+        spawned = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "agy",
+            "--packet",
+            self.packet_rel,
+            extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        meta = json.loads(spawn_meta.read_text(encoding="utf-8"))
+        self.assertEqual(meta["outcome"], "nonzero_exit")
+        self.assertEqual(meta["exit"], 1)
+        self.assertFalse(
+            (self.tmp / ".orderfield/waves/001/residuals/r1.json").is_file()
+        )
+
+    def test_claude_is_error_result_is_nonzero_without_residual(self) -> None:
+        self._install(
+            "claude",
+            """
+            import json, sys
+            print(json.dumps({
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": True,
+                "session_id": "sess_err",
+                "result": "auto mode could not check action",
+            }))
+            sys.exit(1)
+            """,
+        )
+        spawned = run_of(
+            self.tmp,
+            "spawn",
+            "--adapter",
+            "claude",
+            "--packet",
+            self.packet_rel,
+            extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        meta = json.loads(
+            (self.tmp / ".orderfield/waves/001/spawns/r1.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(meta["outcome"], "nonzero_exit")
+        self.assertEqual(meta["exit"], 1)
+        self.assertFalse(
+            (self.tmp / ".orderfield/waves/001/residuals/r1.json").is_file()
+        )
 
     def test_timeout_session_is_kept_and_respawn_resumes(self) -> None:
         """Ceiling kills the child; the minted session survives in the spawn
