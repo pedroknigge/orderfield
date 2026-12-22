@@ -1901,9 +1901,15 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         if scratch_rel
         else None
     )
+    prior_home = child_env.get("HOME") or child_env.get("USERPROFILE")
     applied_mcp = HostMcp.apply(
         adapter, child_env, scratch_abs, parent=os.environ
     )
+    mcp_overlay = None
+    if applied_mcp == HostMcp.ISOLATE:
+        now_home = child_env.get("HOME")
+        if now_home and now_home != prior_home:
+            mcp_overlay = now_home
     if applied_mcp != mcp_mode:
         meta["mcp_mode"] = applied_mcp
     from of.cli.ops import PulseProgress
@@ -1967,9 +1973,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             ),
         )
     except FileNotFoundError:
+        HostMcp.cleanup(mcp_overlay)
         write_log("", f"binary not found: {argv[0]}")
         fail("missing_binary", f"binary not found for adapter={adapter}", exit=None)
     except subprocess.TimeoutExpired as exc:
+        HostMcp.cleanup(mcp_overlay)
         write_log(exc.stdout, exc.stderr)
         SpawnResidual.write(
             SpawnResidual.payload(last_residual, exc.output or exc.stdout),
@@ -2040,14 +2048,18 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             exit=getattr(exc, "returncode", None),
         )
     except KeyboardInterrupt:
+        HostMcp.cleanup(mcp_overlay)
         finalize("interrupted", ok=False)
         raise
     except SystemExit:
+        HostMcp.cleanup(mcp_overlay)
         finalize("error", ok=False)
         raise
     except Exception as exc:  # PermissionError, ENOEXEC, E2BIG, OSError ...
+        HostMcp.cleanup(mcp_overlay)
         write_log("", f"{exc.__class__.__name__}: {exc}")
         fail("error", f"spawn failed for adapter={adapter}: {exc.__class__.__name__}: {exc}")
+    HostMcp.cleanup(mcp_overlay)
     write_log(proc.stdout, proc.stderr)
     if proc.returncode != 0:
         emit_wave_warning(

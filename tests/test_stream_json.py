@@ -182,6 +182,10 @@ class StreamJsonParse(unittest.TestCase):
             }))
         for event_type in ("step_start", "step_finish"):
             self.assertIsNone(of.StreamJson.milestone({"type": event_type}))
+        self.assertIsNone(of.StreamJson.milestone({
+            "type": "message.updated",
+            "message": {"id": "msg_1", "role": "assistant"},
+        }))
 
     def test_residual_from_result_string_and_object(self) -> None:
         body = {

@@ -1366,6 +1366,31 @@ class HostMcpIsolate(unittest.TestCase):
         self.assertFalse((overlay / "late").exists())
         self.assertFalse((overlay / "late").is_symlink())
 
+    def test_materialize_skips_deep_nested_symlink_overlap(self) -> None:
+        """Wave-4 F2: deep symlinks inside in-home overlay cannot loop."""
+        home = Path(tempfile.mkdtemp(prefix="of-host-deep-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        deep = home / "notes"
+        for name in ("d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"):
+            deep = deep / name
+        deep.mkdir(parents=True)
+        (deep / "escape").symlink_to(overlay)
+        (deep / "escape-repo").symlink_to(repo)
+        (home / "plain").mkdir()
+        (home / "plain" / "keep.txt").write_text("keep", encoding="utf-8")
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertFalse((overlay / "notes").exists())
+        self.assertFalse((overlay / "notes").is_symlink())
+        self.assertTrue((overlay / "plain").is_symlink())
+        self.assertTrue(
+            (overlay / "plain" / "keep.txt").resolve().samefile(
+                home / "plain" / "keep.txt"
+            )
+        )
+
     def test_apply_rewrites_home_unless_inherit_or_other_adapter(self) -> None:
         home = Path(tempfile.mkdtemp(prefix="of-apply-home-"))
         scratch = Path(tempfile.mkdtemp(prefix="of-apply-scratch-"))
@@ -1374,11 +1399,33 @@ class HostMcpIsolate(unittest.TestCase):
         env = {"HOME": str(home), "PATH": "/bin"}
         self.assertEqual(of_adapters.HostMcp.apply("claude", env, scratch), "n/a")
         self.assertEqual(env["HOME"], str(home))
-        isolated = of_adapters.HostMcp.apply("agy", dict(env), scratch, home=home)
-        self.assertEqual(isolated, "isolate")
         env_iso = dict(env)
-        self.assertEqual(of_adapters.HostMcp.apply("agy", env_iso, scratch, home=home), "isolate")
-        self.assertEqual(env_iso["HOME"], str(scratch / "spawn-home"))
+        self.assertEqual(
+            of_adapters.HostMcp.apply("agy", env_iso, scratch, home=home),
+            "isolate",
+        )
+        overlay = Path(env_iso["HOME"])
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        home_res = home.resolve()
+        scratch_res = scratch.resolve()
+        overlay_res = overlay.resolve()
+        for base in (home_res, scratch_res):
+            self.assertNotEqual(overlay_res, base)
+            self.assertNotIn(base, overlay_res.parents)
+            self.assertNotIn(overlay_res, base.parents)
+        self.assertTrue(overlay.is_dir())
+        self.assertEqual(
+            (overlay / ".gemini" / "config" / "mcp_config.json").read_text(
+                encoding="utf-8"
+            ),
+            of_adapters.HostMcp.EMPTY_MCP,
+        )
+        self.assertEqual(
+            overlay.parent,
+            overlay.parent.resolve(),
+        )
+        of_adapters.HostMcp.cleanup(overlay)
+        self.assertFalse(overlay.exists())
         env_in = {**env, "OF_SPAWN_MCP": "inherit"}
         self.assertEqual(of_adapters.HostMcp.apply("agy", env_in, scratch, home=home), "inherit")
         self.assertEqual(env_in["HOME"], str(home))
@@ -1812,8 +1859,10 @@ class SensorTrustProfile(unittest.TestCase):
         self.assertLess(actions.index(("edit", "*", "deny")),
                         actions.index(("edit", ".orderfield/work/scratch/e1/**", "allow")))
         self.assertIn(("shell", "*", "deny"), actions)
-        for cmd in ("npm test", "git diff", "gh pr view", "shasum", "of"):
+        for cmd in ("npm test", "git diff", "gh pr view", "shasum"):
             self.assertIn(("shell", f"{cmd} *", "allow"), actions)
+        self.assertNotIn(("shell", "of *", "allow"), actions)
+        self.assertNotIn(("shell", "of", "allow"), actions)
         self.assertNotIn(("shell", "*", "allow"), actions)
         self.assertIn(("webfetch", "*", "deny"), actions)
         self.assertIn(("websearch", "*", "deny"), actions)
@@ -1888,6 +1937,16 @@ class SensorTrustProfile(unittest.TestCase):
             "git branch -D topic",
             "git branch created-topic",
             "git branch -m old new",
+            "git branch -M old new",
+            "git branch -c old new",
+            "git branch -C old new",
+            "git branch -f topic HEAD",
+            "git branch -u origin/topic",
+            "git branch --color=always -D topic",
+            "git branch --abbrev=7 -D topic",
+            "git branch --list feat*",
+            "git branch --format='%(refname)'",
+            "git branch --contains HEAD",
             "tee out.txt",
             "dd if=a of=b",
             "rm -rf x",
@@ -1899,6 +1958,11 @@ class SensorTrustProfile(unittest.TestCase):
             "rg --pre 'touch x' foo",
             "of patch --mission x",
             "of learn note",
+            "of status",
+            "of --json status",
+            "of --json patch --mission x",
+            "of --field ord_x learn note",
+            "of collect",
         )
         for cmd in denied:
             self.assertEqual(
@@ -1916,7 +1980,6 @@ class SensorTrustProfile(unittest.TestCase):
             "git branch",
             "git branch -a",
             "git branch --show-current",
-            "git branch --list feat*",
             "git ls-files",
             "cat README.md",
             "ls -la",
@@ -1925,7 +1988,6 @@ class SensorTrustProfile(unittest.TestCase):
             "find . -name '*.py'",
             "head -5 README.md",
             "shasum -a 256 README.md",
-            "of status",
             "gh pr view 1 --json title",
         )
         for cmd in allowed:
