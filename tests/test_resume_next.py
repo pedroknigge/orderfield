@@ -474,6 +474,28 @@ class ResumeNext(unittest.TestCase):
             self.assertIn(f"id            {active}", out)
             self.assertIn("nested epic", out)
 
+    def test_empty_wave_after_patch_allows_next_wave(self) -> None:
+        patched = self.ok("patch", "--constraints-add", "bump rev")
+        self.assertIn("rev=2", patched.stdout)
+        home = self.tmp / ".orderfield"
+        with field.using_field_home(home), field.field_generation(self.tmp):
+            state = field.load_state(self.tmp)
+            state.update(
+                {
+                    "wave": 2,
+                    "spawn_blocked": True,
+                    "blocked_at_order_rev": 1,
+                    "last_regime": "escalate_up",
+                }
+            )
+            field.save_state(state, self.tmp)
+        plan = self.plan()
+        self.assertEqual(plan["action"], "next-wave")
+        self.assertEqual(plan["reason_code"], "wave_done")
+        self.assertIn("NEXT-WAVE", self.ok("resume").stdout)
+        advanced = self.ok("next-wave")
+        self.assertIn("wave=3", advanced.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

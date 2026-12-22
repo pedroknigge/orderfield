@@ -57,3 +57,4 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Claude keep_alive / is_error / account guard | `of spawn` | `tests/test_stream_json.py`; `tests/test_adapter_resume.py` |
 | Model classification + fast guard | `of models` | `tests/test_model_discovery.py`; `tests/test_packaging.py` |
 | agy Orchestrator / swarm boundary | `of models` | `tests/test_model_discovery.py`; `tests/test_spawn_trust.py` |
+| Replay ESCALATE + empty-wave next-wave (#476) | `of resume` | `tests/test_replay_policy.py`; `tests/test_kernel_regime.py`; `tests/test_resume_next.py` |

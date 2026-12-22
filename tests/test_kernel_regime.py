@@ -1260,14 +1260,20 @@ class StateMachineGuards(unittest.TestCase):
         self.assertEqual(override["order_rev_after"], override["order_rev_before"] + 1)
         assert_draft_2020_12_valid(self, load_json(STATE_SCHEMA), state)
 
-    def test_next_wave_rejects_in_flight_and_unintegrated_waves(self) -> None:
-        unintegrated = run_of(self.tmp, "next-wave")
-        self.assertNotEqual(unintegrated.returncode, 0)
-        self.assertIn("not integrated", unintegrated.stderr)
+    def test_next_wave_accepts_empty_wave_and_rejects_in_flight(self) -> None:
+        empty = run_of(self.tmp, "next-wave")
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertIn("wave=2", empty.stdout)
         self._pack(fixture=None)
         flying = run_of(self.tmp, "next-wave")
         self.assertNotEqual(flying.returncode, 0)
         self.assertIn("in flight", flying.stderr)
+
+    def test_next_wave_rejects_unintegrated_wave_with_packets(self) -> None:
+        self._pack()
+        unintegrated = run_of(self.tmp, "next-wave")
+        self.assertNotEqual(unintegrated.returncode, 0)
+        self.assertIn("not integrated", unintegrated.stderr)
 
     def test_next_wave_rejects_packets_added_after_integration(self) -> None:
         integrated = run_of(self.tmp, "integrate", "--wave", "1")

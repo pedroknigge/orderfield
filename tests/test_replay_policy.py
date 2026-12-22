@@ -52,14 +52,16 @@ def land(
     status: str,
     evidence: str,
     external: bool = True,
+    proposed_patch: dict | None = None,
+    wants_to_change: list[str] | None = None,
 ) -> None:
     packet = json.loads(packet_path(root, child_id, wave).read_text(encoding="utf-8"))
     residual = json.loads(DONE.read_text(encoding="utf-8"))
     residual["status"] = status
     residual["role"] = packet.get("role") or "explorer"
     body = residual["residual"]
-    body["wants_to_change"] = []
-    body["proposed_patch"] = None
+    body["wants_to_change"] = list(wants_to_change or [])
+    body["proposed_patch"] = proposed_patch
     body["evidence"] = evidence
     for key in of.PACKET_IDENTITY_FIELDS:
         residual[key] = packet[key]
@@ -103,18 +105,29 @@ class ReplayChecks(unittest.TestCase):
                 of.replay.DiscoveryReplay.sync_checks(home, [item])
                 self.assertFalse(check.exists())
 
-    def test_only_complete_ids_count_as_escalated(self) -> None:
+    def test_escalate_regime_counts_even_when_reason_names_another_target(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             wave = of.wave_dir(1, root)
             wave.mkdir(parents=True)
             (wave / "report.json").write_text(json.dumps({
                 "regime": "escalate_up",
-                "reason": "XAPP-001, APP-0020, APP-003extra, and (APP-004).",
+                "reason": "field residual: ['constraints', 'workspace']",
             }), encoding="utf-8")
-            for rid in ("APP-001", "APP-002", "APP-003"):
-                self.assertFalse(of.replay.DiscoveryReplay._escalated(root, rid, 1), rid)
-            self.assertTrue(of.replay.DiscoveryReplay._escalated(root, "APP-004", 1))
+            for rid in ("APP-001", "SCOPE-001", "APP-004"):
+                self.assertTrue(
+                    of.replay.DiscoveryReplay._escalated(root, rid, 1), rid
+                )
+            self.assertFalse(
+                of.replay.DiscoveryReplay._escalated(root, "SCOPE-001", 2)
+            )
+            (wave / "report.json").write_text(json.dumps({
+                "regime": "hold",
+                "reason": "APP-004 stays red",
+            }), encoding="utf-8")
+            self.assertFalse(
+                of.replay.DiscoveryReplay._escalated(root, "APP-004", 1)
+            )
 
 
 class ReplayPolicy(unittest.TestCase):
@@ -289,6 +302,84 @@ class ReplayPolicy(unittest.TestCase):
         self.assertIn("--child-id health", retry["detail"])
         self.assertIn("--owns-requirement HEALTH-001", retry["detail"])
         self.assertNotIn("IDEMP-001", retry["detail"])
+
+    def test_field_residual_escalation_unblocks_after_patch_and_empty_wave(self) -> None:
+        added = run_of(
+            self.tmp,
+            "spec",
+            "--add",
+            "SCOPE-001",
+            "--text",
+            "scope check stays red until fixed",
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        self._pack("scope", "cover the scope requirement", "SCOPE-001")
+        self._close_wave(
+            "scope",
+            1,
+            status="blocked",
+            evidence="scope still red after wave 1",
+        )
+        advanced = run_of(self.tmp, "next-wave")
+        self.assertEqual(advanced.returncode, 0, advanced.stderr)
+        self._pack("scope", "cover the scope requirement again", "SCOPE-001")
+        land(
+            self.tmp,
+            "scope",
+            2,
+            status="threshold",
+            evidence="scope needs a field constraint",
+            wants_to_change=["constraints"],
+            proposed_patch={"constraints+": ["scope constraint for leader"]},
+        )
+        collected = run_of(self.tmp, "collect", "--wave", "2")
+        self.assertEqual(collected.returncode, 0, collected.stdout + collected.stderr)
+        integrated = run_of(self.tmp, "integrate", "--wave", "2")
+        self.assertEqual(integrated.returncode, 0, integrated.stdout + integrated.stderr)
+        report = json.loads(
+            (
+                self.tmp / ".orderfield" / "waves" / "002" / "report.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(report["regime"], "escalate_up")
+        self.assertNotIn("SCOPE-001", report["reason"])
+        decision = of.replay.DiscoveryReplay.decide(self.tmp)
+        self.assertIsNotNone(decision)
+        assert decision is not None
+        self.assertEqual(decision["label"], "CONTINUE")
+        self.assertIn("--owns-requirement SCOPE-001", decision["detail"])
+        resumed = run_of(self.tmp, "resume")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertIn("PATCH THEN NEXT-WAVE", resumed.stdout)
+        patched = run_of(
+            self.tmp,
+            "patch",
+            "--constraints-add",
+            "scope constraint for leader",
+        )
+        self.assertEqual(patched.returncode, 0, patched.stderr)
+        resumed = run_of(self.tmp, "resume")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertIn("next\n  NEXT-WAVE", resumed.stdout)
+        advanced = run_of(self.tmp, "next-wave")
+        self.assertEqual(advanced.returncode, 0, advanced.stderr)
+        state = json.loads(
+            (self.tmp / ".orderfield" / "state.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(state["wave"], 3)
+        resumed = run_of(self.tmp, "resume")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertIn("CONTINUE", resumed.stdout)
+        self.assertNotIn("ESCALATE", resumed.stdout)
+        self.assertIn("--child-id scope", resumed.stdout)
+        self.assertIn("--owns-requirement SCOPE-001", resumed.stdout)
+        plan = json.loads(run_of(self.tmp, "resume", "--json").stdout)
+        self.assertEqual(plan["label"], "CONTINUE")
+        self.assertEqual(plan["action"], "pack")
+        self.assertIn("SCOPE-001", plan["detail"])
+        empty = run_of(self.tmp, "next-wave")
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertIn("wave=4", empty.stdout)
 
     def test_no_requirements_keeps_next_wave_after_a_drop(self) -> None:
         self._pack("e1", "map the charge command")
