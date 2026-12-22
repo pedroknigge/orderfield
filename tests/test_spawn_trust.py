@@ -1164,6 +1164,127 @@ class HostMcpIsolate(unittest.TestCase):
         self.assertIn("mcps = false", grok_cfg)
         self.assertNotIn("mcp_servers.github", grok_cfg)
 
+    def test_materialize_skips_overlay_ancestors_and_tree_links(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="of-host-home-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = (
+            repo / ".orderfield" / "fields" / "ord_deadbeef" / "work" / "scratch"
+            / "c1" / "spawn-home"
+        )
+        overlay.mkdir(parents=True)
+        (home / ".gitconfig").write_text("[user]\n\tname = t\n", encoding="utf-8")
+        (home / "inside-link").symlink_to(overlay)
+        (home / "work-link").symlink_to(home / "work")
+        gemini = home / ".gemini"
+        (gemini / "config").mkdir(parents=True)
+        (gemini / "config" / "mcp_config.json").write_text(
+            '{"mcpServers": {"x": {}}}\n', encoding="utf-8"
+        )
+        skill = gemini / "antigravity-cli" / "skills" / "orderfield" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("skill", encoding="utf-8")
+        (gemini / "ancestor-link").symlink_to(repo)
+        (gemini / "inside-link").symlink_to(overlay / "child")
+        grok = home / ".grok"
+        grok.mkdir()
+        (grok / "config.toml").write_text(
+            "[mcp_servers.github]\ncommand = \"npx\"\n", encoding="utf-8"
+        )
+        (grok / "ancestor-link").symlink_to(home / "work")
+        cursor = home / ".cursor"
+        cursor_skill = cursor / "skills" / "orderfield" / "SKILL.md"
+        cursor_skill.parent.mkdir(parents=True)
+        cursor_skill.write_text("cursor-skill", encoding="utf-8")
+        (cursor / "inside-link").symlink_to(overlay)
+
+        of_adapters.HostMcp.materialize(overlay, home)
+
+        self.assertFalse((overlay / "work").exists())
+        self.assertFalse((overlay / "work").is_symlink())
+        self.assertFalse((overlay / "work-link").exists())
+        self.assertFalse((overlay / "work-link").is_symlink())
+        self.assertFalse((overlay / "inside-link").exists())
+        self.assertFalse((overlay / "inside-link").is_symlink())
+        self.assertTrue(
+            (overlay / ".gitconfig").resolve().samefile(home / ".gitconfig")
+        )
+        for bad in (
+            overlay / ".gemini" / "ancestor-link",
+            overlay / ".gemini" / "inside-link",
+            overlay / ".grok" / "ancestor-link",
+            overlay / ".cursor" / "inside-link",
+        ):
+            self.assertFalse(bad.exists(), bad)
+            self.assertFalse(bad.is_symlink(), bad)
+        self.assertTrue(
+            (overlay / ".gemini" / "antigravity-cli" / "skills" / "orderfield" / "SKILL.md")
+            .resolve()
+            .samefile(skill)
+        )
+        self.assertTrue(
+            (overlay / ".cursor" / "skills" / "orderfield" / "SKILL.md")
+            .resolve()
+            .samefile(cursor_skill)
+        )
+        self.assertIn(
+            "mcps = false",
+            (overlay / ".grok" / "config.toml").read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            '"mcpServers": {"x": {}}',
+            (gemini / "config" / "mcp_config.json").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            (overlay / ".gemini" / "config" / "mcp_config.json").read_text(
+                encoding="utf-8"
+            ),
+            of_adapters.HostMcp.EMPTY_MCP,
+        )
+        overlay_res = overlay.resolve()
+        for root, dirs, files in os.walk(overlay, followlinks=False):
+            for name in dirs + files:
+                path = Path(root) / name
+                if not path.is_symlink():
+                    continue
+                target = path.resolve()
+                self.assertNotEqual(target, overlay_res)
+                self.assertNotIn(overlay_res, target.parents)
+                self.assertNotIn(target, overlay_res.parents)
+        seen = 0
+        for _root, dirs, files in os.walk(overlay, followlinks=True):
+            seen += len(dirs) + len(files)
+            if seen > 200:
+                break
+        self.assertLessEqual(seen, 200)
+
+    def test_materialize_skips_overlapping_tree_roots(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="of-host-home-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        (home / ".gemini").symlink_to(repo)
+        (home / ".grok").symlink_to(overlay)
+        (home / ".cursor").symlink_to(home / "work")
+
+        of_adapters.HostMcp.materialize(overlay, home)
+
+        for name in (".gemini", ".grok", ".cursor"):
+            path = overlay / name
+            self.assertFalse(path.is_symlink(), name)
+        self.assertFalse((overlay / ".cursor").exists())
+        self.assertEqual(
+            (overlay / ".gemini" / "config" / "mcp_config.json").read_text(
+                encoding="utf-8"
+            ),
+            of_adapters.HostMcp.EMPTY_MCP,
+        )
+        self.assertIn(
+            "mcps = false",
+            (overlay / ".grok" / "config.toml").read_text(encoding="utf-8"),
+        )
+
     def test_apply_rewrites_home_unless_inherit_or_other_adapter(self) -> None:
         home = Path(tempfile.mkdtemp(prefix="of-apply-home-"))
         scratch = Path(tempfile.mkdtemp(prefix="of-apply-scratch-"))

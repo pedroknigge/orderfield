@@ -850,7 +850,7 @@ class HostMcp:
         ".gemini/config/mcp_config.json",
         ".gemini/antigravity-cli/mcp_config.json",
     )
-    OVERLAY_NAMES = frozenset({".gemini", ".grok"})
+    OVERLAY_NAMES = frozenset({".gemini", ".grok", ".cursor"})
     GROK_SKIP_HOME = frozenset({".claude.json"})
 
     @staticmethod
@@ -872,7 +872,23 @@ class HostMcp:
         )
 
     @staticmethod
-    def _link_entry(src: Path, dest: Path) -> None:
+    def _overlaps_overlay(src: Path, overlay: Path) -> bool:
+        """True when linking src could recurse into overlay or an ancestor."""
+        try:
+            src_res = src.resolve()
+            overlay_res = overlay.resolve()
+        except (OSError, RuntimeError):
+            return True
+        return (
+            src_res == overlay_res
+            or src_res in overlay_res.parents
+            or overlay_res in src_res.parents
+        )
+
+    @staticmethod
+    def _link_entry(src: Path, dest: Path, *, overlay: Path) -> None:
+        if HostMcp._overlaps_overlay(src, overlay):
+            return
         if dest.exists() or dest.is_symlink():
             return
         try:
@@ -881,7 +897,9 @@ class HostMcp:
             return
 
     @staticmethod
-    def _link_tree(src: Path, dest: Path, skip: set[str]) -> None:
+    def _link_tree(src: Path, dest: Path, skip: set[str], *, overlay: Path) -> None:
+        if HostMcp._overlaps_overlay(src, overlay):
+            return
         dest.mkdir(parents=True, exist_ok=True)
         if dest.is_symlink():
             raise OSError(f"overlay dir is a symlink: {dest}")
@@ -894,7 +912,7 @@ class HostMcp:
         for entry in entries:
             if entry.name in skip:
                 continue
-            HostMcp._link_entry(entry, dest / entry.name)
+            HostMcp._link_entry(entry, dest / entry.name, overlay=overlay)
 
     @staticmethod
     def _write_file(path: Path, text: str) -> None:
@@ -905,7 +923,10 @@ class HostMcp:
 
     @staticmethod
     def materialize(overlay: Path, real_home: Path) -> None:
-        """Build an isolated HOME. Does not mutate real_home MCP files."""
+        """Build an isolated HOME. Does not mutate real_home MCP files.
+
+        Skips real paths whose resolved target is, inside, or above the overlay.
+        """
         overlay.mkdir(parents=True, exist_ok=True)
         if overlay.is_symlink():
             raise OSError(f"overlay home is a symlink: {overlay}")
@@ -917,24 +938,34 @@ class HostMcp:
         for entry in home_entries:
             if entry.name in skip_home:
                 continue
-            HostMcp._link_entry(entry, overlay / entry.name)
+            HostMcp._link_entry(entry, overlay / entry.name, overlay=overlay)
         gemini = real_home / ".gemini"
-        HostMcp._link_tree(gemini, overlay / ".gemini", {"config", "antigravity-cli"})
         HostMcp._link_tree(
-            gemini / "config", overlay / ".gemini" / "config", {"mcp_config.json"}
+            gemini, overlay / ".gemini", {"config", "antigravity-cli"},
+            overlay=overlay,
+        )
+        HostMcp._link_tree(
+            gemini / "config", overlay / ".gemini" / "config", {"mcp_config.json"},
+            overlay=overlay,
         )
         HostMcp._link_tree(
             gemini / "antigravity-cli",
             overlay / ".gemini" / "antigravity-cli",
             {"mcp_config.json"},
+            overlay=overlay,
         )
         for rel in HostMcp.AGY_MCP_RELS:
             HostMcp._write_file(overlay / rel, HostMcp.EMPTY_MCP)
-        HostMcp._link_tree(real_home / ".grok", overlay / ".grok", {"config.toml"})
+        HostMcp._link_tree(
+            real_home / ".grok", overlay / ".grok", {"config.toml"},
+            overlay=overlay,
+        )
         HostMcp._write_file(overlay / ".grok" / "config.toml", HostMcp.GROK_ISOLATE_TOML)
         cursor = real_home / ".cursor"
         if cursor.is_dir():
-            HostMcp._link_tree(cursor, overlay / ".cursor", {"mcp.json"})
+            HostMcp._link_tree(
+                cursor, overlay / ".cursor", {"mcp.json"}, overlay=overlay
+            )
 
     @staticmethod
     def apply(
