@@ -1263,6 +1263,7 @@ class ReviewWitness:
 
     DIR = "review"
     V = 1
+    ATTEMPT_KEY = "attempt_id"
     NO_WITNESS = "no witness"
     CLAIM = "no open findings"
     UNDECIDED_EXIT = 3
@@ -1478,14 +1479,35 @@ class ReviewWitness:
         return False
 
     @staticmethod
-    def _new_attempt(root: Path, packet: dict[str, Any], path: Path) -> bool:
-        """A spawn of this packet began after the witness was written.
+    def _new_attempt(
+        root: Path,
+        packet: dict[str, Any],
+        path: Path,
+        rec: dict[str, Any] | None = None,
+        spawn: dict[str, Any] | None = None,
+    ) -> bool:
+        """A new spawn attempt of this packet began after the witness was bound.
 
         Only a real new review attempt may refresh a stale witness; a bare
         ``stamp``/recollect call keeps it (leaders cannot silently launder a
-        stale witness).
+        stale witness). The spawn ``attempt_id`` distinguishes same-second
+        attempts even when ``started_at`` is preserved; legacy records fall
+        back to the launch snapshot / start timestamp.
         """
-        spawn = SpawnRecord.load(root, packet) or {}
+        if spawn is None:
+            spawn = SpawnRecord.load(root, packet) or {}
+        if rec is None:
+            rec = _read_json_object(path)
+        rec = rec if isinstance(rec, dict) else {}
+        token = str(spawn.get(ReviewWitness.ATTEMPT_KEY) or "").strip()
+        bound = str(rec.get(ReviewWitness.ATTEMPT_KEY) or "").strip()
+        if token and bound:
+            return token != bound
+        review = spawn.get("review_start")
+        if isinstance(review, dict):
+            for key in ("head", "tree", "paths", "checkout"):
+                if key in review and review.get(key) != rec.get(key):
+                    return True
         started = str(spawn.get("started_at") or "").strip()
         if not started:
             return False
@@ -1501,18 +1523,18 @@ class ReviewWitness:
         role = str(packet.get("role") or "")
         if role not in ReviewAttackers.REVIEW:
             return
+        spawn = SpawnRecord.load(root, packet) or {}
         path = ReviewWitness.path(root, packet)
         if path.is_file():
             rec = _read_json_object(path)
             if not (
                 isinstance(rec, dict)
-                and ReviewWitness._new_attempt(root, packet, path)
+                and ReviewWitness._new_attempt(root, packet, path, rec, spawn)
                 and ReviewWitness._rec_stale(root, packet, rec)
             ):
                 # Keep the bound witness: a stale one is refreshed only by a
                 # NEW review attempt whose echo proves the bytes moved.
                 return
-        spawn = SpawnRecord.load(root, packet) or {}
         if SpawnRecord.review_pending(spawn):
             # Collect can race the launcher's exit. Stamp on the settled collect.
             return
@@ -1527,6 +1549,9 @@ class ReviewWitness:
             "wave": int(packet.get("wave") or 1),
             **snapshot,
         }
+        token = str(spawn.get(ReviewWitness.ATTEMPT_KEY) or "").strip()
+        if token:
+            rec[ReviewWitness.ATTEMPT_KEY] = token
         path.parent.mkdir(parents=True, exist_ok=True)
         dump_json(path, rec, skip_dir_fsync=True)
 
@@ -1612,10 +1637,12 @@ class ReviewWitness:
                     continue
                 bucket = ReviewAttackers.bucket(data)
                 evidence = ReviewAttackers.evidence_text(data)
+                terminal = True
                 if ReviewWitness.bare(data, bucket):
                     claims.append(ReviewWitness.claim(child, role, int(wave)))
                 else:
                     finding_state = ReviewWitness.state(bucket, evidence)
+                    terminal = finding_state != "open"
                     findings.append(
                         {
                             "child_id": child,
@@ -1625,7 +1652,7 @@ class ReviewWitness:
                             "state": finding_state,
                         }
                     )
-                    if finding_state != "open":
+                    if terminal:
                         claims.append(ReviewWitness.claim(child, role, int(wave)))
                 rec = ReviewWitness._bound_record(root, packet)
                 if rec is None:
@@ -1634,7 +1661,8 @@ class ReviewWitness:
                 if rec.get("checkout"):
                     row["checkout"] = rec["checkout"]
                 independent = (bool(rec.get("checkout")) and rec.get("completed") is True
-                               and data.get("status") == "done" and not packet.get("owns_paths"))
+                               and data.get("status") == "done" and not packet.get("owns_paths")
+                               and terminal)
                 sources[int(wave), child] = independent, ReviewScope.publication_paths(
                     root, packet.get("review_scope") or {}
                 )

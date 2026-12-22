@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import errno
 import json
 import os
@@ -776,11 +777,20 @@ def run_child(
             except OSError:
                 pass
 
+    # ContextVars (active field home binding) are thread-local by default;
+    # copy the launcher's context so stream milestones append to the bound
+    # field's physical PULSE, not the legacy top-level scratch.
+    ctx_out = contextvars.copy_context()
+    ctx_err = contextvars.copy_context()
     t_out = threading.Thread(
-        target=_read, args=(proc.stdout, out_chunks, on_stdout_line), daemon=True
+        target=ctx_out.run,
+        args=(_read, proc.stdout, out_chunks, on_stdout_line),
+        daemon=True,
     )
     t_err = threading.Thread(
-        target=_read, args=(proc.stderr, err_chunks, None), daemon=True
+        target=ctx_err.run,
+        args=(_read, proc.stderr, err_chunks, None),
+        daemon=True,
     )
     t_out.start()
     t_err.start()
@@ -990,7 +1000,9 @@ def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
     )
     # Continuation: a child that already owns a binding ID may pack again
     # without claiming a new one. A child that owns nothing still must.
-    if not owns and unowned_ids and not already_owns:
+    if not owns and unowned_ids and not already_owns and (
+        str(args.role) not in ReviewScope.REVIEW_ROLES
+    ):
         die(
             "binding requirements are unowned; "
             "of pack --owns-requirement ID (repeatable). "
@@ -1666,7 +1678,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
                 prior_review = SpawnRecord.review_snapshot(prior_data)
                 if isinstance(prior_data.get(OwnedWrite.DIGEST_KEY), dict):
                     owned_baseline = prior_data[OwnedWrite.DIGEST_KEY]
-                if prior_data.get("started_at"):
+                if args.dry_run and prior_data.get("started_at"):
                     initial_started = prior_data["started_at"]
                 # A prior attempt of the SAME child may have minted a session
                 # the kernel harvested from its stdout (timeout kill). The
@@ -1694,6 +1706,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         "packet": str(Path(args.packet)),
         "residual": residual_rel,
         "started_at": initial_started,
+        "attempt_id": uuid.uuid4().hex,
         "dry_run": bool(args.dry_run),
         "trust": profile,
         "env_mode": env_mode,
@@ -1895,14 +1908,21 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             PulseProgress.append(root, packet, note)
             if note != last_progress:
                 last_progress = note
+                message = bounded_warning_message(note)
                 emit_event(
                     "spawn_progress",
                     child_id=child_id,
                     wave=int(wave),
                     kind="milestone",
-                    message=bounded_warning_message(note),
+                    message=message,
                     ok=True,
                 )
+                if not json_events_enabled():
+                    print(
+                        f"spawn progress {child_id}: {message}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
 
     review_start = None
     if "review_start" in meta:

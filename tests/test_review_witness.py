@@ -304,6 +304,90 @@ class ReviewWitnessVocabulary(unittest.TestCase):
                 first.unlink()
                 self.assertEqual(original()["reason"], of.ReviewWitness.NO_WITNESS)
 
+    def test_inherit_review_scope_carries_stale_prior_same_role_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "app.py").write_text("old", encoding="utf-8")
+            packets: dict[int, list[dict]] = {}
+
+            def review(
+                wave: int,
+                child: str,
+                role: str,
+                *,
+                scope: dict | None = None,
+                evidence: str = "noted: app.py",
+                status: str = "done",
+                completed: bool = True,
+                owns: tuple[str, ...] = (),
+            ) -> dict:
+                rel = f".orderfield/waves/{wave:03d}/residuals/{child}.json"
+                packet = {
+                    "wave": wave,
+                    "child_id": child,
+                    "role": role,
+                    "residual_path": rel,
+                    "review_scope": scope or {"paths": ["app.py"]},
+                    "owns_paths": list(owns),
+                }
+                packets.setdefault(wave, []).append(packet)
+                residual = root / rel
+                residual.parent.mkdir(parents=True, exist_ok=True)
+                residual.write_text(json.dumps({
+                    "status": status,
+                    "residual": {"evidence": evidence},
+                }))
+                record_launch(root, packet, completed=completed)
+                of.ReviewWitness.stamp(root, packet)
+                return packet
+
+            with patch(
+                "of.cli.spec_cmd.packed_children",
+                side_effect=lambda _, w: packets.get(int(w), []),
+            ):
+                review(4, "v4", "verifier")
+                review(4, "a4", "adversary")
+                (root / "app.py").write_text("new", encoding="utf-8")
+                first = of.ReviewWitness.document(root)
+                self.assertEqual(
+                    {row["child_id"] for row in first["witness"] if row["stale"]},
+                    {"v4", "a4"},
+                )
+                v_scope = of.ReviewScope.inherit(root, {}, 5, "verifier")
+                a_scope = of.ReviewScope.inherit(root, {}, 5, "adversary")
+                self.assertIn("app.py", v_scope["paths"])
+                self.assertIn("app.py", a_scope["paths"])
+                review(5, "v5", "verifier", scope=v_scope)
+                doc = of.ReviewWitness.document(root)
+                rows = {row["child_id"]: row for row in doc["witness"]}
+                self.assertFalse(rows["v4"]["stale"], rows["v4"])
+                self.assertEqual(
+                    rows["v4"]["covered_by"],
+                    {"app.py": {"wave": 5, "child_id": "v5"}},
+                )
+                self.assertTrue(rows["a4"]["stale"], rows["a4"])
+                self.assertEqual(of.ReviewWitness.undecided(doc), ["a4"])
+                # Open / incomplete / threshold / owns_paths same-role reviews
+                # do not cover the stale prior witness.
+                review(
+                    5, "a5", "adversary", scope=a_scope,
+                    evidence="the cache key in app.py looks wrong",
+                )
+                review(5, "a6", "adversary", scope=a_scope, completed=False)
+                review(5, "a7", "adversary", scope=a_scope, status="threshold")
+                review(5, "a8", "adversary", scope=a_scope, owns=("app.py",))
+                rows = {
+                    row["child_id"]: row
+                    for row in of.ReviewWitness.document(root)["witness"]
+                }
+                self.assertTrue(rows["a4"]["stale"], rows["a4"])
+                self.assertIn("a4", of.ReviewWitness.undecided(of.ReviewWitness.document(root)))
+                review(5, "a9", "adversary", scope=a_scope)
+                doc = of.ReviewWitness.document(root)
+                rows = {row["child_id"]: row for row in doc["witness"]}
+                self.assertFalse(rows["a4"]["stale"], rows["a4"])
+                self.assertEqual(of.ReviewWitness.undecided(doc), [])
+
     def test_open_is_act_and_consider(self) -> None:
         self.assertEqual(of.ReviewWitness.state("act"), "open")
         self.assertEqual(of.ReviewWitness.state("consider"), "open")
@@ -756,6 +840,164 @@ class ReviewWitnessClose(unittest.TestCase):
         rec = load_json(witness_path(self.tmp, "ver1"))
         cited = {row["path"]: row["sha256"] for row in rec["paths"]}
         self.assertNotEqual(cited.get("app.py"), self.reviewed_sha)
+
+    def test_same_second_respawn_with_preserved_started_at_refreshes(self) -> None:
+        packet = load_json(packet_path(self.tmp, "ver1"))
+        meta_path = self.tmp / ".orderfield/waves/001/spawns/ver1.json"
+        meta_path.parent.mkdir(parents=True, exist_ok=True)
+
+        def write_meta(
+            attempt: str,
+            *,
+            outcome: str = "ok",
+            ok: bool = True,
+            reused: bool = False,
+            review_start: dict | None = None,
+        ) -> dict:
+            snapshot = dict(
+                review_start or of.ReviewWitness.snapshot(self.tmp, packet, self.tmp)
+            )
+            snapshot["checkout"] = str(self.tmp.resolve())
+            if review_start is None:
+                snapshot["completed"] = True
+            meta = {
+                "child_id": "ver1",
+                "adapter": "generic",
+                "started_at": "2020-01-01T00:00:00Z",
+                "ended_at": "2020-01-01T00:00:00Z",
+                "outcome": outcome,
+                "ok": ok,
+                "residual_present": True,
+                "attempt_id": attempt,
+                "review_start": snapshot,
+            }
+            if reused:
+                meta["review_result_reused"] = True
+            meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+            return meta
+
+        write_meta("attempt-1")
+        of.ReviewWitness.stamp(self.tmp, packet)
+        rec1 = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(rec1["attempt_id"], "attempt-1")
+        self.assertEqual(
+            {row["path"]: row["sha256"] for row in rec1["paths"]}["app.py"],
+            self.reviewed_sha,
+        )
+        self.app.write_text("changed\n", encoding="utf-8")
+        # The same attempt's bare stamp keeps the stale witness.
+        of.ReviewWitness.stamp(self.tmp, packet)
+        kept = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertTrue(kept["stale"], kept)
+        self.assertEqual(load_json(witness_path(self.tmp, "ver1"))["attempt_id"], "attempt-1")
+        # A new attempt refreshes even with the old started_at and same second.
+        write_meta("attempt-2")
+        of.ReviewWitness.stamp(self.tmp, packet)
+        rec2 = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(rec2["attempt_id"], "attempt-2")
+        self.assertEqual(
+            {row["path"]: row["sha256"] for row in rec2["paths"]}["app.py"],
+            hashlib.sha256(b"changed\n").hexdigest(),
+        )
+        healed = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertFalse(healed["stale"], healed)
+        # A failed retry without a new residual keeps the prior binding.
+        prior_binding = {
+            key: rec2.get(key)
+            for key in ("head", "tree", "paths", "checkout", "completed")
+        }
+        self.app.write_text("third\n", encoding="utf-8")
+        reused = dict(prior_binding)
+        reused["completed"] = True
+        write_meta(
+            "attempt-3",
+            outcome="timeout",
+            ok=False,
+            reused=True,
+            review_start=reused,
+        )
+        of.ReviewWitness.stamp(self.tmp, packet)
+        rec3 = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(rec3["attempt_id"], "attempt-3")
+        self.assertEqual(
+            {key: rec3.get(key) for key in ("head", "tree", "paths", "checkout", "completed")},
+            prior_binding,
+        )
+        retry_row = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertTrue(retry_row["stale"], retry_row)
+
+    def test_force_respawn_refreshes_stale_witness_after_bytes_change(self) -> None:
+        write_bound_residual(
+            self.tmp,
+            "ver1",
+            evidence="noted: reviewed app.py after reading the wave residual bytes",
+        )
+        _, publish = self._prepare_review("ver1")
+        first = self._spawn_review("ver1", publish)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.ok(
+            "collect", "--wave", "1",
+            "--accept-unclaimed", "imp1", "--accept-unclaimed", "adv1",
+        )
+        rec1 = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(
+            {row["path"]: row["sha256"] for row in rec1["paths"]}["app.py"],
+            self.reviewed_sha,
+        )
+        packet = load_json(packet_path(self.tmp, "ver1"))
+        self.app.write_text("changed\n", encoding="utf-8")
+        # Bare stamp/recollect keeps the bound stale witness.
+        of.ReviewWitness.stamp(self.tmp, packet)
+        ver = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertTrue(ver["stale"], ver)
+        self.assertEqual(load_json(witness_path(self.tmp, "ver1"))["paths"], rec1["paths"])
+        # Real force-spawn with a fresh residual refreshes to current bytes.
+        _, publish = self._prepare_review("ver1")
+        second = self._spawn_review("ver1", publish, "--force-spawn")
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        of.ReviewWitness.stamp(self.tmp, packet)
+        ver = next(
+            row for row in of.ReviewWitness.document(self.tmp)["witness"]
+            if row["child_id"] == "ver1"
+        )
+        self.assertFalse(ver["stale"], ver)
+        rec2 = load_json(witness_path(self.tmp, "ver1"))
+        self.assertEqual(
+            {row["path"]: row["sha256"] for row in rec2["paths"]}["app.py"],
+            hashlib.sha256(b"changed\n").hexdigest(),
+        )
+        undecided = of.ReviewWitness.undecided(of.ReviewWitness.document(self.tmp))
+        self.assertNotIn("ver1", undecided)
+        listed = run_of(self.tmp, "close", "--checklist")
+        self.assertNotIn("ver1", listed.stderr)
+        self.assertNotIn("stale ver1", listed.stdout)
+
+    def test_later_wave_pack_inherits_stale_same_role_scope(self) -> None:
+        self._stamp()
+        self.app.write_text("changed\n", encoding="utf-8")
+        for role, child in (("verifier", "ver2"), ("adversary", "adv2")):
+            packed = run_of(
+                self.tmp, "pack", "--wave", "2",
+                "--slice", "fresh wave 2 review of the residual",
+                "--role", role, "--child-id", child,
+            )
+            self.assertEqual(packed.returncode, 0, packed.stdout + packed.stderr)
+            packet = load_json(packet_path(self.tmp, child, 2))
+            self.assertIn(
+                "app.py", (packet.get("review_scope") or {}).get("paths") or []
+            )
 
     def test_close_surfaces_open_and_records_the_claim(self) -> None:
         self._stamp()
