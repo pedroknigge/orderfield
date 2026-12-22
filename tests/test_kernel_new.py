@@ -226,6 +226,104 @@ class NewFieldPlanBaseline(unittest.TestCase):
             (tmp / ".orderfield" / "fields" / new_id / "plan-baseline.json").is_file()
         )
 
+    def test_init_force_archives_baseline_and_refreshes_snapshot(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-force-baseline-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        plans = tmp / "docs" / "plans"
+        plans.mkdir(parents=True)
+        (plans / "old.md").write_text("# Old\n\n## OLD-001 Slice\n", encoding="utf-8")
+        first = run_of(
+            tmp, "init", "--mission", "first", "--phase", "build",
+            "--source", "Follow docs/plans/old.md",
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        old_id = json.loads(
+            (tmp / ".orderfield" / "ORDER.json").read_text(encoding="utf-8")
+        )["id"]
+        (plans / "new.md").write_text("# New\n\n## NEW-001 Slice\n", encoding="utf-8")
+        (tmp / ".orderfield" / "plan-source.md").write_text(
+            "# stale source\n", encoding="utf-8"
+        )
+        forced = run_of(
+            tmp, "init", "--force", "--mission", "second", "--phase", "build",
+            "--source", "Follow docs/plans/new.md",
+        )
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        archive = tmp / ".orderfield" / f"waves-archived-{old_id}"
+        self.assertTrue((archive / "plan-baseline.json").is_file())
+        self.assertTrue((archive / "plan-source.md").is_file())
+        archived_rels = json.loads(
+            (archive / "plan-baseline.json").read_text(encoding="utf-8")
+        )["rels"]
+        self.assertIn("docs/plans/old.md", archived_rels)
+        self.assertNotIn("docs/plans/new.md", archived_rels)
+        self.assertFalse((tmp / ".orderfield" / "plan-source.md").exists())
+        current_rels = json.loads(
+            (tmp / ".orderfield" / "plan-baseline.json").read_text(encoding="utf-8")
+        )["rels"]
+        self.assertIn("docs/plans/new.md", current_rels)
+        self.assertNotIn(".orderfield/plan-source.md", current_rels)
+        packed = run_of(
+            tmp, "pack", "--slice", "follow NEW-001",
+            "--role", "explorer", "--child-id", "e1",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stdout + packed.stderr)
+        self.assertNotIn("plan_fidelity invent", packed.stdout + packed.stderr)
+
+    def test_nested_init_force_archives_baseline_and_refreshes_snapshot(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-force-nested-baseline-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        plans = tmp / "docs" / "plans"
+        plans.mkdir(parents=True)
+        (plans / "old.md").write_text("# Old\n\n## OLD-001 Slice\n", encoding="utf-8")
+        first = run_of(
+            tmp, "init", "--mission", "first", "--phase", "build",
+            "--source", "Follow docs/plans/old.md",
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        old_id = json.loads(
+            (tmp / ".orderfield" / "ORDER.json").read_text(encoding="utf-8")
+        )["id"]
+        (plans / "new.md").write_text("# New\n\n## NEW-001 Slice\n", encoding="utf-8")
+        sibling = run_of(
+            tmp, "new", "--mission", "second", "--phase", "build",
+            "--source", "Follow docs/plans/new.md",
+        )
+        self.assertEqual(sibling.returncode, 0, sibling.stderr)
+        old_home = tmp / ".orderfield" / "fields" / old_id
+        (plans / "third.md").write_text(
+            "# Third\n\n## THIRD-001 Slice\n", encoding="utf-8"
+        )
+        (tmp / ".orderfield" / "plan-source.md").write_text(
+            "# stale source\n", encoding="utf-8"
+        )
+        forced = run_of(
+            tmp, "--field", old_id, "init", "--force", "--mission", "third",
+            "--phase", "build", "--source", "Follow docs/plans/third.md",
+        )
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        archive = old_home / f"waves-archived-{old_id}"
+        self.assertTrue((archive / "plan-baseline.json").is_file())
+        self.assertTrue((archive / "plan-source.md").is_file())
+        archived_rels = json.loads(
+            (archive / "plan-baseline.json").read_text(encoding="utf-8")
+        )["rels"]
+        self.assertNotIn("docs/plans/third.md", archived_rels)
+        self.assertFalse((tmp / ".orderfield" / "plan-source.md").exists())
+        current_rels = json.loads(
+            (old_home / "plan-baseline.json").read_text(encoding="utf-8")
+        )["rels"]
+        self.assertIn("docs/plans/third.md", current_rels)
+        new_id = json.loads(
+            (old_home / "ORDER.json").read_text(encoding="utf-8")
+        )["id"]
+        packed = run_of(
+            tmp, "--field", new_id, "pack", "--slice", "follow THIRD-001",
+            "--role", "explorer", "--child-id", "e1",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stdout + packed.stderr)
+        self.assertNotIn("plan_fidelity invent", packed.stdout + packed.stderr)
+
 
 MIDFLIGHT_AGENT = r"""#!{python}
 import hashlib, json, os, pathlib, time

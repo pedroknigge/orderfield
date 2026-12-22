@@ -314,7 +314,8 @@ def _stamp_and_write_new_field(
         PlanCiteExtract.emit(*cite_report)
         src_path = Path(source_file) if source_file and str(source_file) != "-" else None
         ingress = PlanIngress.apply(
-            root, order, source_file=src_path, source_text=source_text
+            root, order, source_file=src_path, source_text=source_text,
+            overwrite_baseline=force,
         )
         discard_disposable_ingest(root, src_path, order=order)
     else:
@@ -334,7 +335,8 @@ def _stamp_and_write_new_field(
             )
         PlanCiteExtract.emit_unindexed(root, cites)
         ingress = PlanIngress.apply(
-            root, order, source_file=source_file, source_text=source_text
+            root, order, source_file=source_file, source_text=source_text,
+            overwrite_baseline=force,
         )
     # Folder mode won but a chat capture was also compiled: the chat branch
     # never ran, so pin the capture here or the conversation stays out of

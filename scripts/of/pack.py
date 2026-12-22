@@ -1103,6 +1103,47 @@ class ReviewScope:
         }
 
     @staticmethod
+    def stale_witness_paths(
+        root: Path, wave: int, role: str
+    ) -> tuple[list[str], list[str]]:
+        """Prior-wave same-role stale witness cites to re-cover this wave."""
+        from of.cli.spec_cmd import ReviewWitness
+
+        paths: list[str] = []
+        published: list[str] = []
+        seen: set[str] = set()
+        try:
+            doc = ReviewWitness.document(root)
+        except SystemExit:
+            return paths, published
+        for row in doc.get("witness") or []:
+            if not isinstance(row, dict):
+                continue
+            if row.get("reason") or not row.get("stale"):
+                continue
+            if int(row.get("wave") or 0) >= int(wave):
+                continue
+            if str(row.get("role") or "") != str(role):
+                continue
+            stale = row.get("stale_paths")
+            if not isinstance(stale, list):
+                stale = [
+                    cite.get("path")
+                    for cite in row.get("paths") or []
+                    if isinstance(cite, dict)
+                ]
+            for raw in stale:
+                rel = posix_owns_path(str(raw or ""))
+                if not rel or rel in seen:
+                    continue
+                seen.add(rel)
+                if ReviewScope._PUBLICATION.fullmatch(rel):
+                    published.append(rel)
+                else:
+                    paths.append(rel)
+        return paths, published
+
+    @staticmethod
     def inherit(
         root: Path,
         order: dict[str, Any],
@@ -1118,10 +1159,21 @@ class ReviewScope:
             if str(role) == "adversary"
             else ReviewScope.FOCUS_ARTIFACTS
         )
+        paths = list(wave_set["paths"])
+        published = list(wave_set["published"])
+        stale_paths, stale_published = ReviewScope.stale_witness_paths(
+            root, int(wave), str(role)
+        )
+        for path in stale_paths:
+            if path not in paths:
+                paths.append(path)
+        for path in stale_published:
+            if path not in published:
+                published.append(path)
         scope: dict[str, Any] = {
             "mode": mode,
-            "paths": list(wave_set["paths"]),
-            "published": list(wave_set["published"]),
+            "paths": paths,
+            "published": published,
             "role_focus": focus,
         }
         if band:

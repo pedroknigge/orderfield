@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -618,10 +619,8 @@ class SensorTrust:
     Per harness (argv/env only; host settings are never edited):
       claude   --permission-mode dontAsk + --allowedTools allowlist
       qwen     --approval-mode auto-edit + --allowed-tools=run_shell_command(...)
-      opencode unconfined: v2 headless ``run`` ignores env/file permissions
-               and policies (probes 0.9.16), so no floor argv/env exists —
-               the child runs with the harness default and collect
-               ScopeWrite is the backstop. Leader gets a WARN.
+      opencode OPENCODE_CONFIG_CONTENT V2 ``permissions`` allowlist
+               (read-only shell/edit floor; subagent deny unless allow_nested)
       codex    --sandbox workspace-write (commands run; writes not confined
                to the child's scratch — collect ScopeWrite is the backstop)
       cursor / grok / agy / orca: no allowlist argv → write-floor as before
@@ -649,7 +648,27 @@ class SensorTrust:
         # (HOME is forwarded) and `gh api -X POST|DELETE` would mutate GitHub state.
         # The gh read subcommands above cover a sensor's needs.
         "shasum", "sha256sum", "ls", "cat", "wc", "head",
-        "tail", "rg", "grep", "find", "of",
+        "tail", "rg", "grep", "find",
+    )
+    # opencode shell rules are last-match-wins glob patterns. Exact read-only
+    # branch forms only (no prefixes: extra flags like -D/-m/-c must fall to deny).
+    OPENCODE_BRANCH_ALLOW = (
+        "git branch", "git branch -a", "git branch --all",
+        "git branch -r", "git branch --remotes",
+        "git branch -v", "git branch -vv", "git branch -av", "git branch -rv",
+        "git branch --list", "git branch -l", "git branch --show-current",
+        "git branch --no-color", "git branch --no-column",
+    )
+    OPENCODE_SHELL_DENY = (
+        # redirection, substitution, chaining and heredoc-free writes
+        "*>*", "*<(*", "*$(*", "*`*", "*\n*", "*\r*",
+        "*;*", "*&&*", "*||*",
+        # write flags and destructive command tokens
+        "*--output*", "*--ext-diff*", "*--textconv*",
+        "find *-delete*", "find *-exec*", "find *-ok*",
+        "find *-fprint*", "find *-fls*", "rg *--pre*",
+        "*|*tee*", "*|*dd *", "*|*cp *", "*|*mv *", "*|*rm *",
+        "*|*mkdir*", "*|*touch*", "*|*chmod*", "*|*chown*", "*|*ln *",
     )
     CLAUDE_TOOLS = ("Read", "Grep", "Glob", "LS")
     NEXT = {
@@ -670,10 +689,10 @@ class SensorTrust:
             "claude/qwen/codex"
         ),
         "opencode": (
-            "v2 headless run has no enforceable per-spawn floor (env/file "
-            "permissions and policies are ignored); the child runs "
-            "unconfined — collect ScopeWrite is the backstop. next: pack "
-            "sensor roles on claude/qwen/codex for a real allowlist"
+            "opencode v2 OPENCODE_CONFIG_CONTENT permissions could not be "
+            "injected (invalid or incompatible existing config); sensor runs "
+            "unconfined. next: fix or unset OPENCODE_CONFIG_CONTENT, or pack "
+            "this role on claude/qwen/codex"
         ),
         "orca": "task-create has no trust argv; sensor perms stay on the Orca worker",
         "generic": "OF_TRUST is OF_AGENT's job; include read-only command approvals",
@@ -744,31 +763,147 @@ class SensorTrust:
             return out
         return None
 
+    OPENCODE_ENV = "OPENCODE_CONFIG_CONTENT"
+    OPENCODE_MARKER = "_orderfield_trust"
+
+    @staticmethod
+    def opencode_rules(
+        profile: str | None,
+        packet: Any,
+        writes: list[str] | None = None,
+    ) -> list[dict[str, str]]:
+        """Ordered V2 permission rules; later matches win over base allow."""
+        pkt = packet if isinstance(packet, dict) else {}
+        rules: list[dict[str, str]] = []
+        if SensorTrust.applies("opencode", profile, packet):
+            globs = SensorTrust.write_globs(packet) if writes is None else writes
+            rules.append({"action": "edit", "resource": "*", "effect": "deny"})
+            for glob in globs:
+                text = str(glob or "").strip()
+                if text:
+                    rules.append({"action": "edit", "resource": text, "effect": "allow"})
+            rules.append({"action": "shell", "resource": "*", "effect": "deny"})
+            for cmd in SensorTrust.COMMANDS:
+                if cmd == "git branch":
+                    continue
+                rules.append({"action": "shell", "resource": f"{cmd} *", "effect": "allow"})
+            for pat in SensorTrust.OPENCODE_BRANCH_ALLOW:
+                rules.append({"action": "shell", "resource": pat, "effect": "allow"})
+            for pat in SensorTrust.OPENCODE_SHELL_DENY:
+                rules.append({"action": "shell", "resource": pat, "effect": "deny"})
+            for action in ("webfetch", "websearch"):
+                rules.append({"action": action, "resource": "*", "effect": "deny"})
+        if not pkt.get("allow_nested"):
+            rules.append({"action": "subagent", "resource": "*", "effect": "deny"})
+        return rules
+
+    @staticmethod
+    def _opencode_plan(
+        existing: str | None, rules: list[dict[str, str]]
+    ) -> tuple[str, str | None]:
+        """Plan the per-spawn OPENCODE_CONFIG_CONTENT update.
+
+        Returns ``(action, value)`` with action set/keep/remove/refused.
+        A config generated by this module carries the original operator base
+        under OPENCODE_MARKER, so a nested child replaces inherited rules
+        instead of stacking its parent's scratch/allowlist permissions.
+        """
+        raw = str(existing or "").strip()
+        base: dict[str, Any] = {}
+        marked = False
+        if raw:
+            try:
+                loaded = json.loads(raw)
+            except json.JSONDecodeError:
+                return "refused", None
+            if not isinstance(loaded, dict):
+                return "refused", None
+            marker = loaded.get(SensorTrust.OPENCODE_MARKER)
+            if isinstance(marker, dict) and marker.get("v") == 1 and "base" in marker:
+                marked = True
+                stored = marker.get("base")
+                if stored is None:
+                    base = {}
+                elif isinstance(stored, dict):
+                    base = dict(stored)
+                    base.pop(SensorTrust.OPENCODE_MARKER, None)
+                else:
+                    return "refused", None
+            else:
+                base = loaded
+        prior = base.get("permissions")
+        if prior is not None and not isinstance(prior, list):
+            return "refused", None
+        if not rules:
+            if not marked:
+                return "keep", existing
+            if base:
+                return "set", json.dumps(base, separators=(",", ":"))
+            return "remove", None
+        merged: list[Any] = list(prior or []) + list(rules)
+        out = dict(base)
+        out["permissions"] = merged
+        out[SensorTrust.OPENCODE_MARKER] = {
+            "v": 1,
+            "base": dict(base) if base else None,
+        }
+        return "set", json.dumps(out, separators=(",", ":"))
+
     @staticmethod
     def env(
         adapter: str,
         profile: str | None,
         packet: Any,
         writes: list[str] | None = None,
-    ) -> dict[str, str]:
+        *,
+        existing: str | None = None,
+    ) -> dict[str, str | None]:
+        if adapter != "opencode":
+            return {}
+        rules = SensorTrust.opencode_rules(profile, packet, writes)
+        raw = os.environ.get(SensorTrust.OPENCODE_ENV) if existing is None else existing
+        action, value = SensorTrust._opencode_plan(raw, rules)
+        if action == "set":
+            return {SensorTrust.OPENCODE_ENV: value}
+        if action == "remove":
+            return {SensorTrust.OPENCODE_ENV: None}
         return {}
 
     @staticmethod
-    def mode(adapter: str, profile: str | None, packet: Any) -> str | None:
+    def mode(
+        adapter: str,
+        profile: str | None,
+        packet: Any,
+        *,
+        existing: str | None = None,
+    ) -> str | None:
         """Meta label: allowlist / sandbox / unconfined / unsupported / None."""
         if not SensorTrust.applies(adapter, profile, packet):
             return None
         if adapter in {"claude", "qwen"}:
             return "allowlist"
+        if adapter == "opencode":
+            rules = SensorTrust.opencode_rules(profile, packet)
+            raw = (
+                os.environ.get(SensorTrust.OPENCODE_ENV)
+                if existing is None
+                else existing
+            )
+            action, _ = SensorTrust._opencode_plan(raw, rules)
+            return "unconfined" if action == "refused" else "allowlist"
         if adapter == "codex":
             return "sandbox-workspace-write"
-        if adapter == "opencode":
-            return "unconfined"
         return "unsupported"
 
     @staticmethod
-    def speak_line(adapter: str, profile: str | None, packet: Any) -> str | None:
-        label = SensorTrust.mode(adapter, profile, packet)
+    def speak_line(
+        adapter: str,
+        profile: str | None,
+        packet: Any,
+        *,
+        existing: str | None = None,
+    ) -> str | None:
+        label = SensorTrust.mode(adapter, profile, packet, existing=existing)
         if label == "unconfined":
             return (
                 f"sensor-trust unconfined for {adapter}: "
@@ -825,10 +960,10 @@ HOST_MCP_ADAPTERS = frozenset({"agy", "grok"})
 class HostMcp:
     """agy/grok do not load host global MCP by default.
 
-    Default ``isolate`` writes empty MCP configs under packet scratch
-    ``spawn-home/`` and points ``HOME`` (and Windows ``USERPROFILE``) there.
-    Real ``~/.gemini`` / ``~/.grok`` files are symlinked except the MCP
-    configs. ``OF_SPAWN_MCP=inherit`` keeps the host HOME MCP files.
+    Default ``isolate`` writes empty MCP configs under a private temp HOME and
+    points ``HOME`` (and Windows ``USERPROFILE``) there. Real ``~/.gemini`` /
+    ``~/.grok`` files are symlinked except the MCP configs.
+    ``OF_SPAWN_MCP=inherit`` keeps the host HOME MCP files.
     Other adapters are ``n/a`` (claude already pulses; do not rewrite HOME).
     Not a supervisor. Not a fake ``--no-mcp`` argv. Not ``OF_SPAWN_ENV``.
     """
@@ -850,8 +985,9 @@ class HostMcp:
         ".gemini/config/mcp_config.json",
         ".gemini/antigravity-cli/mcp_config.json",
     )
-    OVERLAY_NAMES = frozenset({".gemini", ".grok"})
+    OVERLAY_NAMES = frozenset({".gemini", ".grok", ".cursor"})
     GROK_SKIP_HOME = frozenset({".claude.json"})
+    OVERLAY_PREFIX = "of-spawn-home-"
 
     @staticmethod
     def mode(adapter: str, parent: dict[str, str] | None = None) -> str:
@@ -872,7 +1008,107 @@ class HostMcp:
         )
 
     @staticmethod
-    def _link_entry(src: Path, dest: Path) -> None:
+    def _overlaps_target(target: Path, overlay_res: Path) -> bool:
+        return (
+            target == overlay_res
+            or target in overlay_res.parents
+            or overlay_res in target.parents
+        )
+
+    @staticmethod
+    def _overlaps_overlay(src: Path, overlay: Path) -> bool:
+        """True when linking src could recurse into overlay or an ancestor."""
+        try:
+            return HostMcp._overlaps_target(src.resolve(), overlay.resolve())
+        except (OSError, RuntimeError):
+            return True
+
+    @staticmethod
+    def _subtree_overlaps(
+        src: Path,
+        overlay: Path,
+        *,
+        full_guard: bool = False,
+        max_dirs: int = 4096,
+        max_entries: int = 20000,
+    ) -> bool:
+        """True when the subtree holds a symlink overlapping overlay.
+
+        Cycle-guarded traversal with generous budgets; exhausting either budget
+        or failing to read a directory returns True (skip the entry, fail-closed),
+        never fail-open. Normal large HOME directories (2100 files) still fit
+        and link, while deep or late symlinks cannot be linked. ``full_guard``
+        is kept for callers; both traversal modes use this fail-closed guard.
+        """
+        try:
+            overlay_res = overlay.resolve()
+        except (OSError, RuntimeError):
+            return True
+        try:
+            if not src.is_dir():
+                return False
+        except OSError:
+            return True
+        queue: list[Path] = [src]
+        seen: set[Path] = set()
+        index = 0
+        visited = 0
+        entries = 0
+        while index < len(queue):
+            current = queue[index]
+            index += 1
+            try:
+                resolved = current.resolve()
+            except (OSError, RuntimeError):
+                return True
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            if HostMcp._overlaps_target(resolved, overlay_res):
+                return True
+            visited += 1
+            if visited > max_dirs:
+                return True
+            try:
+                with os.scandir(current) as scan:
+                    for entry in scan:
+                        entries += 1
+                        if entries > max_entries:
+                            return True
+                        try:
+                            linked = entry.is_symlink()
+                        except OSError:
+                            return True
+                        if linked:
+                            try:
+                                target = Path(entry.path).resolve()
+                            except (OSError, RuntimeError):
+                                return True
+                            if HostMcp._overlaps_target(target, overlay_res):
+                                return True
+                            try:
+                                if target.is_dir():
+                                    queue.append(target)
+                            except OSError:
+                                return True
+                        else:
+                            try:
+                                if entry.is_dir(follow_symlinks=False):
+                                    queue.append(Path(entry.path))
+                            except OSError:
+                                return True
+            except OSError:
+                return True
+        return False
+
+    @staticmethod
+    def _link_entry(
+        src: Path, dest: Path, *, overlay: Path, full_guard: bool = False
+    ) -> None:
+        if HostMcp._overlaps_overlay(src, overlay):
+            return
+        if HostMcp._subtree_overlaps(src, overlay, full_guard=full_guard):
+            return
         if dest.exists() or dest.is_symlink():
             return
         try:
@@ -881,7 +1117,12 @@ class HostMcp:
             return
 
     @staticmethod
-    def _link_tree(src: Path, dest: Path, skip: set[str]) -> None:
+    def _link_tree(
+        src: Path, dest: Path, skip: set[str], *, overlay: Path,
+        full_guard: bool = False,
+    ) -> None:
+        if HostMcp._overlaps_overlay(src, overlay):
+            return
         dest.mkdir(parents=True, exist_ok=True)
         if dest.is_symlink():
             raise OSError(f"overlay dir is a symlink: {dest}")
@@ -894,7 +1135,9 @@ class HostMcp:
         for entry in entries:
             if entry.name in skip:
                 continue
-            HostMcp._link_entry(entry, dest / entry.name)
+            HostMcp._link_entry(
+                entry, dest / entry.name, overlay=overlay, full_guard=full_guard
+            )
 
     @staticmethod
     def _write_file(path: Path, text: str) -> None:
@@ -905,7 +1148,10 @@ class HostMcp:
 
     @staticmethod
     def materialize(overlay: Path, real_home: Path) -> None:
-        """Build an isolated HOME. Does not mutate real_home MCP files."""
+        """Build an isolated HOME. Does not mutate real_home MCP files.
+
+        Skips real paths whose resolved target is, inside, or above the overlay.
+        """
         overlay.mkdir(parents=True, exist_ok=True)
         if overlay.is_symlink():
             raise OSError(f"overlay home is a symlink: {overlay}")
@@ -917,24 +1163,108 @@ class HostMcp:
         for entry in home_entries:
             if entry.name in skip_home:
                 continue
-            HostMcp._link_entry(entry, overlay / entry.name)
+            HostMcp._link_entry(entry, overlay / entry.name, overlay=overlay)
         gemini = real_home / ".gemini"
-        HostMcp._link_tree(gemini, overlay / ".gemini", {"config", "antigravity-cli"})
         HostMcp._link_tree(
-            gemini / "config", overlay / ".gemini" / "config", {"mcp_config.json"}
+            gemini, overlay / ".gemini", {"config", "antigravity-cli"},
+            overlay=overlay,
+        )
+        HostMcp._link_tree(
+            gemini / "config", overlay / ".gemini" / "config", {"mcp_config.json"},
+            overlay=overlay,
         )
         HostMcp._link_tree(
             gemini / "antigravity-cli",
             overlay / ".gemini" / "antigravity-cli",
             {"mcp_config.json"},
+            overlay=overlay,
         )
         for rel in HostMcp.AGY_MCP_RELS:
             HostMcp._write_file(overlay / rel, HostMcp.EMPTY_MCP)
-        HostMcp._link_tree(real_home / ".grok", overlay / ".grok", {"config.toml"})
+        HostMcp._link_tree(
+            real_home / ".grok", overlay / ".grok", {"config.toml"},
+            overlay=overlay,
+        )
         HostMcp._write_file(overlay / ".grok" / "config.toml", HostMcp.GROK_ISOLATE_TOML)
         cursor = real_home / ".cursor"
         if cursor.is_dir():
-            HostMcp._link_tree(cursor, overlay / ".cursor", {"mcp.json"})
+            HostMcp._link_tree(
+                cursor, overlay / ".cursor", {"mcp.json"}, overlay=overlay,
+            )
+
+    @staticmethod
+    def _repo_root(scratch: Path) -> Path | None:
+        """Repo root derived from scratch's .orderfield (or .git) ancestry."""
+        # Lexical ancestry first: a symlinked .orderfield still marks the repo
+        # root before scratch.resolve() follows the link elsewhere.
+        lexical = Path(os.path.abspath(str(scratch)))
+        for parent in (lexical, *lexical.parents):
+            if parent.name == ".orderfield":
+                return parent.parent
+        try:
+            resolved = scratch.resolve()
+        except (OSError, RuntimeError):
+            return None
+        for parent in (resolved, *resolved.parents):
+            if parent.name == ".orderfield":
+                return parent.parent
+            if (parent / ".git").exists():
+                return parent
+        return None
+
+    @staticmethod
+    def _temp_overlay(real: Path, scratch: Path) -> Path:
+        """Private temp overlay outside real_home and the repo/scratch tree."""
+        real_res = real.resolve()
+        scratch_res = scratch.resolve()
+        repo_root = HostMcp._repo_root(scratch)
+        last: OSError | None = None
+        for raw in (tempfile.gettempdir(), "/tmp", "/var/tmp"):
+            if not raw:
+                continue
+            try:
+                base = Path(raw).expanduser().resolve()
+                if not base.is_dir():
+                    continue
+                if HostMcp._overlaps_target(base, real_res):
+                    continue
+                if HostMcp._overlaps_target(base, scratch_res):
+                    continue
+                if repo_root is not None and HostMcp._overlaps_target(
+                    base, repo_root.resolve()
+                ):
+                    continue
+                return Path(
+                    tempfile.mkdtemp(prefix=HostMcp.OVERLAY_PREFIX, dir=str(base))
+                )
+            except OSError as exc:
+                last = exc
+                continue
+        raise last or OSError("no temp overlay base outside HOME/repo")
+
+    @staticmethod
+    def cleanup(overlay: Path | str | None) -> None:
+        """Remove a private temp overlay created by apply (never real HOME)."""
+        if not overlay:
+            return
+        try:
+            path = Path(overlay)
+            if path.is_symlink():
+                return
+            resolved = path.resolve()
+        except (OSError, RuntimeError):
+            return
+        if not resolved.name.startswith(HostMcp.OVERLAY_PREFIX):
+            return
+        bases: set[Path] = set()
+        for raw in (tempfile.gettempdir(), "/tmp", "/var/tmp"):
+            try:
+                bases.add(Path(raw).resolve())
+            except OSError:
+                continue
+        if resolved.parent not in bases:
+            return
+        shutil.rmtree(resolved, ignore_errors=True)
 
     @staticmethod
     def apply(
@@ -957,13 +1287,16 @@ class HostMcp:
             return HostMcp.HOST
         raw_home = home or env.get("HOME") or env.get("USERPROFILE")
         real = Path(raw_home) if raw_home else Path.home()
+        overlay: Path | None = None
         try:
             real = real.expanduser()
             if not real.is_dir() or real.resolve() == Path("/"):
                 return HostMcp.HOST
-            overlay = scratch / "spawn-home"
+            overlay = HostMcp._temp_overlay(real, scratch)
             HostMcp.materialize(overlay, real)
         except OSError:
+            if overlay is not None:
+                HostMcp.cleanup(overlay)
             return HostMcp.HOST
         env["HOME"] = str(overlay)
         if "USERPROFILE" in env:
@@ -1685,7 +2018,8 @@ class StreamJson:
     is argv translation for harnesses that already document a live event
     stream. agy and qwen document stream-json since their recent CLIs
     (audit 0.9.16); the kernel keeps their JSON blobs until a probe
-    proves the event shape. opencode keeps its JSON blob.
+    proves the event shape. opencode ``run --format json`` already emits
+    NDJSON events (part.type tool with state.input.command/path).
     """
 
     STATUSES = frozenset({"done", "blocked", "threshold"})
@@ -1700,6 +2034,12 @@ class StreamJson:
             "tokens",
             "thread.started",
             "turn.started",
+            "message.updated",
+            "message_updated",
+            "step_start",
+            "step_finish",
+            "step-start",
+            "step-finish",
         }
     )
     # Documented live streams only. Other adapters keep their JSON blob.
@@ -1771,6 +2111,29 @@ class StreamJson:
         ).strip()
         if typ.lower() in StreamJson.SKIP_TYPES:
             return None
+        part = event.get("part")
+        if isinstance(part, dict):
+            ptype = str(part.get("type") or "").strip().lower()
+            if ptype in {"step-start", "step-finish", "text", "reasoning"}:
+                return None
+            if ptype == "tool":
+                tool = str(part.get("tool") or part.get("name") or "tool").strip()
+                state = part.get("state")
+                state = state if isinstance(state, dict) else {}
+                inp = state.get("input")
+                if not isinstance(inp, dict):
+                    inp = part.get("input")
+                inp = inp if isinstance(inp, dict) else {}
+                cmd = inp.get("command") or inp.get("cmd")
+                if cmd:
+                    return StreamJson.clip(f"cmd {cmd}")
+                path = inp.get("path") or inp.get("filePath") or inp.get("file")
+                if path:
+                    base = Path(str(path)).name
+                    if base:
+                        return StreamJson.clip(f"tool {tool} {base}")
+                return StreamJson.clip(f"tool {tool}")
+            return None  # unknown part type (patch/snapshot/...) is noise
         message = event.get("message")
         if isinstance(message, dict):
             content = message.get("content")

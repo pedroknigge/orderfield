@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -48,6 +50,7 @@ SPAWN_ENV_KEYS = (
     "OF_SPAWN_MCP",
     "OF_FIELD",
     "OF_JSON",
+    "OPENCODE_CONFIG_CONTENT",
 )
 
 
@@ -77,6 +80,21 @@ def run_of(
 
 def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def opencode_effect(rules: list[dict], action: str, resource: str) -> str:
+    """Mirror opencode v2 last-match-wins wildcard permission resolution."""
+    for rule in reversed(rules):
+        if rule.get("action") != action:
+            continue
+        pat = str(rule.get("resource") or "").replace("\\", "/")
+        pat = re.sub(r"([.+^${}()|\[\]\\])", r"\\\1", pat)
+        pat = pat.replace("*", ".*").replace("?", ".")
+        if pat.endswith(" .*"):
+            pat = pat[:-3] + "( .*)?"
+        if re.fullmatch(pat, resource.replace("\\", "/"), re.S):
+            return str(rule.get("effect"))
+    return "ask"
 
 
 def dry_run_preview(proc: subprocess.CompletedProcess[str]) -> str:
@@ -1164,6 +1182,405 @@ class HostMcpIsolate(unittest.TestCase):
         self.assertIn("mcps = false", grok_cfg)
         self.assertNotIn("mcp_servers.github", grok_cfg)
 
+    def test_materialize_skips_overlay_ancestors_and_tree_links(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="of-host-home-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = (
+            repo / ".orderfield" / "fields" / "ord_deadbeef" / "work" / "scratch"
+            / "c1" / "spawn-home"
+        )
+        overlay.mkdir(parents=True)
+        (home / ".gitconfig").write_text("[user]\n\tname = t\n", encoding="utf-8")
+        (home / "inside-link").symlink_to(overlay)
+        (home / "work-link").symlink_to(home / "work")
+        gemini = home / ".gemini"
+        (gemini / "config").mkdir(parents=True)
+        (gemini / "config" / "mcp_config.json").write_text(
+            '{"mcpServers": {"x": {}}}\n', encoding="utf-8"
+        )
+        skill = gemini / "antigravity-cli" / "skills" / "orderfield" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("skill", encoding="utf-8")
+        (gemini / "ancestor-link").symlink_to(repo)
+        (gemini / "inside-link").symlink_to(overlay / "child")
+        grok = home / ".grok"
+        grok.mkdir()
+        (grok / "config.toml").write_text(
+            "[mcp_servers.github]\ncommand = \"npx\"\n", encoding="utf-8"
+        )
+        (grok / "ancestor-link").symlink_to(home / "work")
+        cursor = home / ".cursor"
+        cursor_skill = cursor / "skills" / "orderfield" / "SKILL.md"
+        cursor_skill.parent.mkdir(parents=True)
+        cursor_skill.write_text("cursor-skill", encoding="utf-8")
+        (cursor / "inside-link").symlink_to(overlay)
+
+        of_adapters.HostMcp.materialize(overlay, home)
+
+        self.assertFalse((overlay / "work").exists())
+        self.assertFalse((overlay / "work").is_symlink())
+        self.assertFalse((overlay / "work-link").exists())
+        self.assertFalse((overlay / "work-link").is_symlink())
+        self.assertFalse((overlay / "inside-link").exists())
+        self.assertFalse((overlay / "inside-link").is_symlink())
+        self.assertTrue(
+            (overlay / ".gitconfig").resolve().samefile(home / ".gitconfig")
+        )
+        for bad in (
+            overlay / ".gemini" / "ancestor-link",
+            overlay / ".gemini" / "inside-link",
+            overlay / ".grok" / "ancestor-link",
+            overlay / ".cursor" / "inside-link",
+        ):
+            self.assertFalse(bad.exists(), bad)
+            self.assertFalse(bad.is_symlink(), bad)
+        self.assertTrue(
+            (overlay / ".gemini" / "antigravity-cli" / "skills" / "orderfield" / "SKILL.md")
+            .resolve()
+            .samefile(skill)
+        )
+        self.assertTrue(
+            (overlay / ".cursor" / "skills" / "orderfield" / "SKILL.md")
+            .resolve()
+            .samefile(cursor_skill)
+        )
+        self.assertIn(
+            "mcps = false",
+            (overlay / ".grok" / "config.toml").read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            '"mcpServers": {"x": {}}',
+            (gemini / "config" / "mcp_config.json").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            (overlay / ".gemini" / "config" / "mcp_config.json").read_text(
+                encoding="utf-8"
+            ),
+            of_adapters.HostMcp.EMPTY_MCP,
+        )
+        overlay_res = overlay.resolve()
+        for root, dirs, files in os.walk(overlay, followlinks=False):
+            for name in dirs + files:
+                path = Path(root) / name
+                if not path.is_symlink():
+                    continue
+                target = path.resolve()
+                self.assertNotEqual(target, overlay_res)
+                self.assertNotIn(overlay_res, target.parents)
+                self.assertNotIn(target, overlay_res.parents)
+        seen = 0
+        for _root, dirs, files in os.walk(overlay, followlinks=True):
+            seen += len(dirs) + len(files)
+            if seen > 200:
+                break
+        self.assertLessEqual(seen, 200)
+
+    def test_materialize_skips_overlapping_tree_roots(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="of-host-home-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        (home / ".gemini").symlink_to(repo)
+        (home / ".grok").symlink_to(overlay)
+        (home / ".cursor").symlink_to(home / "work")
+
+        of_adapters.HostMcp.materialize(overlay, home)
+
+        for name in (".gemini", ".grok", ".cursor"):
+            path = overlay / name
+            self.assertFalse(path.is_symlink(), name)
+        self.assertFalse((overlay / ".cursor").exists())
+        self.assertEqual(
+            (overlay / ".gemini" / "config" / "mcp_config.json").read_text(
+                encoding="utf-8"
+            ),
+            of_adapters.HostMcp.EMPTY_MCP,
+        )
+        self.assertIn(
+            "mcps = false",
+            (overlay / ".grok" / "config.toml").read_text(encoding="utf-8"),
+        )
+
+    def test_materialize_skips_nested_symlink_overlap_in_linked_tree(self) -> None:
+        """HARDEN-001 F2: a nested link to an overlay ancestor is never linked."""
+        home = Path(tempfile.mkdtemp(prefix="of-host-nested-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        gemini = home / ".gemini"
+        skills = gemini / "skills"
+        skills.mkdir(parents=True)
+        (skills / "orderfield").symlink_to(home / "work")
+        (skills / "inside").symlink_to(overlay)
+        commands = gemini / "commands"
+        commands.mkdir()
+        (commands / "safe.md").write_text("safe", encoding="utf-8")
+        notes = home / "notes"
+        notes.mkdir()
+        (notes / "loop").symlink_to(repo)
+        (notes / "keep.txt").write_text("keep", encoding="utf-8")
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertFalse((overlay / ".gemini" / "skills").exists())
+        self.assertFalse((overlay / ".gemini" / "skills").is_symlink())
+        self.assertFalse((overlay / "notes").exists())
+        self.assertFalse((overlay / "notes").is_symlink())
+        self.assertTrue((overlay / ".gemini" / "commands").is_symlink())
+        self.assertTrue(
+            (overlay / ".gemini" / "commands" / "safe.md")
+            .resolve()
+            .samefile(commands / "safe.md")
+        )
+        overlay_res = overlay.resolve()
+        seen = 0
+        for root, dirs, files in os.walk(overlay, followlinks=True):
+            seen += len(dirs) + len(files)
+            self.assertLessEqual(seen, 200)
+            for name in dirs + files:
+                path = Path(root) / name
+                if not path.is_symlink():
+                    continue
+                target = path.resolve()
+                self.assertNotEqual(target, overlay_res)
+                self.assertNotIn(overlay_res, target.parents)
+                self.assertNotIn(target, overlay_res.parents)
+
+    def test_materialize_links_large_normal_home_dirs_without_budget_cutoff(self) -> None:
+        home = Path(tempfile.mkdtemp(prefix="of-host-large-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        big = home / "big"
+        big.mkdir()
+        for i in range(2100):
+            (big / f"f{i}.txt").write_text("x", encoding="utf-8")
+        late = home / "late"
+        late.mkdir()
+        for i in range(2050):
+            (late / f"f{i}.txt").write_text("x", encoding="utf-8")
+        (late / "to-repo").symlink_to(repo)
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertTrue((overlay / "big").is_symlink())
+        self.assertFalse((overlay / "late").exists())
+        self.assertFalse((overlay / "late").is_symlink())
+
+    def test_materialize_skips_deep_nested_symlink_overlap(self) -> None:
+        """Wave-4 F2: deep symlinks inside in-home overlay cannot loop."""
+        home = Path(tempfile.mkdtemp(prefix="of-host-deep-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        repo = home / "work" / "repo"
+        overlay = repo / ".orderfield" / "work" / "scratch" / "c1" / "spawn-home"
+        overlay.mkdir(parents=True)
+        deep = home / "notes"
+        for name in ("d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"):
+            deep = deep / name
+        deep.mkdir(parents=True)
+        (deep / "escape").symlink_to(overlay)
+        (deep / "escape-repo").symlink_to(repo)
+        (home / "plain").mkdir()
+        (home / "plain" / "keep.txt").write_text("keep", encoding="utf-8")
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertFalse((overlay / "notes").exists())
+        self.assertFalse((overlay / "notes").is_symlink())
+        self.assertTrue((overlay / "plain").is_symlink())
+        self.assertTrue(
+            (overlay / "plain" / "keep.txt").resolve().samefile(
+                home / "plain" / "keep.txt"
+            )
+        )
+
+    def test_subtree_overlaps_fails_closed_on_budget_exhaustion(self) -> None:
+        """OPENCODE-004: budget exhaustion skips the entry, never fail-open."""
+        home = Path(tempfile.mkdtemp(prefix="of-budget-home-"))
+        overlay = Path(tempfile.mkdtemp(prefix="of-spawn-home-budget-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        wide = home / "wide"
+        wide.mkdir()
+        for i in range(6):
+            (wide / f"f{i}.txt").write_text("x", encoding="utf-8")
+        (wide / "escape").symlink_to(overlay)
+        self.assertTrue(
+            of_adapters.HostMcp._subtree_overlaps(wide, overlay, max_entries=2)
+        )
+        deep = home / "notes"
+        for name in ("d1", "d2", "d3", "d4", "d5"):
+            deep = deep / name
+        deep.mkdir(parents=True)
+        (deep / "escape").symlink_to(overlay.parent)
+        self.assertTrue(
+            of_adapters.HostMcp._subtree_overlaps(home / "notes", overlay, max_dirs=2)
+        )
+        self.assertTrue(of_adapters.HostMcp._subtree_overlaps(home / "notes", overlay))
+        clean = home / "clean"
+        clean.mkdir()
+        (clean / "keep.txt").write_text("keep", encoding="utf-8")
+        self.assertFalse(of_adapters.HostMcp._subtree_overlaps(clean, overlay))
+
+    def test_subtree_overlaps_fails_closed_on_scandir_oserror(self) -> None:
+        """OPENCODE-005: unreadable execute-only dir skips the entry."""
+        home = Path(tempfile.mkdtemp(prefix="of-unreadable-home-"))
+        overlay = Path(tempfile.mkdtemp(prefix="of-spawn-home-unreadable-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        notes = home / "notes"
+        hidden = notes / "hidden"
+        hidden.mkdir(parents=True)
+        (hidden / "escape").symlink_to(overlay)
+        hidden.chmod(0o111)
+        self.addCleanup(lambda: hidden.chmod(0o755))
+        (home / "plain").mkdir()
+        (home / "plain" / "keep.txt").write_text("keep", encoding="utf-8")
+        self.assertTrue(of_adapters.HostMcp._subtree_overlaps(notes, overlay))
+        of_adapters.HostMcp.materialize(overlay, home)
+        self.assertFalse((overlay / "notes").exists())
+        self.assertFalse((overlay / "notes").is_symlink())
+        self.assertTrue((overlay / "plain").is_symlink())
+
+    def test_subtree_overlaps_max_entries_is_total_across_dirs(self) -> None:
+        """OPENCODE-005: max_entries bounds the whole traversal, not per dir."""
+        home = Path(tempfile.mkdtemp(prefix="of-multi-dir-home-"))
+        overlay = Path(tempfile.mkdtemp(prefix="of-spawn-home-multi-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        multi = home / "multi"
+        for name in ("a", "b"):
+            sub = multi / name
+            sub.mkdir(parents=True)
+            for i in range(2):
+                (sub / f"f{i}.txt").write_text("x", encoding="utf-8")
+        # 6 total entries, at most 2 per directory: max_entries=3 must trip.
+        self.assertTrue(
+            of_adapters.HostMcp._subtree_overlaps(multi, overlay, max_entries=3)
+        )
+        self.assertFalse(
+            of_adapters.HostMcp._subtree_overlaps(multi, overlay, max_entries=6)
+        )
+
+    def test_apply_temp_overlay_excludes_repo_when_orderfield_symlinked(self) -> None:
+        """OPENCODE-005: lexical .orderfield ancestry still excludes repo root."""
+        base = Path(tempfile.mkdtemp(prefix="of-apply-symlink-repo-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        repo = base / "repo"
+        home = base / "home"
+        repo.mkdir()
+        home.mkdir()
+        real_of = base / "real-orderfield"
+        real_of.mkdir()
+        (repo / ".orderfield").symlink_to(real_of)
+        scratch = repo / ".orderfield" / "fields" / "ord_x" / "work" / "scratch" / "c1"
+        scratch.mkdir(parents=True)
+        repo_tmp = repo / "tmp"
+        repo_tmp.mkdir()
+        self.assertEqual(
+            of_adapters.HostMcp._repo_root(scratch).resolve(), repo.resolve()
+        )
+        env = {"HOME": str(home), "PATH": "/bin"}
+        with mock.patch.object(
+            of_adapters.tempfile, "gettempdir", return_value=str(repo_tmp)
+        ):
+            mode = of_adapters.HostMcp.apply("agy", env, scratch)
+            self.assertEqual(mode, "isolate")
+            overlay = Path(env["HOME"])
+            self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+            repo_res = repo.resolve()
+            overlay_res = overlay.resolve()
+            self.assertNotEqual(overlay_res.parent, repo_tmp.resolve())
+            self.assertNotIn(repo_res, overlay_res.parents)
+            self.assertNotIn(overlay_res, repo_res.parents)
+            self.assertTrue(
+                (overlay_res / ".gemini" / "config" / "mcp_config.json").is_file()
+            )
+            of_adapters.HostMcp.cleanup(overlay)
+            self.assertFalse(overlay.exists())
+
+    def test_apply_temp_overlay_fails_closed_on_deep_symlink_to_tmp_ancestor(self) -> None:
+        """OPENCODE-004: production temp overlay skips deep symlink to TMPDIR ancestor."""
+        home = Path(tempfile.mkdtemp(prefix="of-apply-deep-home-"))
+        scratch = Path(tempfile.mkdtemp(prefix="of-apply-deep-scratch-"))
+        fake_tmp = Path(tempfile.mkdtemp(prefix="of-apply-deep-tmp-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, scratch, True)
+        self.addCleanup(shutil.rmtree, fake_tmp, True)
+        deep = home / "notes"
+        chain = ("d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8")
+        for name in chain:
+            deep = deep / name
+        deep.mkdir(parents=True)
+        (deep / "escape-tmp").symlink_to(fake_tmp)
+        (home / "plain").mkdir()
+        (home / "plain" / "keep.txt").write_text("keep", encoding="utf-8")
+        env = {"HOME": str(home), "PATH": "/bin"}
+        with mock.patch.object(
+            of_adapters.tempfile, "gettempdir", return_value=str(fake_tmp)
+        ):
+            mode = of_adapters.HostMcp.apply("agy", env, scratch)
+            self.assertEqual(mode, "isolate")
+            overlay = Path(env["HOME"])
+            self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+            self.assertEqual(overlay.resolve().parent, fake_tmp.resolve())
+            self.assertFalse((overlay / "notes").exists())
+            self.assertFalse((overlay / "notes").is_symlink())
+            self.assertTrue((overlay / "plain").is_symlink())
+            self.assertTrue(
+                (overlay / "plain" / "keep.txt").resolve().samefile(
+                    home / "plain" / "keep.txt"
+                )
+            )
+            of_adapters.HostMcp.cleanup(overlay)
+            self.assertFalse(overlay.exists())
+
+    def test_apply_temp_overlay_excludes_repo_root_when_tmpdir_inside_repo(self) -> None:
+        """OPENCODE-004: _temp_overlay excludes repo root, not just real_home/scratch."""
+        base = Path(tempfile.mkdtemp(prefix="of-apply-repo-"))
+        self.addCleanup(shutil.rmtree, base, True)
+        repo = base / "repo"
+        home = base / "home"
+        scratch = repo / ".orderfield" / "work" / "scratch" / "c1"
+        repo_tmp = repo / "tmp"
+        for path in (home, scratch, repo_tmp):
+            path.mkdir(parents=True)
+        env = {"HOME": str(home), "PATH": "/bin"}
+        with mock.patch.object(
+            of_adapters.tempfile, "gettempdir", return_value=str(repo_tmp)
+        ):
+            mode = of_adapters.HostMcp.apply("agy", env, scratch)
+            self.assertEqual(mode, "isolate")
+            overlay = Path(env["HOME"])
+            self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+            repo_res = repo.resolve()
+            overlay_res = overlay.resolve()
+            self.assertNotEqual(overlay_res.parent, repo_tmp.resolve())
+            self.assertNotEqual(overlay_res, repo_res)
+            self.assertNotIn(repo_res, overlay_res.parents)
+            self.assertNotIn(overlay_res, repo_res.parents)
+            self.assertTrue((overlay_res / ".gemini" / "config" / "mcp_config.json").is_file())
+            of_adapters.HostMcp.cleanup(overlay)
+            self.assertFalse(overlay.exists())
+
+    def test_apply_temp_overlay_links_large_clean_home_dir(self) -> None:
+        """OPENCODE-004: generous limits keep 2100-file normal HOME dirs linked."""
+        home = Path(tempfile.mkdtemp(prefix="of-apply-large-home-"))
+        scratch = Path(tempfile.mkdtemp(prefix="of-apply-large-scratch-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, scratch, True)
+        big = home / "big"
+        big.mkdir()
+        for i in range(2100):
+            (big / f"f{i}.txt").write_text("x", encoding="utf-8")
+        env = {"HOME": str(home), "PATH": "/bin"}
+        mode = of_adapters.HostMcp.apply("agy", env, scratch)
+        self.assertEqual(mode, "isolate")
+        overlay = Path(env["HOME"])
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        self.assertTrue((overlay / "big").is_symlink())
+        self.assertTrue(
+            (overlay / "big" / "f0.txt").resolve().samefile(big / "f0.txt")
+        )
+
     def test_apply_rewrites_home_unless_inherit_or_other_adapter(self) -> None:
         home = Path(tempfile.mkdtemp(prefix="of-apply-home-"))
         scratch = Path(tempfile.mkdtemp(prefix="of-apply-scratch-"))
@@ -1172,11 +1589,33 @@ class HostMcpIsolate(unittest.TestCase):
         env = {"HOME": str(home), "PATH": "/bin"}
         self.assertEqual(of_adapters.HostMcp.apply("claude", env, scratch), "n/a")
         self.assertEqual(env["HOME"], str(home))
-        isolated = of_adapters.HostMcp.apply("agy", dict(env), scratch, home=home)
-        self.assertEqual(isolated, "isolate")
         env_iso = dict(env)
-        self.assertEqual(of_adapters.HostMcp.apply("agy", env_iso, scratch, home=home), "isolate")
-        self.assertEqual(env_iso["HOME"], str(scratch / "spawn-home"))
+        self.assertEqual(
+            of_adapters.HostMcp.apply("agy", env_iso, scratch, home=home),
+            "isolate",
+        )
+        overlay = Path(env_iso["HOME"])
+        self.addCleanup(of_adapters.HostMcp.cleanup, overlay)
+        home_res = home.resolve()
+        scratch_res = scratch.resolve()
+        overlay_res = overlay.resolve()
+        for base in (home_res, scratch_res):
+            self.assertNotEqual(overlay_res, base)
+            self.assertNotIn(base, overlay_res.parents)
+            self.assertNotIn(overlay_res, base.parents)
+        self.assertTrue(overlay.is_dir())
+        self.assertEqual(
+            (overlay / ".gemini" / "config" / "mcp_config.json").read_text(
+                encoding="utf-8"
+            ),
+            of_adapters.HostMcp.EMPTY_MCP,
+        )
+        self.assertEqual(
+            overlay.parent,
+            overlay.parent.resolve(),
+        )
+        of_adapters.HostMcp.cleanup(overlay)
+        self.assertFalse(overlay.exists())
         env_in = {**env, "OF_SPAWN_MCP": "inherit"}
         self.assertEqual(of_adapters.HostMcp.apply("agy", env_in, scratch, home=home), "inherit")
         self.assertEqual(env_in["HOME"], str(home))
@@ -1551,6 +1990,8 @@ class SensorTrustProfile(unittest.TestCase):
         self.assertNotIn("Bash(*)", allowed)
         self.assertNotIn("Edit", allowed)
         self.assertNotIn("Edit(./.orderfield/**)", allowed)
+        self.assertNotIn("of", SensorTrust.COMMANDS)
+        self.assertFalse(any(rule.startswith("Bash(of") for rule in allowed))
 
     def test_roles_and_profiles(self) -> None:
         from of_adapters import SensorTrust
@@ -1572,18 +2013,398 @@ class SensorTrustProfile(unittest.TestCase):
         qwen = SensorTrust.flags("qwen", "auto-edit", pkt)
         self.assertIn("--allowed-tools=run_shell_command(npm test)", qwen)
         self.assertEqual(qwen[:2], ["--approval-mode", "auto-edit"])
-        # opencode v2: no enforceable per-spawn floor (headless run ignores
-        # env/file permissions and policies) — unconfined + WARN, no env.
-        self.assertEqual(SensorTrust.env("opencode", "auto-edit", pkt), {})
-        self.assertEqual(SensorTrust.env("opencode", "conservative", pkt), {})
-        self.assertEqual(SensorTrust.mode("opencode", "auto-edit", pkt), "unconfined")
-        self.assertIn("unconfined", SensorTrust.speak_line("opencode", "auto-edit", pkt))
+        self.assertFalse(any("run_shell_command(of" in flag for flag in qwen))
+        self.assertNotIn("of", SensorTrust.COMMANDS)
+        # opencode v2: OPENCODE_CONFIG_CONTENT permissions enforce a sensor
+        # allowlist and deny subagents by default; meta is allowlist.
+        env = SensorTrust.env("opencode", "auto-edit", pkt)
+        config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        rules = config["permissions"]
+        self.assertIn({"action": "edit", "resource": "*", "effect": "deny"}, rules)
+        self.assertIn({"action": "shell", "resource": "*", "effect": "deny"}, rules)
+        self.assertIn({"action": "subagent", "resource": "*", "effect": "deny"}, rules)
+        conservative = SensorTrust.env("opencode", "conservative", pkt)
+        c_rules = json.loads(conservative["OPENCODE_CONFIG_CONTENT"])["permissions"]
+        self.assertNotIn({"action": "shell", "resource": "*", "effect": "deny"}, c_rules)
+        self.assertIn({"action": "subagent", "resource": "*", "effect": "deny"}, c_rules)
+        self.assertEqual(SensorTrust.mode("opencode", "auto-edit", pkt), "allowlist")
+        self.assertIsNone(SensorTrust.speak_line("opencode", "auto-edit", pkt))
         self.assertEqual(SensorTrust.mode("codex", "auto-edit", pkt), "sandbox-workspace-write")
         for gap in ("cursor", "grok", "agy"):
             self.assertEqual(SensorTrust.mode(gap, "auto-edit", pkt), "unsupported")
             line = SensorTrust.speak_line(gap, "auto-edit", pkt)
             self.assertIn("leader re-runs", line)
             self.assertNotIn("ask the user to run", line)
+
+    def test_opencode_sensor_permissions_allowlist(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+        }
+        env = SensorTrust.env("opencode", "auto-edit", pkt)
+        rules = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"]
+        actions = [(r["action"], r["resource"], r["effect"]) for r in rules]
+        self.assertIn(("edit", "*", "deny"), actions)
+        self.assertIn(("edit", ".orderfield/work/scratch/e1/**", "allow"), actions)
+        self.assertIn(("edit", ".orderfield/waves/001/residuals/e1.json", "allow"), actions)
+        self.assertLess(actions.index(("edit", "*", "deny")),
+                        actions.index(("edit", ".orderfield/work/scratch/e1/**", "allow")))
+        self.assertIn(("shell", "*", "deny"), actions)
+        for cmd in ("npm test", "git diff", "gh pr view", "shasum"):
+            self.assertIn(("shell", f"{cmd} *", "allow"), actions)
+        self.assertNotIn(("shell", "of *", "allow"), actions)
+        self.assertNotIn(("shell", "of", "allow"), actions)
+        self.assertNotIn(("shell", "*", "allow"), actions)
+        self.assertIn(("webfetch", "*", "deny"), actions)
+        self.assertIn(("websearch", "*", "deny"), actions)
+        self.assertIn(("subagent", "*", "deny"), actions)
+        self.assertEqual(SensorTrust.mode("opencode", "auto-edit", pkt), "allowlist")
+        self.assertIsNone(SensorTrust.speak_line("opencode", "auto-edit", pkt))
+        nested = dict(pkt, allow_nested=True)
+        nested_actions = [
+            (r["action"], r["resource"], r["effect"])
+            for r in json.loads(
+                SensorTrust.env("opencode", "auto-edit", nested)["OPENCODE_CONFIG_CONTENT"]
+            )["permissions"]
+        ]
+        self.assertNotIn(("subagent", "*", "deny"), nested_actions)
+        self.assertIn(("shell", "*", "deny"), nested_actions)
+        # non-sensor opencode children still deny subagents by default
+        implementer = dict(pkt, role="implementer")
+        impl_rules = json.loads(
+            SensorTrust.env("opencode", "auto-edit", implementer)["OPENCODE_CONFIG_CONTENT"]
+        )["permissions"]
+        self.assertEqual(
+            impl_rules, [{"action": "subagent", "resource": "*", "effect": "deny"}]
+        )
+        allowed_impl = dict(implementer, allow_nested=True)
+        self.assertEqual(SensorTrust.env("opencode", "auto-edit", allowed_impl), {})
+
+    def test_opencode_config_merges_existing_and_ignores_invalid(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "verifier",
+            "scratch_dir": ".orderfield/work/scratch/v1",
+            "residual_path": ".orderfield/waves/001/residuals/v1.json",
+        }
+        existing = json.dumps({
+            "theme": "dark",
+            "permissions": [
+                {"action": "edit", "resource": "README.md", "effect": "allow"},
+            ],
+        })
+        env = SensorTrust.env("opencode", "auto-edit", pkt, existing=existing)
+        merged = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(merged["theme"], "dark")
+        self.assertEqual(
+            merged["permissions"][0],
+            {"action": "edit", "resource": "README.md", "effect": "allow"},
+        )
+        self.assertIn({"action": "edit", "resource": "*", "effect": "deny"},
+                      merged["permissions"][1:])
+        self.assertEqual(
+            SensorTrust.env("opencode", "auto-edit", pkt, existing="{bad json"), {}
+        )
+
+    def test_opencode_shell_denies_write_and_destructive_bypasses(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+        }
+        rules = json.loads(
+            SensorTrust.env("opencode", "auto-edit", pkt)["OPENCODE_CONFIG_CONTENT"]
+        )["permissions"]
+        denied = (
+            "cat README.md > out.txt",
+            "cat README.md >> out.txt",
+            "cat README.md 2> err.txt",
+            "git diff --output=out.txt",
+            "find . -delete",
+            "find . -exec rm {} +",
+            "git branch -D topic",
+            "git branch created-topic",
+            "git branch -m old new",
+            "git branch -M old new",
+            "git branch -c old new",
+            "git branch -C old new",
+            "git branch -f topic HEAD",
+            "git branch -u origin/topic",
+            "git branch --color=always -D topic",
+            "git branch --abbrev=7 -D topic",
+            "git branch --list feat*",
+            "git branch --format='%(refname)'",
+            "git branch --contains HEAD",
+            "tee out.txt",
+            "dd if=a of=b",
+            "rm -rf x",
+            "cat $(touch out.txt)",
+            "cat `touch out.txt`",
+            "cat x | tee out.txt",
+            "ls; rm x",
+            "ls && rm x",
+            "rg --pre 'touch x' foo",
+            "of patch --mission x",
+            "of learn note",
+            "of status",
+            "of --json status",
+            "of --json patch --mission x",
+            "of --field ord_x learn note",
+            "of collect",
+        )
+        for cmd in denied:
+            self.assertEqual(
+                opencode_effect(rules, "shell", cmd), "deny", cmd
+            )
+        allowed = (
+            "npm test",
+            "npm run lint",
+            "python3 -m unittest tests.test_spawn_trust",
+            "pytest -q",
+            "git status --short",
+            "git diff HEAD",
+            "git log -n 5",
+            "git show HEAD:scripts/of_adapters.py",
+            "git branch",
+            "git branch -a",
+            "git branch --show-current",
+            "git ls-files",
+            "cat README.md",
+            "ls -la",
+            "grep -rn SensorTrust scripts",
+            "rg SensorTrust scripts",
+            "find . -name '*.py'",
+            "head -5 README.md",
+            "shasum -a 256 README.md",
+            "gh pr view 1 --json title",
+        )
+        for cmd in allowed:
+            self.assertEqual(
+                opencode_effect(rules, "shell", cmd), "allow", cmd
+            )
+
+    def test_opencode_nested_child_isolates_inherited_sensor_rules(self) -> None:
+        from of_adapters import SensorTrust
+
+        parent_pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+            "allow_nested": True,
+        }
+        parent_raw = SensorTrust.env(
+            "opencode", "auto-edit", parent_pkt, existing=""
+        )["OPENCODE_CONFIG_CONTENT"]
+        self.assertIn(
+            '"permissions"', parent_raw
+        )
+        # Nested implementer (allow_nested) must not inherit parent sensor rules.
+        impl_pkt = {
+            "role": "implementer",
+            "scratch_dir": ".orderfield/work/scratch/i1",
+            "residual_path": ".orderfield/waves/001/residuals/i1.json",
+            "allow_nested": True,
+        }
+        updates = SensorTrust.env(
+            "opencode", "auto-edit", impl_pkt, existing=parent_raw
+        )
+        self.assertEqual(updates, {"OPENCODE_CONFIG_CONTENT": None})
+        # Nested implementer without allow_nested gets only subagent deny.
+        no_nest = dict(impl_pkt, allow_nested=False)
+        raw = SensorTrust.env(
+            "opencode", "auto-edit", no_nest, existing=parent_raw
+        )["OPENCODE_CONFIG_CONTENT"]
+        rules = json.loads(raw)["permissions"]
+        self.assertEqual(
+            rules, [{"action": "subagent", "resource": "*", "effect": "deny"}]
+        )
+        # Nested sensor gets its own scratch allowlist, not the parent's.
+        child_sensor = {
+            "role": "verifier",
+            "scratch_dir": ".orderfield/work/scratch/v2",
+            "residual_path": ".orderfield/waves/001/residuals/v2.json",
+            "allow_nested": True,
+        }
+        child_raw = SensorTrust.env(
+            "opencode", "auto-edit", child_sensor, existing=parent_raw
+        )["OPENCODE_CONFIG_CONTENT"]
+        child_rules = json.loads(child_raw)["permissions"]
+        actions = [(r["action"], r["resource"], r["effect"]) for r in child_rules]
+        self.assertNotIn(
+            ("edit", ".orderfield/work/scratch/e1/**", "allow"), actions
+        )
+        self.assertIn(
+            ("edit", ".orderfield/work/scratch/v2/**", "allow"), actions
+        )
+        self.assertNotIn(("subagent", "*", "deny"), actions)
+        # Operator base config survives marker stripping on nested spawn.
+        base = {
+            "theme": "dark",
+            "permissions": [
+                {"action": "read", "resource": "*", "effect": "allow"}
+            ],
+        }
+        marked = SensorTrust.env(
+            "opencode", "auto-edit", parent_pkt,
+            existing=json.dumps(base),
+        )["OPENCODE_CONFIG_CONTENT"]
+        restored = SensorTrust.env(
+            "opencode", "auto-edit", impl_pkt, existing=marked
+        )["OPENCODE_CONFIG_CONTENT"]
+        self.assertEqual(json.loads(restored), base)
+
+    def test_opencode_nested_spawn_env_strips_parent_sensor_rules(self) -> None:
+        from of_adapters import SensorTrust
+
+        tmp = Path(tempfile.mkdtemp(prefix="of-opencode-nested-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(
+            run_of(tmp, "init", "--mission", "m", "--phase", "build").returncode, 0
+        )
+        pack = run_of(
+            tmp, "pack", "--slice", "s", "--role", "implementer",
+            "--child-id", "i1", "--allow-nested",
+        )
+        self.assertEqual(pack.returncode, 0, pack.stderr)
+        packet = pack.stdout.splitlines()[0].strip()
+        parent_pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+            "allow_nested": True,
+        }
+        parent_raw = SensorTrust.env(
+            "opencode", "auto-edit", parent_pkt, existing=""
+        )["OPENCODE_CONFIG_CONTENT"]
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        out = tmp / "env-dump.json"
+        write_script(
+            bindir / "opencode",
+            "#!/usr/bin/env python3\n"
+            "import json, os\n"
+            "from pathlib import Path\n"
+            "info = {k: os.environ.get(k) for k in ('OPENCODE_CONFIG_CONTENT',)}\n"
+            f"Path({str(out)!r}).write_text(json.dumps(info), encoding='utf-8')\n",
+        )
+        (bindir / "opencode").chmod(0o755)
+        spawned = run_of(
+            tmp, "spawn", "--adapter", "opencode", "--packet", packet,
+            extra_env={
+                "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+                "OPENCODE_CONFIG_CONTENT": parent_raw,
+            },
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        dumped = load_json(out)
+        self.assertIsNone(dumped["OPENCODE_CONFIG_CONTENT"])
+
+    def test_opencode_refused_config_is_not_allowlist(self) -> None:
+        from of_adapters import SensorTrust
+
+        pkt = {
+            "role": "explorer",
+            "scratch_dir": ".orderfield/work/scratch/e1",
+            "residual_path": ".orderfield/waves/001/residuals/e1.json",
+        }
+        for bad in ('{"permissions": {"edit": "allow"}}', "{bad json", "[]"):
+            env = SensorTrust.env("opencode", "auto-edit", pkt, existing=bad)
+            self.assertEqual(env, {}, bad)
+            self.assertNotEqual(
+                SensorTrust.mode("opencode", "auto-edit", pkt, existing=bad),
+                "allowlist",
+                bad,
+            )
+            line = SensorTrust.speak_line(
+                "opencode", "auto-edit", pkt, existing=bad
+            )
+            self.assertIsNotNone(line, bad)
+            self.assertIn("unconfined", line)
+            self.assertNotIn("allowlist", line)
+        self.assertEqual(
+            SensorTrust.mode("opencode", "auto-edit", pkt, existing=""),
+            "allowlist",
+        )
+
+    def test_opencode_refused_config_wave_meta_and_warning(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-opencode-refused-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(
+            run_of(tmp, "init", "--mission", "m", "--phase", "explore").returncode, 0
+        )
+        pack = run_of(tmp, "pack", "--slice", "s", "--role", "explorer", "--child-id", "s1")
+        self.assertEqual(pack.returncode, 0, pack.stderr)
+        packet = pack.stdout.splitlines()[0].strip()
+        proc = run_of(
+            tmp, "spawn", "--adapter", "opencode", "--packet", packet, "--dry-run",
+            extra_env={"OPENCODE_CONFIG_CONTENT": "{bad json"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        meta = load_json(tmp / ".orderfield/waves/001/spawns/s1.json")
+        self.assertNotEqual(meta.get("sensor_trust"), "allowlist")
+        self.assertEqual(meta.get("sensor_trust"), "unconfined")
+        self.assertIn("unconfined", proc.stderr)
+        self.assertNotIn("sensor-trust allowlist", proc.stderr)
+
+    def test_opencode_spawn_env_injects_merged_permissions(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-opencode-env-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(
+            run_of(tmp, "init", "--mission", "m", "--phase", "explore").returncode, 0
+        )
+        pack = run_of(tmp, "pack", "--slice", "s", "--role", "explorer", "--child-id", "o1")
+        self.assertEqual(pack.returncode, 0, pack.stderr)
+        packet = pack.stdout.splitlines()[0].strip()
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        out = tmp / "env-dump.json"
+        write_script(
+            bindir / "opencode",
+            "#!/usr/bin/env python3\n"
+            "import json, os\n"
+            "from pathlib import Path\n"
+            "info = {k: os.environ.get(k) for k in (\n"
+            "    'OPENCODE_CONFIG_CONTENT', 'OPENCODE_DISABLE_FREE_MODELS')}\n"
+            f"Path({str(out)!r}).write_text(json.dumps(info), encoding='utf-8')\n",
+        )
+        (bindir / "opencode").chmod(0o755)
+        existing = json.dumps({
+            "theme": "dark",
+            "permissions": [{"action": "read", "resource": "*", "effect": "allow"}],
+        })
+        spawned = run_of(
+            tmp,
+            "spawn",
+            "--adapter",
+            "opencode",
+            "--packet",
+            packet,
+            extra_env={
+                "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+                "OPENCODE_CONFIG_CONTENT": existing,
+            },
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        dumped = load_json(out)
+        self.assertEqual(dumped["OPENCODE_DISABLE_FREE_MODELS"], "1")
+        config = json.loads(dumped["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(config["theme"], "dark")
+        rules = config["permissions"]
+        self.assertEqual(
+            rules[0], {"action": "read", "resource": "*", "effect": "allow"}
+        )
+        actions = [(r["action"], r["resource"], r["effect"]) for r in rules]
+        self.assertIn(("edit", "*", "deny"), actions)
+        self.assertIn(("edit", ".orderfield/work/scratch/o1/**", "allow"), actions)
+        self.assertIn(("shell", "*", "deny"), actions)
+        self.assertIn(("shell", "npm test *", "allow"), actions)
+        self.assertIn(("subagent", "*", "deny"), actions)
 
     def test_dry_run_records_sensor_meta(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-sensor-trust-"))

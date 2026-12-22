@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -17,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import of  # noqa: E402
 import of_adapters  # noqa: E402
 from of import field  # noqa: E402
 from of import cli  # noqa: E402
@@ -143,6 +145,38 @@ class SiblingFieldChildBinding(unittest.TestCase):
         self.assertEqual((tmp / "stdin.txt").read_text().strip(), "closed")
 
 
+class ReviewPackUnrelatedUnownedRequirement(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-review-unowned-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        subprocess.run(["git", "init", "-q", str(self.tmp)], check=True)
+        init = run_of(self.tmp, "init", "--mission", "m", "--phase", "build")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        added = run_of(
+            self.tmp, "spec", "--add", "FEAT-001", "--surface", "contract",
+            "--text", "t",
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+
+    def test_review_roles_pack_with_unrelated_unowned_requirement(self) -> None:
+        blocked = run_of(
+            self.tmp, "pack", "--slice", "implement", "--role", "implementer",
+            "--child-id", "imp1", "--owns-path", "app.py",
+        )
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("binding requirements are unowned", blocked.stderr)
+        for role, child in (("adversary", "adv1"), ("verifier", "ver1")):
+            packed = run_of(
+                self.tmp, "pack", "--slice", "fresh-context review of the wave residual",
+                "--role", role, "--child-id", child,
+            )
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            packet = json.loads(
+                (self.tmp / ".orderfield/waves/001/packets" / f"{child}.json").read_text()
+            )
+            self.assertEqual(packet["role"], role)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -251,3 +285,214 @@ class ApprovedDesignFixes(unittest.TestCase):
         self.assertNotIn("OF_LEARNINGS=", env_text)
         self.assertIn("OF_FIELD=", env_text)
         self.assertIn("OF_CHILD=e", env_text)
+
+
+class NestedFieldSpawnPulse(unittest.TestCase):
+    """PULSE-001: stream milestones land in the active nested field PULSE
+    and plain spawn prints readable progress while the child still runs."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="of-nested-pulse-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        subprocess.run(["git", "init", "-q", str(self.tmp)], check=True)
+        init = run_of(self.tmp, "init", "--mission", "m", "--phase", "explore")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        new = run_of(self.tmp, "new", "--mission", "nested")
+        self.assertEqual(new.returncode, 0, new.stderr)
+        self.fid = re.search(r"field\s+(ord_[0-9a-f]{8})", new.stdout).group(1)
+        self.home = self.tmp / ".orderfield" / "fields" / self.fid
+
+    def _pack(self, child: str) -> str:
+        packed = run_of(
+            self.tmp, "pack", "--slice", "map the nested stream",
+            "--role", "explorer", "--child-id", child,
+            env={"OF_FIELD": self.fid},
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        return packed.stdout.splitlines()[0].strip()
+
+    def _residual(self, packet: dict, child: str) -> dict:
+        result = self.home / "work" / "scratch" / child / "notes.md"
+        notes = "nested stream ok\n"
+        residual = {
+            "status": "done",
+            "result_ref": f".orderfield/work/scratch/{child}/notes.md",
+            "residual": {
+                "wants_to_change": [],
+                "evidence": of.CloseEvidence.attach(
+                    "nested stream",
+                    result,
+                    rollback=f"git checkout -- .orderfield/work/scratch/{child}/notes.md",
+                ),
+                "proposed_patch": None,
+            },
+            "metrics": {
+                "uncertainty": 0.1,
+                "divergence": 0.0,
+                "tool_failures": 0,
+                "novelty": False,
+            },
+        }
+        for key in of.PACKET_IDENTITY_FIELDS:
+            residual[key] = packet[key]
+        return residual
+
+    def _agent(self, child: str, events: list, *, gate: Path | None = None) -> Path:
+        result = self.home / "work" / "scratch" / child / "notes.md"
+        residual_path = self.home / "waves" / "001" / "residuals" / f"{child}.json"
+        residual_data = events[-1]
+        script = (
+            "#!/usr/bin/env python3\n"
+            "import json, sys, time\n"
+            "from pathlib import Path\n"
+            f"result = Path({str(result)!r})\n"
+            f"residual_path = Path({str(residual_path)!r})\n"
+            f"residual_data = json.loads({json.dumps(residual_data)!r})\n"
+            "result.parent.mkdir(parents=True, exist_ok=True)\n"
+            "residual_path.parent.mkdir(parents=True, exist_ok=True)\n"
+            "result.write_text('nested stream ok\\n', encoding='utf-8')\n"
+            f"for ev in {events!r}:\n"
+            "    print(json.dumps(ev))\n"
+            "    sys.stdout.flush()\n"
+        )
+        if gate is not None:
+            script += (
+                "while not Path(" + repr(str(gate)) + ").exists():\n"
+                "    time.sleep(0.02)\n"
+            )
+        script += "residual_path.write_text(json.dumps(residual_data), encoding='utf-8')\n"
+        path = self.tmp / f"agent-{child}.py"
+        path.write_text(script, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def _packet(self, child: str) -> tuple[str, dict]:
+        rel = self._pack(child)
+        packet = json.loads(
+            (self.tmp / rel.removeprefix("./")).read_text(encoding="utf-8")
+        )
+        return rel, packet
+
+    def test_nested_field_spawn_stream_milestones_write_active_field_pulse(self) -> None:
+        rel, packet = self._packet("s1")
+        result = self.home / "work" / "scratch" / "s1" / "notes.md"
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("nested stream ok\n", encoding="utf-8")
+        residual = self._residual(packet, "s1")
+        result.unlink()
+        events = [
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "tool_use", "name": "Read"}]},
+            },
+            {
+                "type": "item.started",
+                "item": {"type": "command_execution", "command": "pytest -q"},
+            },
+            residual,
+        ]
+        agent = self._agent("s1", events)
+        spawned = run_of(
+            self.tmp, "spawn", "--adapter", "generic", "--packet", rel,
+            env={"OF_FIELD": self.fid, "OF_AGENT": f"{sys.executable} {agent}"},
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertTrue(
+            (self.home / "waves" / "001" / "residuals" / "s1.json").is_file(),
+            spawned.stdout,
+        )
+        nested_pulse = self.home / "work" / "scratch" / "s1" / "PULSE"
+        self.assertTrue(nested_pulse.is_file(), spawned.stdout)
+        pulse = nested_pulse.read_text(encoding="utf-8")
+        self.assertIn("tool Read", pulse)
+        self.assertIn("cmd pytest -q", pulse)
+        legacy_pulse = self.tmp / ".orderfield" / "work" / "scratch" / "s1" / "PULSE"
+        self.assertFalse(legacy_pulse.exists(), "milestone leaked to legacy PULSE")
+
+    def test_plain_spawn_shows_progress_while_child_runs(self) -> None:
+        rel, packet = self._packet("p1")
+        result = self.home / "work" / "scratch" / "p1" / "notes.md"
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("nested stream ok\n", encoding="utf-8")
+        residual = self._residual(packet, "p1")
+        result.unlink()
+        gate = self.tmp / "release-agent"
+        events = [
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "tool_use", "name": "Read"}]},
+            },
+            residual,
+        ]
+        agent = self._agent("p1", events, gate=gate)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OF_")}
+        env["OF_NO_UPDATE_CHECK"] = "1"
+        env["OF_LEARNINGS"] = str(self.tmp / "learnings-cache.json")
+        env["OF_SPAWN_REGISTRY"] = str(self.tmp / "spawn-registry.json")
+        env["OF_FIELD"] = self.fid
+        env["OF_AGENT"] = f"{sys.executable} {agent}"
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "of.py"),
+             "spawn", "--adapter", "generic", "--packet", rel],
+            cwd=str(self.tmp), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env=env,
+        )
+        seen = threading.Event()
+        lines: list[str] = []
+
+        def read_stderr() -> None:
+            assert proc.stderr is not None
+            for line in proc.stderr:
+                lines.append(line)
+                if "tool Read" in line and "spawn progress" in line:
+                    seen.set()
+                    break
+
+        reader = threading.Thread(target=read_stderr, daemon=True)
+        reader.start()
+        try:
+            self.assertTrue(
+                seen.wait(15),
+                f"no readable progress while running; stderr={''.join(lines)!r}",
+            )
+            self.assertIsNone(proc.poll(), "progress must print before child exits")
+        finally:
+            gate.write_text("go", encoding="utf-8")
+            try:
+                out, _ = proc.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, _ = proc.communicate()
+        self.assertEqual(proc.returncode, 0, out + "".join(lines))
+        self.assertIn("tool Read", "".join(lines))
+        reader.join(timeout=2)
+
+    def test_json_spawn_keeps_spawn_progress_event_without_plain_prose(self) -> None:
+        rel, packet = self._packet("j1")
+        result = self.home / "work" / "scratch" / "j1" / "notes.md"
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("nested stream ok\n", encoding="utf-8")
+        residual = self._residual(packet, "j1")
+        result.unlink()
+        events = [
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "tool_use", "name": "Read"}]},
+            },
+            residual,
+        ]
+        agent = self._agent("j1", events)
+        spawned = run_of(
+            self.tmp, "--json", "spawn", "--adapter", "generic", "--packet", rel,
+            env={"OF_FIELD": self.fid, "OF_AGENT": f"{sys.executable} {agent}"},
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        parsed = [
+            json.loads(line)
+            for line in spawned.stderr.splitlines()
+            if line.strip()
+        ]
+        progress = [e for e in parsed if e.get("event") == "spawn_progress"]
+        self.assertTrue(progress, spawned.stderr)
+        self.assertIn("tool Read", progress[0]["message"])
+        self.assertNotIn("spawn progress", spawned.stderr)

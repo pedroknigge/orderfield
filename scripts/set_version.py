@@ -26,6 +26,7 @@ class Rule:
     pattern: re.Pattern[str]
     label: str
     all_matches: bool = False
+    optional: bool = False
 
 
 RULES: tuple[Rule, ...] = (
@@ -112,6 +113,12 @@ RULES: tuple[Rule, ...] = (
         "roadmap release line",
     ),
     Rule(
+        "docs/external-brief.md",
+        re.compile(r"(\*\*Status:\*\* Current line `)(?P<v>\d+\.\d+\.\d+)(`)"),
+        "external brief current line",
+        optional=True,
+    ),
+    Rule(
         "install.sh",
         re.compile(r'(DEFAULT_VERSION=")(?P<v>[^"]+)(")'),
         "install.sh DEFAULT_VERSION",
@@ -133,7 +140,10 @@ def _render(match: re.Match[str], version: str) -> str:
 
 
 def _rule_matches(rule: Rule, root: Path, version: str) -> list[re.Match[str]]:
-    text = _read(root / rule.path)
+    path = root / rule.path
+    if rule.optional and not path.is_file():
+        return []
+    text = _read(path)
     matches = list(rule.pattern.finditer(text))
     if not matches:
         raise SystemExit(
@@ -170,6 +180,8 @@ def stamp(root: Path, version: str, *, dry_run: bool = False) -> list[str]:
     changed: list[str] = []
     for rule in RULES:
         path = root / rule.path
+        if rule.optional and not path.is_file():
+            continue
         text = _read(path)
         matches = list(rule.pattern.finditer(text))
         if not matches:

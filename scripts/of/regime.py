@@ -2164,6 +2164,7 @@ class PlanIngress:
         *,
         source_file: str | Path | None = None,
         source_text: str | None = None,
+        overwrite_baseline: bool = False,
     ) -> dict[str, Any]:
         if order is None:
             try:
@@ -2204,7 +2205,7 @@ class PlanIngress:
                     continue
                 PlanIngress.pin_source(order, rel, sha256_text(body))
         if PlanIngress.pinned(order):
-            PlanIngress.write_baseline(root)
+            PlanIngress.write_baseline(root, overwrite=overwrite_baseline)
         doc = PlanIngress.document(root, order, source_file, text)
         doc["promoted"] = promoted
         return doc

@@ -139,6 +139,54 @@ class StreamJsonParse(unittest.TestCase):
             )
         )
 
+    def test_opencode_milestones_tool_and_cmd_without_noise(self) -> None:
+        self.assertEqual(
+            of.StreamJson.milestone({
+                "type": "tool_use",
+                "sessionID": "ses_1",
+                "part": {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {"status": "completed", "input": {"command": "pytest -q"}},
+                },
+            }),
+            "cmd pytest -q",
+        )
+        self.assertEqual(
+            of.StreamJson.milestone({
+                "type": "tool_use",
+                "part": {
+                    "type": "tool",
+                    "tool": "read",
+                    "state": {"status": "completed", "input": {"path": "/tmp/app.py"}},
+                },
+            }),
+            "tool read app.py",
+        )
+        self.assertEqual(
+            of.StreamJson.milestone({
+                "type": "tool_use",
+                "part": {"type": "tool", "tool": "edit", "state": {"input": {}}},
+            }),
+            "tool edit",
+        )
+        for part in (
+            {"type": "step-start"},
+            {"type": "step-finish"},
+            {"type": "text", "text": "hello"},
+            {"type": "patch", "path": "app.py"},
+            {"type": "snapshot", "id": "snap_1"},
+        ):
+            self.assertIsNone(of.StreamJson.milestone({
+                "type": part["type"].replace("-", "_"), "part": part,
+            }))
+        for event_type in ("step_start", "step_finish"):
+            self.assertIsNone(of.StreamJson.milestone({"type": event_type}))
+        self.assertIsNone(of.StreamJson.milestone({
+            "type": "message.updated",
+            "message": {"id": "msg_1", "role": "assistant"},
+        }))
+
     def test_residual_from_result_string_and_object(self) -> None:
         body = {
             "status": "done",
@@ -279,6 +327,107 @@ class StreamJsonSpawn(unittest.TestCase):
         self.assertIn("tool Read", pulse)
         self.assertIn("cmd pytest -q", pulse)
         self.assertNotIn("stream residual", pulse)
+
+    def test_spawn_opencode_ndjson_feeds_pulse_and_progress(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-opencode-stream-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(
+            run_of(tmp, "init", "--mission", "opencode pulse", "--phase", "explore").returncode,
+            0,
+        )
+        packed = run_of(
+            tmp, "pack", "--slice", "map opencode", "--role", "explorer",
+            "--child-id", "o1",
+        )
+        self.assertEqual(packed.returncode, 0, packed.stderr)
+        packet = json.loads(
+            (tmp / ".orderfield/waves/001/packets/o1.json").read_text(encoding="utf-8")
+        )
+        result = tmp / ".orderfield/work/scratch/o1/notes.md"
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("opencode ok\n", encoding="utf-8")
+        residual = {
+            "status": "done",
+            "result_ref": ".orderfield/work/scratch/o1/notes.md",
+            "residual": {
+                "wants_to_change": [],
+                "evidence": of.CloseEvidence.attach(
+                    "opencode residual",
+                    result,
+                    rollback="git checkout -- .orderfield/work/scratch/o1/notes.md",
+                ),
+                "proposed_patch": None,
+            },
+            "metrics": {
+                "uncertainty": 0.1,
+                "divergence": 0.0,
+                "tool_failures": 0,
+                "novelty": False,
+            },
+        }
+        for key in of.PACKET_IDENTITY_FIELDS:
+            residual[key] = packet[key]
+        events = [
+            {
+                "type": "step_start",
+                "sessionID": "ses_open",
+                "part": {"type": "step-start"},
+            },
+            {
+                "type": "tool_use",
+                "sessionID": "ses_open",
+                "part": {
+                    "type": "tool",
+                    "tool": "bash",
+                    "state": {"status": "completed", "input": {"command": "pytest -q"}},
+                },
+            },
+            {
+                "type": "tool_use",
+                "sessionID": "ses_open",
+                "part": {
+                    "type": "tool",
+                    "tool": "read",
+                    "state": {"status": "completed", "input": {"path": "app.py"}},
+                },
+            },
+            {"type": "step_finish", "part": {"type": "step-finish"}},
+            residual,
+        ]
+        notes = result.read_text(encoding="utf-8")
+        result.unlink()
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        opencode = bindir / "opencode"
+        opencode.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json\n"
+            "from pathlib import Path\n"
+            f"Path({str(result)!r}).write_text({notes!r}, encoding='utf-8')\n"
+            f"for ev in {events!r}:\n"
+            "    print(json.dumps(ev))\n",
+            encoding="utf-8",
+        )
+        opencode.chmod(0o755)
+        spawned = run_of(
+            tmp,
+            "spawn",
+            "--adapter",
+            "opencode",
+            "--packet",
+            ".orderfield/waves/001/packets/o1.json",
+            extra_env={"PATH": str(bindir) + os.pathsep + os.environ.get("PATH", "")},
+        )
+        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertTrue(
+            (tmp / ".orderfield/waves/001/residuals/o1.json").is_file(), spawned.stdout
+        )
+        pulse = (tmp / ".orderfield/work/scratch/o1/PULSE").read_text(encoding="utf-8")
+        self.assertIn("cmd pytest -q", pulse)
+        self.assertIn("tool read app.py", pulse)
+        self.assertNotIn("step start", pulse)
+        self.assertNotIn("step finish", pulse)
+        self.assertIn("spawn progress o1: cmd pytest -q", spawned.stderr)
 
 
 class GrokAdapterSpawn(unittest.TestCase):

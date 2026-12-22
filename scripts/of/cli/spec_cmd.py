@@ -11,7 +11,6 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1263,6 +1262,7 @@ class ReviewWitness:
 
     DIR = "review"
     V = 1
+    ATTEMPT_KEY = "attempt_id"
     NO_WITNESS = "no witness"
     CLAIM = "no open findings"
     UNDECIDED_EXIT = 3
@@ -1478,48 +1478,110 @@ class ReviewWitness:
         return False
 
     @staticmethod
-    def _new_attempt(root: Path, packet: dict[str, Any], path: Path) -> bool:
-        """A spawn of this packet began after the witness was written.
+    def _spawn_snapshot(
+        spawn: dict[str, Any] | None, *, completed: bool = False
+    ) -> dict[str, Any] | None:
+        """A real spawn review_start snapshot, never a failed/dry-run record."""
+        if not isinstance(spawn, dict) or spawn.get("dry_run"):
+            return None
+        if str(spawn.get("outcome") or "") in {
+            "missing_binary", "error", "nonzero_exit", "residual_invalid",
+            "interrupted", "done_without_residual", "quota_exhausted",
+        }:
+            return None
+        snapshot = SpawnRecord.review_snapshot(spawn)
+        if not isinstance(snapshot, dict):
+            return None
+        if completed and snapshot.get("completed") is not True:
+            return None
+        return snapshot
+
+    @staticmethod
+    def _refresh_snapshot(
+        spawn: dict[str, Any] | None, rec: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        snapshot = ReviewWitness._spawn_snapshot(spawn, completed=True)
+        if snapshot is None:
+            return None
+        failed = (
+            isinstance(spawn, dict)
+            and (spawn.get("ok") is False
+                 or str(spawn.get("outcome") or "") == "timeout")
+        )
+        if failed:
+            # A failed attempt may restamp its prior binding, never new bytes.
+            for key in ("head", "tree", "paths", "checkout"):
+                if snapshot.get(key) != rec.get(key):
+                    return None
+        return snapshot
+
+    @staticmethod
+    def _new_attempt(
+        root: Path,
+        packet: dict[str, Any],
+        path: Path,
+        rec: dict[str, Any] | None = None,
+        spawn: dict[str, Any] | None = None,
+    ) -> bool:
+        """A new spawn attempt of this packet began after the witness was bound.
 
         Only a real new review attempt may refresh a stale witness; a bare
         ``stamp``/recollect call keeps it (leaders cannot silently launder a
-        stale witness).
+        stale witness). The spawn ``attempt_id`` distinguishes same-second
+        attempts even when ``started_at`` is preserved. No timestamp fallback:
+        a failed/dry-run record without a completed ``review_start`` is not a
+        new review attempt.
         """
-        spawn = SpawnRecord.load(root, packet) or {}
-        started = str(spawn.get("started_at") or "").strip()
-        if not started:
-            return False
-        try:
-            began = datetime.fromisoformat(started.replace("Z", "+00:00"))
-            written = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
-        except (OSError, ValueError):
-            return False
-        return began > written
+        if spawn is None:
+            spawn = SpawnRecord.load(root, packet) or {}
+        if rec is None:
+            rec = _read_json_object(path)
+        rec = rec if isinstance(rec, dict) else {}
+        token = str(spawn.get(ReviewWitness.ATTEMPT_KEY) or "").strip()
+        bound = str(rec.get(ReviewWitness.ATTEMPT_KEY) or "").strip()
+        if token and bound:
+            return token != bound
+        review = spawn.get("review_start")
+        if isinstance(review, dict):
+            for key in ("head", "tree", "paths", "checkout"):
+                if key in review and review.get(key) != rec.get(key):
+                    return True
+            if token and not bound and review.get("completed") is True:
+                return True
+        return False
 
     @staticmethod
     def stamp(root: Path, packet: dict[str, Any]) -> None:
         role = str(packet.get("role") or "")
         if role not in ReviewAttackers.REVIEW:
             return
+        spawn = SpawnRecord.load(root, packet) or {}
         path = ReviewWitness.path(root, packet)
         if path.is_file():
             rec = _read_json_object(path)
+            snapshot = (
+                ReviewWitness._refresh_snapshot(spawn, rec)
+                if isinstance(rec, dict)
+                else None
+            )
             if not (
                 isinstance(rec, dict)
-                and ReviewWitness._new_attempt(root, packet, path)
+                and snapshot is not None
+                and ReviewWitness._new_attempt(root, packet, path, rec, spawn)
                 and ReviewWitness._rec_stale(root, packet, rec)
             ):
                 # Keep the bound witness: a stale one is refreshed only by a
-                # NEW review attempt whose echo proves the bytes moved.
+                # NEW completed review_start snapshot. Failed/dry-run records
+                # never refresh it with current bytes.
                 return
-        spawn = SpawnRecord.load(root, packet) or {}
-        if SpawnRecord.review_pending(spawn):
-            # Collect can race the launcher's exit. Stamp on the settled collect.
-            return
-        snapshot = SpawnRecord.review_snapshot(spawn)
-        if snapshot is None:
-            # Handoffs, including one after a spawn without output, report as before.
-            snapshot = ReviewWitness.snapshot(root, packet, root)
+        else:
+            if SpawnRecord.review_pending(spawn):
+                # Collect can race the launcher's exit. Stamp on the settled collect.
+                return
+            snapshot = SpawnRecord.review_snapshot(spawn)
+            if snapshot is None:
+                # Handoffs, including one after a spawn without output, report as before.
+                snapshot = ReviewWitness.snapshot(root, packet, root)
         rec = {
             "v": ReviewWitness.V,
             "child_id": str(packet.get("child_id") or ""),
@@ -1527,6 +1589,9 @@ class ReviewWitness:
             "wave": int(packet.get("wave") or 1),
             **snapshot,
         }
+        token = str(spawn.get(ReviewWitness.ATTEMPT_KEY) or "").strip()
+        if token:
+            rec[ReviewWitness.ATTEMPT_KEY] = token
         path.parent.mkdir(parents=True, exist_ok=True)
         dump_json(path, rec, skip_dir_fsync=True)
 
@@ -1612,10 +1677,12 @@ class ReviewWitness:
                     continue
                 bucket = ReviewAttackers.bucket(data)
                 evidence = ReviewAttackers.evidence_text(data)
+                terminal = True
                 if ReviewWitness.bare(data, bucket):
                     claims.append(ReviewWitness.claim(child, role, int(wave)))
                 else:
                     finding_state = ReviewWitness.state(bucket, evidence)
+                    terminal = finding_state != "open"
                     findings.append(
                         {
                             "child_id": child,
@@ -1625,7 +1692,7 @@ class ReviewWitness:
                             "state": finding_state,
                         }
                     )
-                    if finding_state != "open":
+                    if terminal:
                         claims.append(ReviewWitness.claim(child, role, int(wave)))
                 rec = ReviewWitness._bound_record(root, packet)
                 if rec is None:
@@ -1634,7 +1701,8 @@ class ReviewWitness:
                 if rec.get("checkout"):
                     row["checkout"] = rec["checkout"]
                 independent = (bool(rec.get("checkout")) and rec.get("completed") is True
-                               and data.get("status") == "done" and not packet.get("owns_paths"))
+                               and data.get("status") == "done" and not packet.get("owns_paths")
+                               and terminal)
                 sources[int(wave), child] = independent, ReviewScope.publication_paths(
                     root, packet.get("review_scope") or {}
                 )

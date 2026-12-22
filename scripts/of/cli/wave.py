@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import errno
 import json
 import os
@@ -776,11 +777,20 @@ def run_child(
             except OSError:
                 pass
 
+    # ContextVars (active field home binding) are thread-local by default;
+    # copy the launcher's context so stream milestones append to the bound
+    # field's physical PULSE, not the legacy top-level scratch.
+    ctx_out = contextvars.copy_context()
+    ctx_err = contextvars.copy_context()
     t_out = threading.Thread(
-        target=_read, args=(proc.stdout, out_chunks, on_stdout_line), daemon=True
+        target=ctx_out.run,
+        args=(_read, proc.stdout, out_chunks, on_stdout_line),
+        daemon=True,
     )
     t_err = threading.Thread(
-        target=_read, args=(proc.stderr, err_chunks, None), daemon=True
+        target=ctx_err.run,
+        args=(_read, proc.stderr, err_chunks, None),
+        daemon=True,
     )
     t_out.start()
     t_err.start()
@@ -990,7 +1000,9 @@ def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
     )
     # Continuation: a child that already owns a binding ID may pack again
     # without claiming a new one. A child that owns nothing still must.
-    if not owns and unowned_ids and not already_owns:
+    if not owns and unowned_ids and not already_owns and (
+        str(args.role) not in ReviewScope.REVIEW_ROLES
+    ):
         die(
             "binding requirements are unowned; "
             "of pack --owns-requirement ID (repeatable). "
@@ -1430,7 +1442,13 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     wave = packet.get("wave") or state["wave"]
     profile = resolve_trust_profile()
     speak_warning(WriteFloor.UNSUPPORTED_KIND, WriteFloor.speak_line(adapter, profile))
-    speak_warning(SensorTrust.KIND, SensorTrust.speak_line(adapter, profile, packet))
+    speak_warning(
+        SensorTrust.KIND,
+        SensorTrust.speak_line(
+            adapter, profile, packet,
+            existing=os.environ.get(SensorTrust.OPENCODE_ENV),
+        ),
+    )
     speak_warning(WriteFloor.HOST_KIND, WriteFloor.host_advisory(adapter, root))
     if (
         profile == "conservative"
@@ -1666,7 +1684,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
                 prior_review = SpawnRecord.review_snapshot(prior_data)
                 if isinstance(prior_data.get(OwnedWrite.DIGEST_KEY), dict):
                     owned_baseline = prior_data[OwnedWrite.DIGEST_KEY]
-                if prior_data.get("started_at"):
+                if args.dry_run and prior_data.get("started_at"):
                     initial_started = prior_data["started_at"]
                 # A prior attempt of the SAME child may have minted a session
                 # the kernel harvested from its stdout (timeout kill). The
@@ -1694,6 +1712,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         "packet": str(Path(args.packet)),
         "residual": residual_rel,
         "started_at": initial_started,
+        "attempt_id": uuid.uuid4().hex,
         "dry_run": bool(args.dry_run),
         "trust": profile,
         "env_mode": env_mode,
@@ -1704,7 +1723,10 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         meta["force_reason"] = force_reason.strip()
     WriteFloor.apply_meta(meta, adapter, profile)
     OperatorAction.apply_meta(meta)
-    sensor_mode = SensorTrust.mode(adapter, profile, packet)
+    sensor_mode = SensorTrust.mode(
+        adapter, profile, packet,
+        existing=os.environ.get(SensorTrust.OPENCODE_ENV),
+    )
     if sensor_mode:
         meta[SensorTrust.KIND] = sensor_mode
     model_name = AdapterHints.spawn_model(adapter, packet)
@@ -1857,7 +1879,18 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     # reads OF_FIELD, so a sibling-field child running `of spec ...` would
     # otherwise hit the roster and exit 2.
     child_env = spawn_env(adapter)
-    child_env.update(SensorTrust.env(adapter, profile, packet, sensor_writes))
+    sensor_env = SensorTrust.env(
+        adapter,
+        profile,
+        packet,
+        sensor_writes,
+        existing=child_env.get(SensorTrust.OPENCODE_ENV),
+    )
+    for key, value in sensor_env.items():
+        if value is None:
+            child_env.pop(key, None)
+        else:
+            child_env[key] = value
     child_env[OF_FIELD_ENV] = str(order["id"])
     child_env[OF_CHILD_ENV] = str(child_id)
     # A harness with an isolated HOME still shares its launcher's registry.
@@ -1868,9 +1901,15 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         if scratch_rel
         else None
     )
+    prior_home = child_env.get("HOME") or child_env.get("USERPROFILE")
     applied_mcp = HostMcp.apply(
         adapter, child_env, scratch_abs, parent=os.environ
     )
+    mcp_overlay = None
+    if applied_mcp == HostMcp.ISOLATE:
+        now_home = child_env.get("HOME")
+        if now_home and now_home != prior_home:
+            mcp_overlay = now_home
     if applied_mcp != mcp_mode:
         meta["mcp_mode"] = applied_mcp
     from of.cli.ops import PulseProgress
@@ -1895,14 +1934,21 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             PulseProgress.append(root, packet, note)
             if note != last_progress:
                 last_progress = note
+                message = bounded_warning_message(note)
                 emit_event(
                     "spawn_progress",
                     child_id=child_id,
                     wave=int(wave),
                     kind="milestone",
-                    message=bounded_warning_message(note),
+                    message=message,
                     ok=True,
                 )
+                if not json_events_enabled():
+                    print(
+                        f"spawn progress {child_id}: {message}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
 
     review_start = None
     if "review_start" in meta:
@@ -1927,9 +1973,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             ),
         )
     except FileNotFoundError:
+        HostMcp.cleanup(mcp_overlay)
         write_log("", f"binary not found: {argv[0]}")
         fail("missing_binary", f"binary not found for adapter={adapter}", exit=None)
     except subprocess.TimeoutExpired as exc:
+        HostMcp.cleanup(mcp_overlay)
         write_log(exc.stdout, exc.stderr)
         SpawnResidual.write(
             SpawnResidual.payload(last_residual, exc.output or exc.stdout),
@@ -2000,14 +2048,18 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             exit=getattr(exc, "returncode", None),
         )
     except KeyboardInterrupt:
+        HostMcp.cleanup(mcp_overlay)
         finalize("interrupted", ok=False)
         raise
     except SystemExit:
+        HostMcp.cleanup(mcp_overlay)
         finalize("error", ok=False)
         raise
     except Exception as exc:  # PermissionError, ENOEXEC, E2BIG, OSError ...
+        HostMcp.cleanup(mcp_overlay)
         write_log("", f"{exc.__class__.__name__}: {exc}")
         fail("error", f"spawn failed for adapter={adapter}: {exc.__class__.__name__}: {exc}")
+    HostMcp.cleanup(mcp_overlay)
     write_log(proc.stdout, proc.stderr)
     if proc.returncode != 0:
         emit_wave_warning(

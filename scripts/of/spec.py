@@ -839,8 +839,25 @@ def archive_previous_field(root: Path, target: Path) -> None:
     if waves.is_dir() and any(waves.iterdir()):
         waves.rename(dest)
         moved = True
-    for name in ("SPEC.md", "REQUIREMENTS.json", "ingest.md"):
-        src = target / name
+    sources: list[tuple[Path, str]] = [
+        (target / name, name)
+        for name in (
+            "SPEC.md",
+            "REQUIREMENTS.json",
+            "ingest.md",
+            "plan-baseline.json",
+        )
+    ]
+    sources.append((of_dir(root) / "plan-source.md", "plan-source.md"))
+    seen_src: set[Path] = set()
+    for src, name in sources:
+        try:
+            key = src.resolve()
+        except (OSError, RuntimeError):
+            key = src
+        if key in seen_src:
+            continue
+        seen_src.add(key)
         if src.exists():
             dest.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest / name))

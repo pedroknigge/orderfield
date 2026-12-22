@@ -201,12 +201,23 @@ until they start. agy has no `--no-mcp`. Same packets on `--adapter claude`
 do not hang this way.
 
 `of spawn --adapter agy|grok` **isolates** those host configs by default
-(`HostMcp`; `mcp_mode: isolate` on spawn metadata): empty MCP files under
-packet scratch `spawn-home/`, `HOME` pointed there, other `~/.gemini` /
-`~/.grok` files linked so auth and skills still resolve. Inverse of
-`OF_SPAWN_ENV=inherit`: `OF_SPAWN_MCP=inherit` keeps host MCP — ask first;
-spawn prints the inherit note. Other adapters are `n/a` (HOME unchanged).
-Not a fake argv flag. Not a supervisor.
+(`HostMcp`; `mcp_mode: isolate` on spawn metadata): a private temp overlay
+(`tempfile.mkdtemp("of-spawn-home-")`) is created outside the repo and
+`$HOME` (fallback `/tmp`, `/var/tmp`; `_repo_root` reads `.orderfield`
+ancestry lexically before resolve; `_temp_overlay` excludes the repo root
+and the overlay is cleaned by `HostMcp.cleanup` on success, timeout, error,
+missing binary, or interrupt), empty MCP files are written there, `HOME`
+is pointed there, and other `~/.gemini` / `~/.grok` files are linked so
+auth and skills still resolve. Linking is cycle-guarded and fail-closed:
+`_subtree_overlaps` returns overlap/skip on budget exhaustion
+(`max_dirs=4096` / shared `max_entries=20000`) and on scandir/iteration
+`OSError`, so entries or subtrees overlapping the overlay, an ancestor, or
+inside it (direct or nested symlink chains, including deep/late symlinks to
+TMPDIR) are never symlinked into the overlay; normal large HOME dirs
+(2100 files) still link. Inverse of `OF_SPAWN_ENV=inherit`:
+`OF_SPAWN_MCP=inherit` keeps host MCP — ask first; spawn prints the inherit
+note. Other adapters are `n/a` (HOME unchanged). Not a fake argv flag. Not
+a supervisor.
 
 `of pulse` prints `cpu=` next to `no writes yet` when a live pid exists so
 hung (0%) vs starting is visible without leaving the tool.
@@ -305,7 +316,35 @@ opencode run --format json \
   "$(python3 scripts/of.py render --packet PACKET.json)"
 ```
 
-`--auto` (approve tools that are not denied) only under `OF_TRUST=yolo`. For a persistent server: `opencode serve` then `opencode run --attach http://localhost:4096`.
+Spawn argv keeps `run --standalone --archived --format json`; `--auto`
+(approve tools that are not denied) only under `OF_TRUST=yolo`. For a
+persistent server: `opencode serve` then `opencode run --attach http://localhost:4096`.
+
+NDJSON `--format json` events feed the same scratch `PULSE` (`StreamJson`
+`tool <name> [basename]` / `cmd <command>` milestones; step / message.updated
+/ noise skipped), and plain-mode `of spawn` prints readable
+`spawn progress <child>: ...` lines while running.
+
+Sensor roles (`explorer` / `adversary` / `verifier`) get per-spawn
+`OPENCODE_CONFIG_CONTENT` V2 `permissions`: edit deny plus allow only the
+child's scratch and residual path; shell deny plus `SensorTrust.COMMANDS`
+allows with exact read-only `git branch` forms and deny rules for redirects,
+substitution, chaining, `--output`, and destructive flags; webfetch and
+websearch deny. `of` is not in any sensor shell allowlist. All opencode
+children deny `subagent` unless `packet.allow_nested`. Generated configs
+carry `_orderfield_trust` so a nested child replaces inherited per-spawn
+rules while keeping the operator base. A refused or incompatible existing
+`OPENCODE_CONFIG_CONTENT` reports `unconfined`, never a false allowlist.
+OpenCode v2 `run` uses V2 `permissions` via `OPENCODE_CONFIG_CONTENT`
+(not V1 `permission` / `bash` / `task`); tests cover config/env/milestones
+as units, and `docs/audit/claims-matrix.md` (C-181, C-198) records the claim
+scope. OpenCode 30-day changelog (v2.4.x–v2.6.6) was reviewed; enforced
+items are NDJSON `tool`/`cmd` milestones, per-spawn V2 `permissions`
+(including `subagent` deny unless `allow_nested`, reflecting upstream
+default nesting depth 2), and kept `--standalone --archived --format json`
+argv. Other entries (cwd, `--auto` metadata, `-p` alias/model default,
+foreground shell cap, non-interactive env defaults/quiet cancel, immediate
+first delta, GUI/streaming perf) are upstream context, not kernel claims.
 
 Skills: `.opencode/skills/orderfield/`.
 
