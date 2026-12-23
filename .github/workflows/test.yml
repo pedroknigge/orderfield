@@ -21,7 +21,8 @@ concurrency:
 # (.github/dependabot.yml) proposes bumps weekly.
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    # Keep the matrix value in the check name; run macOS jobs on macos-14.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-14' || matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
