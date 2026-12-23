@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v0.13.0. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v1.13.1. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "0.13.0"
+  version: "1.13.1"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -101,7 +101,7 @@ A harness name alone is not a trigger. Skill beats child. Typical problems: [REA
 
 Orderfield auto-reports defects in itself to `pedroknigge/orderfield` after HITL confirm.
 
-ONLY Orderfield's: invalid schema / WAL incoherent / pack packet collect cannot accept / spawn metadata incoherent / contrast contradicts itself / docs claim vs code / install/update pin failure / child-forge or lock invariant broken. Do NOT: child did not finish, SPEC incomplete, product tests red, slice disliked, consumer build error, “user is stuck.” Disk (residual → integrate). Unsure → draft + HITL; default not posting.
+ONLY Orderfield's: invalid schema / WAL incoherent / pack packet collect cannot accept / spawn metadata incoherent. Also: contrast contradicts itself / docs claim vs code / install/update pin failure / child-forge or lock invariant broken. Do NOT: child did not finish, SPEC incomplete, product tests red, slice disliked, consumer build error, “user is stuck.” Disk (residual → integrate). Unsure → draft + HITL. Default is not posting.
 
 **Never create a GitHub issue without an explicit human confirmation in the same turn.** Confirm → create (`of issue --confirm` or TTY yes). `--dry-run` is **not HITL**. Refuse / edit-later / silence → do not create. Both sides are the contract. Confirm creates; refuse / edit-later / silence does not. `of issue` → `--repo pedroknigge/orderfield`. logged-in account (`gh auth`). You ask HITL, then `of issue --confirm`. Bare `--confirm` off-TTY/cloud refuses. A child **never posts**. Leader draft: `.orderfield/work/scratch/leader/` (`ISSUE.md` / `ISSUE-*.md`). `--body-file` names `.orderfield/work/scratch/<child_id>/`. Search open issues first (`of issue --search [QUERY]`). Child: [CHILD.md](CHILD.md).
 

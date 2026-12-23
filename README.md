@@ -13,19 +13,19 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v0.13.0</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v1.13.1</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.13.0-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-1.13.1-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v0.13.0**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v1.13.1**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v0.13.0 bash install.sh --global --from-release
+ORDERFIELD_REF=v1.13.1 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
@@ -49,7 +49,7 @@ Python 3.11+ stdlib. Public JSON schemas. A lock. Tests. No pip. Same ORDER if y
 | Chat compacted, or the session died | The contract remains under `.orderfield/`. |
 | A markdown plan anyone can edit after `/clear` | Persistence is not authority. Only the leader / `of patch` may change ORDER. Children write residuals. |
 
-Work that will not survive one chat (long steps, a mid-run gap, a model switch, colliding writers, or a public claim that must be proven) is when to reach for `/orderfield` or `/of`.
+Reach for `/orderfield` or `/of` when work will not survive one chat. Examples: long steps, a mid-run gap, a model switch, colliding writers, or a public claim that must be proven.
 
 ## When NOT to use OF
 
@@ -70,7 +70,7 @@ If `.orderfield/` already exists (nested fields too), `of resume` — do not re-
 - A budget cut hands off on disk: `of handoff` writes the packet, `of resume` continues from `.orderfield/`, and the old chat is not replayed.
 - A mid-run error becomes an amend, a patch, or a residual, and the next packet already carries it.
 - Close is proof: `of close --checklist` (contrast + residual empty), then `of close` writes `spec_closed`, `done_when_closed`, and `CLOSE.json` together. Flying (residual MISSING) is not closed. Tests passing is not the close. Production checklist language is those verbs (`checklist → of contrast` / `of close` / residual). Not a second checklist. RFC: [docs/close-is-proof.md](docs/close-is-proof.md).
-- A child residual cannot replace the mission, the phase, or the constraint list, and cannot append to them either: a residual `constraints+` / `done_when+` is a field residual (`escalate_up`, spawn blocked) that only the leader's `of patch` applies.
+- A child residual cannot replace the mission, the phase, or the constraint list. It cannot append to them either. A residual `constraints+` / `done_when+` is a field residual (`escalate_up`, spawn blocked) that only the leader's `of patch` applies.
 - Two writers on one mission have exclusive owners (requirement or path).
 
 Documented first close (CI extracts the block): [First close](#first-close). One sitting wrapper: [docs/demo/mortal-install.md](docs/demo/mortal-install.md).
@@ -86,7 +86,7 @@ Orderfield auto-reports defects in itself to `pedroknigge/orderfield` after HITL
 
 - Query `of models --adapter HARNESS --json` before any model recommendation. Codex and Claude expose protocol metadata; Grok, Cursor, agy and opencode use CLI list commands. Missing/unsupported/error stays explicit. Consult the [model catalog](docs/model-catalog.md) for supplemental prices with `last_checked` (new prices unknown), then propose a cheap vs frontier split in chat. You confirm. Then it writes hints. It does not switch a model on its own. Before fan-out on a big task, read `headroom` and `roster` on `of models --headroom --json` (opt-in: a probe may spend a turn; smallest-window margin, then earliest reset). `sin dato` never blocks. The leader reads it; the user does not run it.
 - Ask same-harness vs multi-harness mix. You confirm. The same-harness name is the `session:` line from `of detect` (this chat’s CLI). `session: unknown` asks which CLI this chat is. It does not copy an example name. Same-harness roles stay on `of patch --harness` that name. Mix uses `of doctor` + `of detect` (present / missing / PATH≠auth), then `of pack` / `of spawn`. It does not invent a mix or a login.
-- **Must ask** once: "At the end, run fresh-context adversary + verifier (both)?" Default both. Store `of patch --evaluator-consent yes|no` (`ORDER.evaluator_consent`). Do not pack/spawn. Stored yes → after each wave settle pack+spawn both `--role adversary` and `--role verifier` on that wave residual before next-wave (fresh-context review packet; two packs / two children; neither wrote the slice). Never silent. Stored no → skip review; contrast → `of close --checklist`. Missing key → evaluator unset on Small. A ContractSurface field (Large) with missing consent HOLDs next-wave for the review pack. After close, ask `of learn` (project + OF), not the review-role ask. Self-praise is not review. Not a new close gate.
+- **Must ask** once: "At the end, run fresh-context adversary + verifier (both)?" Default both. Store `of patch --evaluator-consent yes|no` (`ORDER.evaluator_consent`). Do not pack/spawn. Stored yes → after each wave settle pack+spawn both `--role adversary` and `--role verifier` on that wave residual before next-wave. Use a fresh-context review packet: two packs, two children, and neither wrote the slice. Never silent. Stored no → skip review; contrast → `of close --checklist`. Missing key → evaluator unset on Small. A ContractSurface field (Large) with missing consent HOLDs next-wave for the review pack. After close, ask `of learn` (project + OF), not the review-role ask. Self-praise is not review. Not a new close gate.
 - Same beat: **must ask** once for agent-band `1-4` / `5-10` / `10-50` + optional multi-model; store `of patch --agent-band` / `--multi-model`. That store sets `caps.max_children` to 4, 10, or 50. Children default medium. Do not re-ask each wave. Host RAM suggests a band (`of doctor` `ram_total_gb`); the suggestion is not the cap until stored.
 - **Must ask** once: "What measurable outcome closes this, beyond the ticket?" `outcome: main CI green and install.sh --from-release verifies` — not "merge the PR". Children never rewrite it. Not a close gate. Not a new ORDER key.
 - Write `docs/plans/<owner>/sources.md` (SourcesList: tool + path or command) and pack one explorer first. The explorer proposes packs. You do not route tickets. Small fields skip this. Walk: [docs/demo/sources-triage.md](docs/demo/sources-triage.md).
@@ -108,7 +108,7 @@ The plan absorbs three kinds of change and keeps its shape:
 
 Children propose. Only the leader writes mission. Amendments are dated and auditable.
 
-Two unrelated missions in the same working tree are sibling fields. `of new` opens another field (an unrelated epic). `of new --parent` opens a phase of the bound epic; `of close` returns ACTIVE (not `of merge`). Same product on this ORDER: `of patch` / `of spec --amend`. `of fields` marks `.orderfield/ACTIVE` with `*` (`of fields --json` is the dashboard object). `of resume` with several unmatched open fields prints a roster (exit 2) — pick `--field` / `OF_FIELD`. The kernel does not prompt. It does not lock product files.
+Two unrelated missions in the same working tree are sibling fields. `of new` opens another field (an unrelated epic). `of new --parent` opens a phase of the bound epic; `of close` returns ACTIVE (not `of merge`). Same product on this ORDER: `of patch` / `of spec --amend`. `of fields` marks `.orderfield/ACTIVE` with `*` (`of fields --json` is the dashboard object). `of resume` with multiple unmatched open fields prints a roster (exit 2) — pick `--field` / `OF_FIELD`. The kernel does not prompt. It does not lock product files.
 
 ---
 
@@ -133,15 +133,15 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v0.13.0 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v1.13.1 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project
 ```
 
-Literal project install is safe from the checkout root: the installer canonicalizes the base, snapshots the source outside the destination, avoids recursive `.agents` copies, and creates an absolute project-local `.local/bin/of` target.
+Literal project install is safe from the checkout root. The installer canonicalizes the base and snapshots the source outside the destination. It avoids recursive `.agents` copies and creates an absolute project-local `.local/bin/of` target.
 
-`install.sh --global` also installs `~/.local/bin/of` → the **installed** skill copy (`~/.agents/skills/orderfield/scripts/of.py`). Ensure `~/.local/bin` is on your `PATH`. Do not point `of` at a disposable checkout; that breaks reference-load for `CHILD.md`.
+`install.sh --global` also installs `~/.local/bin/of` → the **installed** skill copy (`~/.agents/skills/orderfield/scripts/of.py`). Check that `~/.local/bin` is on your `PATH`. Do not point `of` at a disposable checkout; that breaks reference-load for `CHILD.md`.
 
 Python 3.11+ (3.9 and 3.10 are end-of-life; `scripts/of.py` refuses older interpreters with one line). No pip packages.
 
@@ -218,7 +218,7 @@ of close       # refused until contrast is RESOLVED and residual is empty
 of status
 ```
 
-`tests/test_quickstart.py` extracts this block from the README and runs it from a fresh temp directory; every command must exit 0, so the loop cannot drift from the kernel.
+`tests/test_quickstart.py` extracts this block from the README and runs it from a fresh temp directory. Every command must exit 0, so the loop cannot drift from the kernel.
 
 90-second demo of the amnesia + threshold residual case: [docs/demo/README.md](docs/demo/README.md).
 
@@ -226,9 +226,9 @@ Returning session: `of resume` first (ORDER exists → continue in-flight; do **
 
 `of resume` prints `next`. With binding requirements, a red check (`.orderfield/checks/<id>.json` with `"pass": true`) stays on the same child until that file is green. Two red waves on that id escalate (`spawn_blocked`) instead of opening a sibling. After `of patch` bumps the rev, the same child is retried. Every active requirement green prints `STOP`. No requirements: the legal next stands.
 
-While a wave flies: `of pulse` (or `of pulse --watch`) is a read-only activity heuristic. `of pulse --wait [--timeout N]` polls bounded until no children are in flight or the timeout expires (default 60s; exit 0 idle/settled, exit 2 timeout while in flight; not a daemon). `--watch` exits when idle (prints next; do not sleep). Exit 2 on STALE so scripts can alert. Pulse does not walk the repo for verdicts (spawn metadata + scratch only) and does not mutate ORDER, state, session, or wave artifacts.
+While a wave flies: `of pulse` (or `of pulse --watch`) is a read-only activity heuristic. `of pulse --wait [--timeout N]` polls bounded until no children are in flight or the timeout expires. Defaults: 60s; exit 0 idle/settled; exit 2 timeout while in flight. It is not a daemon. `--watch` exits when idle (prints next; do not sleep). Exit 2 on STALE so scripts can alert. Pulse does not walk the repo for verdicts (spawn metadata + scratch only) and does not mutate ORDER, state, session, or wave artifacts.
 
-Opt-in notifications: set `OF_NOTIFY_CMD` to a shell-quoted argv; it runs without a shell (`shlex.split`, 5s timeout) and receives one bounded, redacted JSON event on stdin after a spawn settles, a successful collect, or a successful close. Failures are a best-effort warning, never change the command exit, and children never trigger the hook (`OF_CHILD` / `OF_HANDOFF_CHILD`). `of spawn --json` / `OF_JSON=1` also emits `spawn_progress` events on stderr during the wait. See [docs/events.md](docs/events.md).
+Opt-in notifications: set `OF_NOTIFY_CMD` to a shell-quoted argv. It runs without a shell (`shlex.split`, 5s timeout). It receives one bounded, redacted JSON event on stdin after a spawn settles, a successful collect, or a successful close. Failures are a best-effort warning, never change the command exit, and children never trigger the hook (`OF_CHILD` / `OF_HANDOFF_CHILD`). `of spawn --json` / `OF_JSON=1` also emits `spawn_progress` events on stderr during the wait. See [docs/events.md](docs/events.md).
 
 
 ---
@@ -258,9 +258,9 @@ Project-local ORDER state (`.orderfield/` in a working repo) is left alone — u
 
 Named adapters and generic mode transport the same disk protocol. The Haken “slow field constrains the fast” picture is an analogy, not a science claim — slaving-by-contract through `of`, not a jail. See [references/principles.md](references/principles.md).
 
-**Enforced when work goes through `of`:** public JSON schemas, atomic writes, a lock for CLI field mutations, pack caps, packet identity, residual binding, guarded transitions, idempotent integration replay, spawn blocking, the closed regime menu — and since 0.9.0 a causal WAL (no mtime ordering; clone/copy safe; fails closed as `wal-broken`), a closed child lane (residual `constraints+` / `done_when+` escalate, never land), a collect gate (`ScopeWrite`, receipts, pins, one writer per packet), and `CLOSE.json` bound by sha256.
+**Enforced when work goes through `of`:** public JSON schemas, atomic writes, a lock for CLI field mutations, and pack caps. It also enforces packet identity, residual binding, guarded transitions, and idempotent integration replay. It enforces spawn blocking and the closed regime menu. Since 0.9.0 it enforces a causal WAL (no mtime ordering; clone/copy safe; fails closed as `wal-broken`). It adds a closed child lane (residual `constraints+` / `done_when+` escalate, never land), a collect gate (`ScopeWrite`, receipts, pins, one writer per packet), and `CLOSE.json` bound by sha256.
 
-**Cooperative, not prevented:** roles, same-harness choice, truthful metrics, and writes outside the CLI remain protocol. A same-OS-user process can hand-edit `.orderfield/`; the WAL makes it visible (`LIVE!=CURRENT`, quarantine, refusal) and, by default, authenticates it with the per-field leader-key HMAC (shipped 0.9.1; v2 binds file contents in 0.9.4). The standing limit is that a same-user child can read the on-disk key in default mode, so a correctly chained generation it signs is not detected unless the host sandbox hides the key ([roadmap](docs/roadmap.md): external key, epoch/takeover and `--if-rev` CAS stay deferred). `refuse_child_forge` covers the spawn ancestry, not a handoff child or unrelated process: a guard, not auth. Threat model: [external-brief](docs/external-brief.md#threat-model). Detect/doctor PATH is inventory, not credentials or session authority. It does not lock product files, auto-create worktrees, attest metrics, or police a disobedient child. `of worktree` is an opt-in helper — a worktree/process bound is an honesty surface, not a security guarantee or a jail.
+**Cooperative, not prevented:** roles, same-harness choice, truthful metrics, and writes outside the CLI remain protocol. A same-OS-user process can hand-edit `.orderfield/`. The WAL makes it visible (`LIVE!=CURRENT`, quarantine, refusal). By default, the WAL authenticates it with the per-field leader-key HMAC (shipped 0.9.1; v2 binds file contents in 0.9.4). The standing limit is that a same-user child can read the on-disk key in default mode. A correctly chained generation it signs is not detected unless the host sandbox hides the key. These stay deferred in [roadmap](docs/roadmap.md): external key, epoch/takeover and `--if-rev` CAS. `refuse_child_forge` covers the spawn ancestry, not a handoff child or unrelated process: a guard, not auth. Threat model: [external-brief](docs/external-brief.md#threat-model). Detect/doctor PATH is inventory, not credentials or session authority. It does not lock product files, auto-create worktrees, attest metrics, or police a disobedient child. `of worktree` is an opt-in helper — a worktree/process bound is an honesty surface, not a security guarantee or a jail.
 
 Token accounting and the reserved `scale_up` / `scale_across` enums were removed in 0.9.12 (W7b). Only `budget.seconds` is enforced (the spawned-process wall-clock). The kernel does not score residuals or vendor spend, and it does not switch a model.
 
@@ -300,7 +300,7 @@ of spawn --adapter generic --packet PACKET.json
 
 If `of detect` finds nothing (`present: none`), implicit spawn **refuses** and a second pack WARNs (`SpawnAdapterMissing` / HOLD). Explicit `--adapter generic` without `OF_AGENT` stays the paste-handoff path. That is same-session, not a spawned child wave. Cloud hosts with no CLI are single-session only.
 
-Every adapter (generic included) honours `OF_TRUST` — residual packs default to the write-floor (`auto-edit`). Explicit `OF_TRUST=conservative` is the opt-out. `yolo` is the only bypass and is never implied. `OF_TRUST=yolo` and `OF_SPAWN_ENV=inherit` are audited operator actions (`OperatorAction`), not silent defaults. Spawned children get an environment allowlist, not the parent environment. agy/grok spawn isolate host global MCP by default (`HostMcp`); `OF_SPAWN_MCP=inherit` opts in (ask). opencode children run `--standalone --archived` (fresh server per child, out of session lists) and default to `OPENCODE_DISABLE_FREE_MODELS=1` — free endpoints may train on request data, so an unconsented spawn fails loudly instead of silently training on your repo; `OF_SPAWN_FREE_MODELS=1` opts in. Every kernel failure is one line — `of: error: <kind>: <message>`, exit 1; `OF_DEBUG=1` shows the traceback, Ctrl-C exits 130.
+Every adapter (generic included) honours `OF_TRUST` — residual packs default to the write-floor (`auto-edit`). Explicit `OF_TRUST=conservative` is the opt-out. `yolo` is the only bypass and is never implied. `OF_TRUST=yolo` and `OF_SPAWN_ENV=inherit` are audited operator actions (`OperatorAction`), not silent defaults. Spawned children get an environment allowlist, not the parent environment. agy/grok spawn isolate host global MCP by default (`HostMcp`); `OF_SPAWN_MCP=inherit` opts in (ask). opencode children run `--standalone --archived` (fresh server per child, out of session lists) and default to `OPENCODE_DISABLE_FREE_MODELS=1`. Free endpoints may train on request data, so an unconsented spawn fails loudly instead of silently training on your repo. `OF_SPAWN_FREE_MODELS=1` opts in. Every kernel failure is one line — `of: error: <kind>: <message>`, exit 1; `OF_DEBUG=1` shows the traceback, Ctrl-C exits 130.
 
 ---
 
@@ -333,7 +333,7 @@ Do not "catch up" by becoming markdown+hooks, a jail, a token budget, a process 
 
 ## Commands
 
-The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` → `contrast` → `close`. Returning: `of resume` (prints `next`). Health: `of doctor`. Doctor is local-only by default (no `gh`, repo metrics, or network); `of doctor --online` adds the repo block (revert and rewrite counts for this checkout — not a score, and it does not change ok, WARN, or FAIL). Closed unarchived fields print an informational `next: of gc --archive-field <id>`. Full flag list: `of --help` (verbs grouped by lifecycle; an unknown verb suggests the closest verb and its help). Leader procedure: [SKILL.md](SKILL.md).
+The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` → `contrast` → `close`. Returning: `of resume` (prints `next`). Health: `of doctor`. Doctor is local-only by default (no `gh`, repo metrics, or network). `of doctor --online` adds the repo block (revert and rewrite counts for this checkout). That block is not a score and does not change ok, WARN, or FAIL. Closed unarchived fields print an informational `next: of gc --archive-field <id>`. Full flag list: `of --help` (verbs grouped by lifecycle; an unknown verb suggests the closest verb and its help). Leader procedure: [SKILL.md](SKILL.md).
 
 | Command | Purpose |
 |---|---|
@@ -356,7 +356,7 @@ The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` �
 
 Other verbs (`unpack`, `render`, `phase`, `next-wave`, `pulse`, `checkpoint`, `learn`, `wave`, `validate`, `retain`, `gc`, `migrate`, `worktree`, `spec-diff`, `eval`) stay in `of --help` and [SKILL.md](SKILL.md). `of learn --checks` proposes actions when a claim recurs in two fields. Claims with a measurable repair can generate a check. `of learn --accept ID` writes the selected proposal.
 
-Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe; `--scale-gate` enforces the N=50 read thresholds), `python3 scripts/bench_token_diet.py --before-ref main --json` (blind A/B stdout diet vs a checkout: bytes, requirement rows, parity, `after_better`), `python3 scripts/session_budget.py <grok-session-dir>` (cut verdict from `usage.json` + `grok-session-tally`), and `python3 scripts/of_dashboard.py --root . --out dashboard.html` (read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values). Release 0.13.0 is documented in [CHANGELOG.md](CHANGELOG.md): the token-diet cut adds compact mutating `of spec` (`--verbose` restores rows), `of contrast --brief` / `of resume --brief`, the ≤2 KB `references/leader-card.md` + one-verb read diet, the measured Grok session-budget recipe + polling rules, and the blind A/B bench/guard tools (22,832 → 15,620 stdout bytes, 95 → 32 rows, `after_better: true`; `docs/plans/token-diet-1223/after.md`). Release 0.12.4 is documented in [CHANGELOG.md](CHANGELOG.md): #476 replay ESCALATE and empty-wave next-wave repair (`DiscoveryReplay` counts every `escalate_up` wave report for the wave's requirements even when the reason names a field residual; `of next-wave` accepts an empty unintegrated wave while still refusing a wave with packets). Release 0.12.0 is documented in [CHANGELOG.md](CHANGELOG.md): implementer packets without `--verify-cmd` print an advisory `implementer_verify_cmd` note; native Codex worktree spawns point the child at the absolute field contract; `of status --json` copies optional `residual.usage` as `reported_usage` provenance only; and [docs/harness-budget-handoff.md](docs/harness-budget-handoff.md) is the harness session-budget → handoff recipe. The 0.11.1 audit closure (#464 unchanged tracked, untracked, and ignored dirty-baseline collect with churn refusal; #459 case-folded owns-path dedupe and collect matching on Darwin/Windows; #460 dir_fd pinned leader-key plus WAL synced/blob/hardlink writes) and the 0.11.0 scale line stay: one authenticated WAL snapshot per command (50 children: `resume` 1.14 s → 0.087 s, `status` 2.18 s → 0.093 s, `doctor` 0.79 s → 0.136 s), compact `of resume` at scale (2,613 B, full detail in `--json`), one-batch child-forge ancestry guard, fast in-process CLI test runner, and verb-split skill appendix. Before/after measurements are in [docs/plans/scale-100x/after.md](docs/plans/scale-100x/after.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
+Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe; `--scale-gate` enforces the N=50 read thresholds). Also: `python3 scripts/bench_token_diet.py --before-ref main --json` (blind A/B stdout diet vs a checkout: bytes, requirement rows, parity, `after_better`). Run `python3 scripts/session_budget.py <grok-session-dir>` for the cut verdict from `usage.json` + `grok-session-tally`. Use `python3 scripts/of_dashboard.py --root . --out dashboard.html` for a read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values. Release 1.13.1 is documented in [CHANGELOG.md](CHANGELOG.md). It adopts the ASD-STE100-aligned writing standard for internal docs and `of` human text. `docs/design/writing-standard.md` defines the rules, `docs/glossary.md` holds approved terms and the avoid list, and `scripts/check_writing.py` lints prose and human string literals. The gate runs in `scripts/validate-skill.sh`; machine output is unchanged (`docs/plans/ste100-standard/after.md`). Release 0.13.0 is documented in [CHANGELOG.md](CHANGELOG.md). The token-diet cut adds compact mutating `of spec` (`--verbose` restores rows), `of contrast --brief` / `of resume --brief`, and the ≤2 KB `references/leader-card.md` + one-verb read diet. It also adds the measured Grok session-budget recipe + polling rules. It ships the blind A/B bench/guard tools (22,832 → 15,620 stdout bytes, 95 → 32 rows, `after_better: true`; `docs/plans/token-diet-1223/after.md`). Release 0.12.4 is documented in [CHANGELOG.md](CHANGELOG.md). It covers #476 replay ESCALATE and empty-wave next-wave repair. `DiscoveryReplay` counts every `escalate_up` wave report for the wave's requirements even when the reason names a field residual. `of next-wave` accepts an empty unintegrated wave while still refusing a wave with packets. Release 0.12.0 is documented in [CHANGELOG.md](CHANGELOG.md). Implementer packets without `--verify-cmd` print an advisory `implementer_verify_cmd` note. Native Codex worktree spawns point the child at the absolute field contract. `of status --json` copies optional `residual.usage` as `reported_usage` provenance only. [docs/harness-budget-handoff.md](docs/harness-budget-handoff.md) is the harness session-budget → handoff recipe. The 0.11.1 audit closure and the 0.11.0 scale line stay. #464 covers unchanged tracked, untracked, and ignored dirty-baseline collect with churn refusal. #459 covers case-folded owns-path dedupe and collect matching on Darwin/Windows. #460 covers dir_fd pinned leader-key plus WAL synced/blob/hardlink writes. The 0.11.0 scale line adds one authenticated WAL snapshot per command (50 children: `resume` 1.14 s → 0.087 s, `status` 2.18 s → 0.093 s, `doctor` 0.79 s → 0.136 s). It also adds compact `of resume` at scale (2,613 B, full detail in `--json`), one-batch child-forge ancestry guard, fast in-process CLI test runner, and verb-split skill appendix. Before/after measurements are in [docs/plans/scale-100x/after.md](docs/plans/scale-100x/after.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
 
 CLI mutations in `MUTATING_COMMANDS` (`init`, `new`, `pack`, `unpack`, `collect`, `integrate`, `phase`, `patch`, `next-wave`, `migrate`, `spec`, `checkpoint`, `close`, `gc`) hold `.orderfield/field.lock`. `spawn` / `handoff` / `learn` / `worktree` write artifacts without that wrapper. A field residual (`mission` / `phase` / `constraints` / `done_when` / `workspace`) → `escalate_up`. Spawn of that wave is forbidden until you patch and `of next-wave`.
 
@@ -382,7 +382,7 @@ Hub for agents: [AGENTS.md](AGENTS.md). Code wins over narrative.
 
 Full index: [AGENTS.md](AGENTS.md). Vocabulary: [docs/glossary.md](docs/glossary.md). Compared-to: [above](#compared-to). Haken analogy (slaving-by-contract through `of`, not a science claim, not a jail): [references/principles.md](references/principles.md).
 
-Portability test: turn the current harness off. Install the same skill in another one. The ORDER that remains should have the same shape.
+Portability test: turn the current harness off. Install the same skill in another one. The ORDER that remains keeps the same shape.
 
 ---
 

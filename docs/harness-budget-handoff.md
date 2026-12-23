@@ -1,12 +1,12 @@
 # Session budget hook → handoff (harness recipe)
 
-A long-lived session is a meter that keeps running: every new task re-reads the
-same context, and a loop that wakes the session pays that context again. The
+A long-lived session is a meter that keeps running. Every new task re-reads the
+same context. A loop that wakes the session pays that context again. The
 fix has two layers.
 
 - **Harness / repo layer (owns the cut):** a session-budget hook or wrapper
   reads the harness usage (for example the Claude JSONL or the Orca usage
-  export), warns near the limit, and stops the turn at the cut. The same layer
+  export). It warns near the limit and stops the turn at the cut. The same layer
   owns CI event routing, Stop/goal circuit breakers, and process supervision.
 - **Orderfield layer (owns the continuation):** the field on disk is the
   session. `of handoff` writes the bounded handoff packet, and a fresh session
@@ -18,7 +18,7 @@ supervise processes. Only `budget.seconds` is enforced (spawn wall-clock).
 current wave as provenance only; it is not a budget, score, or ledger. The
 `budget` activity line on `of status` / `of resume` is the declared packet
 `budget.seconds` deadline against the spawn clock (used / total / left, or
-over budget) — a deadline signal, not paid usage or a second ledger. Keep the
+over budget). It is a deadline signal, not paid usage or a second ledger. Keep the
 measured baseline in the harness/Orca export (see `pnpm agent:audit` in the
 consumer repo), not in the kernel.
 
@@ -48,8 +48,8 @@ the loop gets more expensive each time.
 ### 1a. Measured Grok Build recipe (`usage.json` + `grok-session-tally`)
 
 The measured 2026-12-23 Grok Build audit sets the cut at **context proxy
-≥ 150k, or 2 compactions, or 10M input tokens** (context >= 150k, compactions
->= 2, or input tokens >= 10M). Grok Build writes each session
+≥ 150k, or 2 compactions, or 10M input tokens**. The raw thresholds are context
+>= 150k, compactions >= 2, or input tokens >= 10M. Grok Build writes each session
 under `~/.grok/agent-host/sessions/<session-id>/` (or under `$GROK_HOME`):
 
 - `usage.json`: `session.inputTokens` (session total), `session.modelCalls`,
@@ -76,10 +76,10 @@ print(f"context~{context} compactions={compactions} input={total} "
 
 `context` is a proxy: the latest non-empty turn's `inputTokens` divided by its
 `modelCalls` (average prompt size per model call). Measured examples:
-`de2373ee-1c93-4935-9ef3-273672f32421` — last turn 474,123 input / 3 calls =
-158,041 proxy, compactions 154, session input 240,529,971 → CUT on every
-threshold; the second audited session `3764a5e9-75bb-4145-b383-433ec85bf923`
-exceeded 190M input, 60 compactions, and 290k proxy → CUT. A long session
+`de2373ee-1c93-4935-9ef3-273672f32421` has last turn 474,123 input / 3 calls =
+158,041 proxy. It has 154 compactions and 240,529,971 session input, so it hits
+CUT on every threshold. The second audited session `3764a5e9-75bb-4145-b383-433ec85bf923`
+exceeded 190M input, 60 compactions, and 290k proxy. It also hits CUT. A long session
 crosses 10M input tokens well before a compaction; the input floor catches it
 without waiting for one.
 
@@ -108,7 +108,7 @@ of resume         # prints next; execute it this turn
   restart the slice from scratch unless the packet says so.
 
 **New task after the cut:** open a fresh field or phase, not a new message in
-the old session: `of new --mission "…"` for an unrelated task,
+the old session. Use `of new --mission "…"` for an unrelated task. Use
 `of new --parent` for another phase of the same epic. One task per session and
 one issue/PR per field.
 

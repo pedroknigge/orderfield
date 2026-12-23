@@ -405,18 +405,17 @@ class ActiveField:
             mission = str(order.get("mission") or "").replace("\n", " ")[:60]
             return (
                 f"active      fell back to open field {pointed} ({age(home)}; "
-                f"{mission!r}). Leader: ask the user whether to continue it, "
-                f"close it (of close --field {pointed}) or archive it "
-                f"(of close --field {pointed} --abandoned --reason TEXT, then "
-                f"of gc --archive-field {pointed}); do not keep working in it "
-                "silently"
+                f"{mission!r}). Leader: ask the user whether to continue it. "
+                f"Close it with of close --field {pointed}. Archive with "
+                f"of close --field {pointed} --abandoned --reason TEXT then "
+                f"of gc --archive-field {pointed}. Do not work in it silently."
             )
         if len(opens) >= 2:
             ids = ", ".join(f"{hid} ({age(home)})" for hid, home, _o in opens[:6])
             return (
                 f"active      unset; {len(opens)} open fields remain: {ids}. "
-                "Leader: ask the user which to continue; close or archive "
-                "(--abandoned + of gc --archive-field) the stale ones"
+                "Leader: ask the user which to continue. Close or archive "
+                "stale ones with --abandoned and of gc --archive-field"
             )
         return None
 
@@ -2245,9 +2244,9 @@ class QuotaExhausted:
     ACTION = "hold"
     LABEL = "HOLD"
     DETAIL = (
-        "quota or rate limit stopped the child; same packet stays packed; "
-        "leader relaunches later with of spawn --packet or switches harness "
-        "with of patch --harness; no automatic retry"
+        "quota or rate limit stopped the child. Same packet stays packed. "
+        "Leader relaunches later with of spawn --packet, or switches harness "
+        "with of patch --harness. There is no automatic retry"
     )
 
     @staticmethod

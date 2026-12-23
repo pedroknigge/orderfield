@@ -1458,8 +1458,8 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
         speak_warning(
             "trust_conservative",
             f"{TRUST_ENV}=conservative: {adapter} runs headless with no "
-            "approval prompt, so a child that must write files usually exits with "
-            "no residual. write-floor default is OF_TRUST=auto-edit; "
+            "approval prompt, so a child that must write files can exit with "
+            "no residual. Default write-floor is OF_TRUST=auto-edit; "
             "yolo is never implied.",
         )
     wdir = wave_dir(int(wave), root)

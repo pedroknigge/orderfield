@@ -276,7 +276,8 @@ _COMMANDS: dict[str, dict] = {
         help="list or show waves; * marks the live state.wave",
         description=(
             "Read-only multi-wave roster. Live wave is state.wave. "
-            "No second ledger. status/resume stay one-screen on the live wave."
+            "It is not a second ledger. Status and resume stay one-screen "
+            "on the live wave."
         ),
         args=[_register_wave],
     ),
@@ -309,12 +310,12 @@ _COMMANDS: dict[str, dict] = {
         func=cmd_pulse,
         help="read-only child activity heuristic (spawn meta + scratch; no repo walk)",
         description=(
-            "Read-only activity heuristic. No shared-repo mtimes scan; child "
-            "verdicts use spawn metadata and packet/scratch evidence; ALIVE "
-            "requires an open spawn (no ended_at); a settled spawn without a "
-            "residual is done_without_residual; exits 2 on STALE. "
+            "Read-only activity heuristic. No shared-repo mtimes scan. "
+            "Child verdicts use spawn metadata and packet/scratch evidence. "
+            "ALIVE requires an open spawn (no ended_at). A settled spawn "
+            "without a residual is done_without_residual. Exit 2 on STALE. "
             "--wait polls bounded until no children are in flight or --timeout "
-            "expires (exit 2 on timeout while still in flight); it is not a daemon."
+            "expires (exit 2 on timeout while still in flight). It is not a daemon."
         ),
         args=[
             A("--wave", type=int),
@@ -358,12 +359,13 @@ _COMMANDS: dict[str, dict] = {
         help="auto-report of kernel defects; never consumer origin",
         description=(
             "Auto-report of Orderfield kernel defects to pedroknigge/orderfield after HITL. "
-            "Never consumer origin. Works with no ORDER. --dry-run prints gh argv and does not post "
-            "(dry-run is not HITL). Create requires a TTY yes, or a human "
+            "Never file on the consumer origin. It works with no ORDER. "
+            "--dry-run prints gh argv and does not post (dry-run is not HITL). "
+            "Create requires a TTY yes, or a human "
             ".orderfield/work/scratch/leader/HITL.md (yes) then --confirm. "
             "Bare --confirm on non-TTY/cloud is not HITL. "
             "OF_CHILD cannot submit. --search is a read (no confirm; "
-            "empty lists all open; query filters the open list)."
+            "empty lists all open; query filters)."
         ),
         args=[
             A("--title", help="issue title (create)"),

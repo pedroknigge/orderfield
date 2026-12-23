@@ -14,7 +14,7 @@ Do the slice. If the packet is not enough: `status=threshold` plus evidence. Con
 6. Your residual skeleton: `.orderfield/waves/<NNN>/prompts/<child_id>.RESIDUAL.template.json` (identity prefilled).
 7. This document.
 
-Do not ask for the parent's history. CONTEXT is file/SPEC pointers, never the parent transcript. If the packet has `spec_ref`, SPEC.md **does** exist for you even when the slice is short. Before the residual, contrast Intent (SPEC) vs Delivered (your files) vs missing; SPEC invariants, CLI, schemas, exit codes, and deliverables outrank a compressed mission. Unit tests are VERIFIED_INTERNAL. A named CLI/HTTP/file/exit code, timeout, idempotency, health (`/health`), or version (`/version` or a release header) ID needs that surface exercised (VERIFIED_CONTRACT); pair-shaped requirements (webhook HMAC + replay, idempotency) need both sides. The field does not close until `of contrast` is resolved.
+Do not ask for the parent's history. CONTEXT is file/SPEC pointers, never the parent transcript. If the packet has `spec_ref`, SPEC.md **does** exist for you even when the slice is short. Before the residual, contrast Intent (SPEC) vs Delivered (your files) vs missing; SPEC invariants, CLI, schemas, exit codes, and deliverables outrank a compressed mission. Unit tests are VERIFIED_INTERNAL. A named CLI/HTTP/file/exit code, timeout, idempotency, health (`/health`), or version (`/version` or a release header) ID needs that surface exercised (VERIFIED_CONTRACT). Pair-shaped requirements (webhook HMAC + replay, idempotency) need both sides. The field does not close until `of contrast` is resolved.
 
 **Session cut.** Nonempty scratch + missing residual at `residual_path` = you are **in-flight**: continue the same slice from scratch with the same packet. Do not restart or re-init. Residual MISSING is still running — harness chrome saying done is not a residual.
 
@@ -23,8 +23,8 @@ Do not ask for the parent's history. CONTEXT is file/SPEC pointers, never the pa
 A residual that fails `of collect` is `INVALID`: collect prints `field=<id> rule=<Rule>` and writes the reason to `<residual>.invalid.txt`. Run the same gate before you stop: `of validate --packet <packet.json> <residual.json>`.
 
 - **Identity.** The residual echoes `packet_id`, `packet_hash`, `order_id`, `order_rev`, `wave`, `child_id`, `role` exactly. Copy the template; its empty `status` is INVALID until you fill it.
-- **Scope (`ScopeWrite`).** Spawn snapshots the product tree (git). A recorded worktree of this repository is that tree: a write in the leader's field checkout during your run is not yours. With no recorded worktree the snapshot is the field checkout. At collect, any changed path outside your `owns_paths`, your scratch, and your residual is INVALID; a role without `owns_paths` may write no product file (non-git trees skip this). A path a sibling owns stays theirs when that sibling's run overlaps yours, even if your evidence names the file. Git config is watched as security keys (`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `include` / `includeIf`), not as a `[branch]` section. `workspace` (`readable` / `writable_by_slaves` / `forbidden`) is packet documentation; `owns_paths` is what is checked. Same-wave overlapping `owns_paths` is a **pack error**. If the slice names a product path not in `owns_paths`, `escalate_up` — do not write it (leader unpack + `--owns-path`). `.DS_Store` is OS metadata, not a product path, whether git ignores it or not.
-- **Close evidence (`CloseEvidence`).** Any `status=done` residual names `artifact_sha:` on its own line (sha256 of the proof file) and an existing `result_ref` (a missing sha that is the only gap is computed at collect, marked `(kernel)`). A mismatch or slogan rollback is INVALID. Do not trust status alone.
+- **Scope (`ScopeWrite`).** Spawn snapshots the product tree (git). A recorded worktree of this repository is that tree: a write in the leader's field checkout during your run is not yours. With no recorded worktree the snapshot is the field checkout. At collect, any changed path outside your `owns_paths`, your scratch, and your residual is INVALID. A role without `owns_paths` may write no product file (non-git trees skip this). A path a sibling owns stays theirs when that sibling's run overlaps yours, even if your evidence names the file. Git config is watched as security keys (`core.hooksPath`, `core.fsmonitor`, `core.sshCommand`, `include` / `includeIf`), not as a `[branch]` section. `workspace` (`readable` / `writable_by_slaves` / `forbidden`) is packet documentation; `owns_paths` is what is checked. Same-wave overlapping `owns_paths` is a **pack error**. If the slice names a product path not in `owns_paths`, `escalate_up` — do not write it (leader unpack + `--owns-path`). `.DS_Store` is OS metadata, not a product path, whether git ignores it or not.
+- **Close evidence (`CloseEvidence`).** Any `status=done` residual names `artifact_sha:` on its own line (sha256 of the proof file) and an existing `result_ref`. A missing sha that is the only gap is computed at collect, marked `(kernel)`. A mismatch or slogan rollback is INVALID. Do not trust status alone.
 - **Receipts (`EvidenceReceipt`).** Build/test output above the size floor: archive exact bytes under scratch and cite `evidence_receipt:` (source hash, exit, quotes, paths, size, command_id). Every cited receipt is verified; a bad receipt cannot collect, and `status=done` citing a command with exit ≠ 0 is INVALID. File reads/search skip the reducer — do not summarize away owned source.
 
 ### By role
@@ -65,7 +65,7 @@ Format: UTC timestamp, one space, ten words or fewer — not a diary. `of spawn`
 - Reason, read the repo, use tools, explore, fail, and correct.
 - Write artifacts into your scratch directory.
 - Write product files only when the slice names exclusive paths.
-- Write project findings (bugs, review-later, open questions, debt) to an owned plan/findings path or scratch `DOCS_SYNC.md`, and set `proposed_patch.docs_sync` to `pending` or `done` (`docs_sync=done` only after the cited plan bytes changed, or `plan_write skip`). Do not invent plan completion without OwnedWrite. Do not rewrite the whole plan or leave findings as chat. Leftover `of learn` notes and reportable errors go into residual / scratch (`ISSUE.md`, `DOCS_SYNC.md`) for the leader's wave-end ask. Do not expect auto-promote.
+- Write project findings (bugs, review-later, open questions, debt) to an owned plan/findings path or scratch `DOCS_SYNC.md`. Set `proposed_patch.docs_sync` to `pending` or `done` (`docs_sync=done` only after the cited plan bytes changed, or `plan_write skip`). Do not invent plan completion without OwnedWrite. Do not rewrite the whole plan or leave findings as chat. Leftover `of learn` notes and reportable errors go into residual / scratch (`ISSUE.md`, `DOCS_SYNC.md`) for the leader's wave-end ask. Do not expect auto-promote.
 - Load your own skills if they do not change the role identity.
 - Ask which tools and techniques a professional would use.
 
@@ -88,7 +88,7 @@ Orderfield auto-reports defects in itself to `pedroknigge/orderfield` after HITL
 
 Auto-report ONLY if the failure is Orderfield's:
 
-- kernel emitted invalid schema / WAL incoherent / pack produced a packet collect cannot accept / spawn metadata incoherent / contrast contradicts itself / docs claim vs code / install/update pin failure / child-forge or lock invariant broken.
+- kernel emitted invalid schema / WAL incoherent / pack produced a packet collect cannot accept / spawn metadata incoherent / contrast contradicts itself. Also: docs claim vs code / install/update pin failure / child-forge or lock invariant broken.
 
 Do NOT auto-report:
 
@@ -105,7 +105,7 @@ Do not file secrets, tokens, private transcripts, or field-internal residuals (r
 
 ## Packet template
 
-The slice should name these. CONTEXT is pointers only—raw paths, `spec_ref`, and documented tools (what data sits behind each), not a leader paste that replaces the source ([model-experience rule](docs/context-control.md#model-experience-context-per-packet); field inventory [#391](docs/design/sources-list.md)). TIMEBOX is `budget.seconds` (never tokens).
+The slice must name these. CONTEXT is pointers only: raw paths, `spec_ref`, and documented tools (what data sits behind each). It is not a leader paste that replaces the source ([model-experience rule](docs/context-control.md#model-experience-context-per-packet); field inventory [#391](docs/design/sources-list.md)). TIMEBOX is `budget.seconds` (never tokens).
 
 GOAL / SCOPE / CONTEXT / ACCEPTANCE / VERIFY / TIMEBOX / FORBIDDEN / REPORT
 
@@ -150,7 +150,7 @@ An implementer adds `rollback: git checkout -- <owned product path>` on its own 
 
 If `status=threshold`, `wants_to_change` cannot be empty and `evidence` is required. Do not suggest a regime. Vote with metrics only. The kernel decides. `status=done` does not select `phase`.
 
-`done` means closed under the current ORDER, not “ORDER is wrong and I continued.” A slice whose PR/branch work is already in the field (e.g. merged via another PR) is **not** `status=done`: use `status=threshold` with `wants_to_change` including `mission` and/or `done_when`.
+`done` means closed under the current ORDER, not “ORDER is wrong and I continued.” A slice whose PR/branch work is already in the field (merged via another PR) is **not** `status=done`. Use `status=threshold` with `wants_to_change` including `mission` or `done_when`.
 
 ## proposed_patch
 

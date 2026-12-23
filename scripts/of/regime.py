@@ -1031,8 +1031,8 @@ class PlanCoverage:
     )
     NOTE = (
         "plan_cover orphan — every cited plan / SPEC requirement "
-        "section needs a wave/packet (--owns-requirement or slice id); "
-        "high effort on ORDER, medium on implementer slices "
+        "section needs a wave/packet (--owns-requirement or slice id). "
+        "Use high effort on ORDER and medium on implementer slices "
         "(not a close gate)"
     )
     NOTE_HOLD = (

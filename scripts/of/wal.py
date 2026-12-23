@@ -1331,9 +1331,9 @@ def _refuse_broken_wal(
         return
     die(
         f"WAL refused: {problem}. Field commands stay refused until the "
-        f"leader acts: inspect wal/{WAL_ORPHANS}/ and live files, then re-run "
-        f"with {OF_WAL_ADOPT_LIVE_ENV}=1 to adopt live as the new chain head "
-        "(or of init --force)",
+        f"leader acts. Inspect wal/{WAL_ORPHANS}/ and live files, then re-run "
+        f"with {OF_WAL_ADOPT_LIVE_ENV}=1 to adopt live as the new chain head, "
+        "or run of init --force",
         kind="wal-broken",
     )
 

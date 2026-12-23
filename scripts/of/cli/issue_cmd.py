@@ -150,11 +150,11 @@ class IssueConfirm:
     """
 
     REFUSE = (
-        "of issue create refused without HITL "
-        "(pass --confirm after human yes on a TTY, or write "
+        "of issue create refused without HITL. "
+        "Pass --confirm after human yes on a TTY, or write "
         ".orderfield/work/scratch/leader/HITL.md containing yes "
-        "then --confirm; bare --confirm is not HITL; "
-        "--dry-run is not HITL)"
+        "then --confirm. Remember bare --confirm is not HITL. "
+        "--dry-run is not HITL"
     )
     PROMPT = "Create GitHub issue on pedroknigge/orderfield? [y/N] "
     YES = frozenset({"y", "yes"})

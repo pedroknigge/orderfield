@@ -1054,7 +1054,7 @@ def refuse_add_text_not_in_contract(
     if looks_like_shell_substitution_damage(add_text, raw_sources):
         die(
             "requirement --text looks shell-mangled vs a pinned plan line "
-            "(backticks or $(…) ran in the shell); of spec --text-file PATH "
+            "(backticks or $(…) ran in the shell). Use of spec --text-file PATH "
             "(or '-') for verbatim text, or --paraphrase-ok --why WHY"
         )
 
@@ -1636,7 +1636,7 @@ class OutsideVerifier:
     )
     RUN_NOOP_REFUSE = (
         "{id}: --run {cmd!r} is exit-0 theater (true, :, and other no-ops do not "
-        "exercise the requirement); use a command tied to the requirement, "
+        "exercise the requirement). Use a command tied to the requirement, "
         "--cite <file>, or --takeover on a failed id"
     )
     RUN_NEGATIVE_REFUSE = (
@@ -2164,8 +2164,8 @@ def requirement_coverage_errors(root: Path) -> list[str]:
     errors: list[str] = []
     if field_is_file(spec) and not items:
         errors.append(
-            "SPEC-EMPTY: SPEC.md exists but no binding requirements; "
-            "of spec --extract first (numbered lists need no Rules heading), "
+            "SPEC-EMPTY: SPEC.md exists but no binding requirements. "
+            "Use of spec --extract first (numbered lists need no Rules heading), "
             "then of spec --add ID --text-file PATH if needed"
         )
         return errors

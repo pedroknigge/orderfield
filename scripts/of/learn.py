@@ -257,9 +257,9 @@ def _filter_learnings(
         cached = _load_skip_warn_fingerprints()
         if cached.get(where) != fp:
             message = (
-                f"skipped {skipped} learning(s) in {where} lacking provenance or "
-                "failing schema; they never enter a prompt "
-                "(of learn --forget ID removes one; re-add with of learn / --protocol)"
+                f"skipped {skipped} learning(s) in {where}: no provenance or "
+                "invalid schema. They never enter a prompt. Remove with "
+                "of learn --forget ID. Re-add with of learn / --protocol"
             )
             if json_events_enabled():
                 emit_event("warning", ok=True, kind="learning_skipped", message=message)
