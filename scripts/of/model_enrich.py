@@ -30,7 +30,7 @@ FRONTIER_TOKENS = frozenset(
 )
 FAST_VARIANT_TOKENS = frozenset("fast ultrafast".split())
 FAST_VARIANT_NOTE = (
-    "fast variant: often uses about 2x tokens; keep cheap or unknown, do not promote"
+    "fast variant: uses about 2x tokens; keep cheap or unknown, do not promote"
 )
 RECOMMENDED_LABEL = re.compile(r"\b(default|recommended)\b", re.I)
 

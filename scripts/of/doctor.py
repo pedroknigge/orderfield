@@ -336,8 +336,8 @@ class DoctorSkew:
         return [
             f"  worktrees     {len(ids)} orphaned  "
             f"({shown}{extra}; of worktree remove --child-id <id>)",
-            "  note          leftover of-worktrees after settle are advisory "
-            "(not field FAIL; not a process manager; not a host poll)",
+            "  note          leftover of-worktrees after settle are advisory. "
+            "This is not field FAIL, not a process manager, or a host poll.",
         ], True
 
     OVER_NOTE = (
@@ -405,8 +405,8 @@ class DoctorSkew:
         for cid in ids:
             print(f"next         of worktree remove --child-id {cid}")
         print(
-            "note         leftover of-worktree after settle; "
-            "worker-stop does not delete it or Host panes; "
+            "note         leftover of-worktree after settle. "
+            "worker-stop does not delete it or Host panes. "
             "Orca Host: orca worktree rm --worktree id:<repo>::<path> "
             "--force (not a supervisor)"
         )

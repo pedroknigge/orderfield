@@ -21,7 +21,8 @@ concurrency:
 # (.github/dependabot.yml) proposes bumps weekly.
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    # Matrix values keep the required check names; run macOS on the Intel pool.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false

@@ -105,6 +105,9 @@ ok "fixtures + tests present"
 python3 "$ROOT/docs/audit/check-claims.py" "$ROOT" || fail "claims honesty gate"
 ok "claims honesty"
 
+python3 "$ROOT/scripts/check_writing.py" || fail "writing standard"
+ok "writing standard"
+
 python3 "$ROOT/scripts/skill_surface.py" "$ROOT" || fail "skill surface core+appendix"
 ok "skill surface"
 

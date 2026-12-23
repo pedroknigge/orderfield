@@ -46,7 +46,7 @@ Kernel: `of init --source` / `of spec --amend` / `--revise` print an advisory **
 
 ## Model-experience CONTEXT (per packet)
 
-Pretend you are the child harness: you want **raw artifacts**, **documented tools**, and enough context to choose what to read—not a leader-curated digest as your only world. Packet **CONTEXT** is pointers (`spec_ref`, repo paths, SourcesList rows, what sits behind each command). It is not pasted summaries that replace those sources. Field-level tool inventory is [SourcesList](design/sources-list.md) (`docs/plans/<owner>/sources.md`); wave-0 explorer triage is the recipe in that doc—this section is **per-packet** discipline only.
+Pretend you are the child harness. You want **raw artifacts**, **documented tools**, and enough context to choose what to read. A leader-curated digest is not your only world. Packet **CONTEXT** is pointers (`spec_ref`, repo paths, SourcesList rows, what sits behind each command). It is not pasted summaries that replace those sources. Field-level tool inventory is [SourcesList](design/sources-list.md) (`docs/plans/<owner>/sources.md`); wave-0 explorer triage is the recipe in that doc—this section is **per-packet** discipline only.
 
 | Good CONTEXT | Bad CONTEXT |
 | --- | --- |
@@ -57,17 +57,16 @@ Pretend you are the child harness: you want **raw artifacts**, **documented tool
 
 Eve compacts model context inside the harness. Orderfield compacts **reasoning**, never the contract:
 
-- Packets fit on one screen; SPEC may be long but is never silently rewritten. `of render` / `of handoff --packet` compact the prompt ORDER view to id/rev/mission/phase/spec_ref plus a line to read ORDER.json for constraints, backlog, workspace; the canonical packet file stays full. `of handoff` without `--packet` is the mid-epic field packet (next + in-flight paths); it does not unpack the field.
+- Packets fit on one screen; SPEC may be long but is never silently rewritten. `of render` / `of handoff --packet` compact the prompt ORDER view to id/rev/mission/phase/spec_ref plus a line to read ORDER.json for constraints, backlog, and workspace. The canonical packet file stays full. `of handoff` without `--packet` is the mid-epic field packet (next + in-flight paths); it does not unpack the field.
 - Nonempty scratch + missing residual → continue the packet (`HOLD`), do not repack.
 - `of checkpoint --summary` is episodic leader memory, not a substitute for residuals.
 
 ## Session budget cut → handoff (harness recipe)
 
-Orderfield does not measure tokens, run hooks, or supervise processes. A
-harness/repo hook owns the session budget: warn near the limit, then stop the
-turn at the cut (for example 150k context proxy, 2 compactions, or 10M input
-tokens; the measured Grok Build `usage.json` / `grok-session-tally` recipe is in
-the doc below). At the cut the leader runs `of handoff`; a fresh session runs
+Orderfield does not measure tokens, run hooks, or supervise processes. A harness/repo hook owns the session budget. It warns near the limit, then stops the
+turn at the cut. Example thresholds are 150k context proxy, 2 compactions, or 10M input
+tokens. The measured Grok Build `usage.json` / `grok-session-tally` recipe is in
+the doc below. At the cut the leader runs `of handoff`; a fresh session runs
 `of resume` and executes the printed `next`. A packed child writes its
 residual; if the cut lands before the residual, nonempty scratch stays in
 flight and the leader continues the same packet. Polling stays one bounded wait
@@ -83,23 +82,23 @@ Orderfield does not park compute, run Workflow SDK steps, or host NDJSON session
 
 ## Surface diet (0.11.0, SCL-006)
 
-`SKILL.md` stays the always-loaded core: 18,981 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index, a 1,194 B compact [leader card](../references/leader-card.md) (≤2 KB), and six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
+`SKILL.md` stays the always-loaded core: 18,989 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index. The appendix also holds a 1,194 B compact [leader card](../references/leader-card.md) (≤2 KB) and six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
 
 | Verb route | File | Load bytes (index + file) |
 |---|---|---:|
-| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 27,918 B |
-| pack | `references/verbs/pack.md` | 24,921 B |
-| spawn, pulse | `references/verbs/spawn.md` | 18,987 B |
-| collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 15,218 B |
-| close, close --checklist, issue | `references/verbs/close.md` | 28,829 B |
-| flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,710 B |
+| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 27,901 B |
+| pack | `references/verbs/pack.md` | 24,916 B |
+| spawn, pulse | `references/verbs/spawn.md` | 19,083 B |
+| collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 15,216 B |
+| close, close --checklist, issue | `references/verbs/close.md` | 28,862 B |
+| flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,764 B |
 
-Before (one file): every verb read 117,666 B. After: max verb load 28,829 B (close), 75.5% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (122,637 B, index + leader card + verb files) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,865,937 B / 68 files measured, 1,866,137 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it). The 0.12.3 lockstep updated `references/verbs/spawn.md` and `references/verbs/close.md` in place (adapter trust/sensor/resume/stream facts, model fast-variant guard, Orchestrator/swarm boundary, Orca cleanup order) with no new skill pages. The 0.12.4 #476 lockstep leaves the reference verbs and appendix unchanged (combined appendix surface still 119,442 B) and re-measures the install payload. The 0.13.0 lockstep adds the 1,194 B compact [leader card](../references/leader-card.md) (combined appendix surface 122,637 B), keeps `SKILL.md` at 18,981 B under the 19,000 B target, and re-measures the install payload.
+Before (one file): every verb read 117,666 B. After: max verb load 28,862 B (close), 75.5% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (122,796 B, index + leader card + verb files) so growth still fails the half-life gate. `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order. The installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent. `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,866,966 B / 68 files measured, 1,867,166 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it). The 0.12.3 lockstep updated `references/verbs/spawn.md` and `references/verbs/close.md` in place. It added adapter trust/sensor/resume/stream facts, model fast-variant guard, Orchestrator/swarm boundary, and Orca cleanup order. It added no new skill pages. The 0.12.4 #476 lockstep leaves the reference verbs and appendix unchanged (combined appendix surface still 119,442 B) and re-measures the install payload. The 0.13.0 lockstep adds the 1,194 B compact [leader card](../references/leader-card.md); combined appendix surface is 122,796 B. It keeps `SKILL.md` at 18,989 B under the 19,000 B target and re-measures the install payload. The 1.13.1 lockstep updates normative docs and `of` human text for the writing standard and re-measures the install payload.
 
 ## Audit closure (0.11.1, #464/#459/#460)
 
-The 0.11.1 lockstep adds no new skill pages or context surface: the `SKILL.md` cut row names the audit closure while the core stays 18,947 B under the 19,000 B target. #464 covers unchanged tracked/untracked/ignored dirty baselines with churn still failing `ScopeWrite`; #459 folds owns-path dedupe and `ScopeWrite` matching on Darwin/Windows (Linux stays case-sensitive); #460 pins leader-key create and WAL synced/blob/hardlink writes with `dir_fd` + `O_NOFOLLOW`. Proof: `tests/test_kernel_field.py::ReadOnlyExplorerDirtyBaseline`; `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `tests/test_reaudit_gaps.py::CaseFoldCollectMatching`; `tests/test_hotpath_cuts.py::HotPathCutTests`.
+The 0.11.1 lockstep adds no new skill pages or context surface. The `SKILL.md` cut row names the audit closure while the core stays 18,947 B under the 19,000 B target. #464 covers unchanged tracked/untracked/ignored dirty baselines with churn still failing `ScopeWrite`. #459 folds owns-path dedupe and `ScopeWrite` matching on Darwin/Windows (Linux stays case-sensitive). #460 pins leader-key create and WAL synced/blob/hardlink writes with `dir_fd` + `O_NOFOLLOW`. Proof: `tests/test_kernel_field.py::ReadOnlyExplorerDirtyBaseline`; `tests/test_kernel_pack.py::CaseFoldOwnsPathCollision`; `tests/test_reaudit_gaps.py::CaseFoldCollectMatching`; `tests/test_hotpath_cuts.py::HotPathCutTests`.
 
 ## Read path and resume size (0.11.0, SCL-001/SCL-005)
 
-One authenticated WAL snapshot per command removes repeated manifest reads and the per-child `git ls-files` call from `newest_mtime`; at 50 packed children `of resume` text is 2,613 B (summary plus action rows, vs 20,651 B baseline) and `--json` retains the full 20,171 B detail. Measurements: `docs/plans/scale-100x/after.md`; gate: `python3 scripts/bench_of.py --scale-gate --json`.
+One authenticated WAL snapshot per command removes repeated manifest reads and the per-child `git ls-files` call from `newest_mtime`. At 50 packed children `of resume` text is 2,613 B (summary plus action rows, vs 20,651 B baseline). `--json` retains the full 20,171 B detail. Measurements: `docs/plans/scale-100x/after.md`; gate: `python3 scripts/bench_of.py --scale-gate --json`.

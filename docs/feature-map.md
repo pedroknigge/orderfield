@@ -63,3 +63,4 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Session budget cut + polling rules | `of resume` | `tests/test_leader_card.py`; `tests/test_token_tools.py` |
 | Blind A/B token-diet bench | `of spec` | `tests/test_token_tools.py` |
 | Grok session cut guard | `of resume` | `tests/test_token_tools.py` |
+| Writing standard linter | `of status` | `tests/test_writing_standard.py` |

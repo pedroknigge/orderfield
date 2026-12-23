@@ -25,15 +25,15 @@ the log to
 `.orderfield/waves/NNN/logs/<child_id>.log`,
 and spawn metadata to
 `.orderfield/waves/NNN/spawns/<child_id>.json`.
-Spawn metadata is finalized on **every** outcome — `ok`, `nonzero_exit`,
-`done_without_residual` (exit 0, no residual file), `residual_invalid` (exit
-0, a residual file that fails the gate; next is REPAIR),
-`quota_exhausted` (a documented quota or rate-limit stop and no schema-valid
-residual; next is HOLD on that same packet; no automatic retry),
-`timeout` (the child's whole process group is killed, so no grandchild can
-write a residual afterwards), `missing_binary`, `error`, `interrupted`,
-`dry_run` — with `outcome`, `ok`, `ended_at`, the
-trust profile and env mode. Timeout and missing binary exit nonzero and, under
+Spawn metadata is finalized on **every** outcome. Simple outcomes are `ok`,
+`nonzero_exit`, `missing_binary`, `error`, `interrupted`, and `dry_run`.
+`done_without_residual` means exit 0 with no residual file.
+`residual_invalid` means exit 0 with a residual file that fails the gate; next is REPAIR.
+`quota_exhausted` means a documented quota or rate-limit stop and no schema-valid
+residual; next is HOLD on that same packet, with no automatic retry.
+`timeout` means the child's whole process group is killed, so no grandchild can
+write a residual afterwards. Each record carries `outcome`, `ok`, `ended_at`,
+the trust profile, and env mode. Timeout and missing binary exit nonzero and, under
 `--json`, emit a `{"event":"spawn","ok":false,"outcome":...}` line. A
 started-only record is a crash, not a state.
 
@@ -79,7 +79,7 @@ implied. Spawn records `trust` + `write_floor` per child (`WriteFloor`).
 | `auto` | `--permission-mode acceptEdits` | `--sandbox workspace-write --approve-for-me` | WARN | WARN | `--permission-mode acceptEdits` | `--mode accept-edits` | `--approval-mode auto-edit` | WARN |
 | `yolo` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--force` | `--auto` | `--always-approve` | `--dangerously-skip-permissions --mode accept-edits` | `--approval-mode yolo` | — |
 
-`WARN` = no documented non-yolo write mode: spawn speaks + names next (cursor
+`WARN` means no documented non-yolo write mode. Spawn speaks + names the next step (cursor
 host Write `#200`; opencode `--auto` is yolo-only; orca `task-create` has no
 trust argv — real perms are `worker-start` Host path, not a fake
 `--permission`). Aliases: `` / `default` → `auto-edit` (write-floor),
@@ -113,7 +113,7 @@ Observable via `of spawn --dry-run` (argv preview; approval flags render as
 
 Opt-in. The kernel never invents a model. Before any model recommendation, the `/of` leader runs `of models --adapter HARNESS --json`; only successful live rows support model availability. [docs/model-catalog.md](../docs/model-catalog.md) supplements prices with `last_checked`, not current availability or newly resolved prices. Propose a cheap vs frontier split in chat before a multi-role pack. On yes, write. Never a silent switch.
 
-`of models` starts Codex app-server (`initialize` + paginated visible `model/list`), Claude stream-json control initialization (`response.models`, no user messages, tools/MCP/settings disabled), `grok models`, `agent models` / `cursor-agent models`, or `agy models`. Optional `--adapter` selects one; otherwise every adapter reports explicitly. OpenCode, Orca, Qwen and generic report unsupported. `--timeout` bounds each query (15s default, max 120s). JSON stdout includes source, checked_at, IDs/resolution, descriptions, provider default/recommendation metadata, efforts and unknown price. Missing/error/unsupported never falls back to invented or static models. Provider internal caches remain possible; no inference, home scrape, routing or ORDER mutation. Processes terminate on success and failure; stderr/account banners are not exposed. Selected failure exits 2; all-adapter inventory tolerates missing/unsupported but exits 2 on errors. See the model catalog for the full output contract. `of models --headroom --json` (opt-in, before fan-out only) adds `headroom` and `roster`: Orca `rateLimits`, else a native usage probe that may spend a harness turn (the one exception to "no inference" above; Claude runs isolated, no session saved). Missing is `sin dato` and does not change the exit. The user does not run the command.
+`of models` starts Codex app-server (`initialize` + paginated visible `model/list`), Claude stream-json control initialization (`response.models`, no user messages, tools/MCP/settings disabled), `grok models`, `agent models` / `cursor-agent models`, or `agy models`. Optional `--adapter` selects one; otherwise every adapter reports explicitly. OpenCode, Orca, Qwen and generic report unsupported. `--timeout` bounds each query (15s default, max 120s). JSON stdout includes source, checked_at, IDs/resolution, descriptions, provider default/recommendation metadata, efforts and unknown price. Missing/error/unsupported never falls back to invented or static models. Provider internal caches remain possible; no inference, home scrape, routing or ORDER mutation. Processes terminate on success and failure; stderr/account banners are not exposed. Selected failure exits 2; all-adapter inventory tolerates missing/unsupported but exits 2 on errors. See the model catalog for the full output contract. `of models --headroom --json` (opt-in, before fan-out only) adds `headroom` and `roster`. It returns Orca `rateLimits`, else a native usage probe that may spend a harness turn. That is the one exception to "no inference" above; Claude runs isolated with no session saved. Missing is `sin dato` and does not change the exit. The user does not run the command.
 
 ```bash
 of patch --model-hints field|wave|off
@@ -160,15 +160,15 @@ balance and AI-credits sentences
 [changelog](https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md)).
 Codex, Cursor, Grok, OpenCode, Orca, Qwen, and generic have no documented
 CLI stop string and keep the old outcome. A live QUIET child is not
-finalized and is not killed; the same door runs when that child exits or
+finalized and is not killed. The same door runs when that child exits or
 the packet budget times it out.
 
 A conservative child (`OF_TRUST=conservative`) runs with the harness's own
-approval policy and **no stdin** (`of spawn` passes `/dev/null`, so a prompt
-fails fast instead of hanging on the leader's terminal). Print-mode harnesses
-cannot prompt at all: `claude -p` denies permission-gated tools, `codex exec`
-stays in its read-only sandbox, `agent -p` (cursor) does not apply edits —
-so a conservative child that must write a residual or product files exits
+approval policy and **no stdin**. `of spawn` passes `/dev/null`, so a prompt
+fails fast instead of hanging on the leader's terminal. Print-mode harnesses
+cannot prompt at all. `claude -p` denies permission-gated tools, `codex exec`
+stays in its read-only sandbox, and `agent -p` (cursor) does not apply edits.
+A conservative child that must write a residual or product files exits
 with `no residual yet`. Residual packs now default to the write-floor
 (`auto-edit`) instead. Explicit conservative is the opt-out; never `yolo` by
 reflex. `spawns/<child_id>.json` records `trust` + `write_floor` so a lost
@@ -185,7 +185,8 @@ allowlist:
   `SSH_AUTH_SOCK`, and the Windows set (`SYSTEMROOT COMSPEC USERPROFILE
   APPDATA LOCALAPPDATA PATHEXT TEMP TMP`)
 - kernel: `OF_FIELD` (set to the ORDER id), `OF_CHILD` (set to the packet child id), `OF_JSON` — not `OF_TRUST` (a nested `of spawn` re-chooses its trust), not `OF_LEARNINGS` / `OF_DEBUG` / `OF_AGENT` / `OF_SPAWN_ENV`
-- per adapter: `claude` `ANTHROPIC_* CLAUDE_*` (Bedrock / Vertex users add `AWS_*` / `GOOGLE_APPLICATION_CREDENTIALS` via `OF_SPAWN_ENV`); `codex` `OPENAI_* CODEX_*`;
+- per adapter: `claude` `ANTHROPIC_* CLAUDE_*` (Bedrock / Vertex users add `AWS_*` / `GOOGLE_APPLICATION_CREDENTIALS` via `OF_SPAWN_ENV`).
+  Then `codex` `OPENAI_* CODEX_*`;
   `cursor` `CURSOR_*`; `opencode` `OPENCODE_* ANTHROPIC_* OPENAI_* GOOGLE_*
   GEMINI_* OPENROUTER_*`; `orca` `ORCA_*`; `grok` `XAI_* GROK_*`; `agy`
   `GOOGLE_* GEMINI_* AGY_* ANTIGRAVITY_*`; `qwen` `DASHSCOPE_* QWEN_* OPENAI_*
@@ -210,20 +211,20 @@ until they start. agy has no `--no-mcp`. Same packets on `--adapter claude`
 do not hang this way.
 
 `of spawn --adapter agy|grok` **isolates** those host configs by default
-(`HostMcp`; `mcp_mode: isolate` on spawn metadata): a private temp overlay
+(`HostMcp`; `mcp_mode: isolate` on spawn metadata). A private temp overlay
 (`tempfile.mkdtemp("of-spawn-home-")`) is created outside the repo and
 `$HOME` (fallback `/tmp`, `/var/tmp`; `_repo_root` reads `.orderfield`
-ancestry lexically before resolve; `_temp_overlay` excludes the repo root
-and the overlay is cleaned by `HostMcp.cleanup` on success, timeout, error,
-missing binary, or interrupt), empty MCP files are written there, `HOME`
-is pointed there, and other `~/.gemini` / `~/.grok` files are linked so
-auth and skills still resolve. Linking is cycle-guarded and fail-closed:
+ancestry lexically before resolve; `_temp_overlay` excludes the repo root).
+`HostMcp.cleanup` cleans the overlay on success, timeout, error, missing
+binary, or interrupt. Empty MCP files are written there, `HOME` is pointed
+there, and other `~/.gemini` / `~/.grok` files are linked so auth and skills
+still resolve. Linking is cycle-guarded and fail-closed.
 `_subtree_overlaps` returns overlap/skip on budget exhaustion
 (`max_dirs=4096` / shared `max_entries=20000`) and on scandir/iteration
-`OSError`, so entries or subtrees overlapping the overlay, an ancestor, or
-inside it (direct or nested symlink chains, including deep/late symlinks to
-TMPDIR) are never symlinked into the overlay; normal large HOME dirs
-(2100 files) still link. Inverse of `OF_SPAWN_ENV=inherit`:
+`OSError`. Thus entries or subtrees overlapping the overlay, an ancestor, or
+inside it are never symlinked into the overlay. That includes direct or
+nested symlink chains, including deep/late symlinks to TMPDIR. Normal large
+HOME dirs (2100 files) still link. Inverse of `OF_SPAWN_ENV=inherit`:
 `OF_SPAWN_MCP=inherit` keeps host MCP — ask first; spawn prints the inherit
 note. Other adapters are `n/a` (HOME unchanged). Not a fake argv flag. Not
 a supervisor.
@@ -243,7 +244,7 @@ claude -p --output-format stream-json --verbose \
   "$(python3 scripts/of.py render --packet PACKET.json)"
 ```
 
-`of spawn` parses that NDJSON into the same `scratch/<id>/PULSE` (`StreamJson`). `keep_alive` lines are skipped (never a milestone). Residual extract from stdout stays. `--resume ID` only when `residual.session_id` is already set (`AdapterResume`). Never `--continue`. Claude 2.1.341+/2.1.348+ guard a cross-account or API-key resume; orderfield never emits `--allow-account-switch` or the `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` opt-out, so a cross-account resume fails loudly instead of continuing another account. A `result` with `is_error: true` (2.1.337+, e.g. auto mode could not check an action) exits 1 and is not a residual; the fixture keeps that nonzero outcome. Not a supervisor.
+`of spawn` parses that NDJSON into the same `scratch/<id>/PULSE` (`StreamJson`). `keep_alive` lines are skipped (never a milestone). Residual extract from stdout stays. `--resume ID` only when `residual.session_id` is already set (`AdapterResume`). Never `--continue`. Claude 2.1.341+/2.1.348+ guard a cross-account or API-key resume; orderfield never emits `--allow-account-switch` or the `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` opt-out, so a cross-account resume fails loudly instead of continuing another account. A `result` with `is_error: true` (2.1.337+, for example auto mode could not check an action) exits 1 and is not a residual; the fixture keeps that nonzero outcome. Not a supervisor.
 
 Claude `--json-schema` is **omit**. The CLI takes an inline JSON Schema string (not a file path) and pairs it with `--output-format json`, which would drop stream-json PULSE. Do not pass `residual.codex.schema.json` as a path. Do not inline a second schema stack. Residual still lands at `packet.residual_path` (child write or stdout extract).
 
@@ -269,18 +270,18 @@ codex exec --json \
 the child writes `.orderfield/waves/NNN/residuals/CHILD.json` and that file is
 the residual. At spawn end, if that file is missing or fails the
 `of validate --packet` gate and the sidecar passes it, spawn promotes the
-sidecar and prints `residual source=harness_sidecar` (a rejected child file is
+sidecar. It then prints `residual source=harness_sidecar` (a rejected child file is
 kept as `logs/CHILD.rejected.json`). A valid child file always wins.
 
 Write-floor default / `OF_TRUST=auto-edit` adds `--sandbox workspace-write
 --approve-for-me` so the child can write the residual without bypassing
-approvals: Codex 0.174+ honors configured approval policy and can decline
-interactive-required calls in `exec`, while `--approve-for-me` routes those
+approvals. Codex 0.174+ honors configured approval policy and can decline
+interactive-required calls in `exec`. `--approve-for-me` routes those
 requests through automatic review inside the workspace-write sandbox
 (worktree `-C` / `--add-dir` stay). Explicit `OF_TRUST=conservative` passes
 no sandbox flag. `OF_TRUST=yolo` is
 `--dangerously-bypass-approvals-and-sandbox`. Codex 0.178+ `--json` labels
-warnings so scripts can distinguish them from errors: warning events never
+warnings so scripts can distinguish them from errors. Warning events never
 parse as residuals, and hook-prompt / subagent events feed honest ≤10-word
 PULSE milestones. Resume keeps the saved model/provider/effort unless the
 write-floor flags explicitly override the sandbox (0.178+).
@@ -342,10 +343,10 @@ NDJSON `--format json` events feed the same scratch `PULSE` (`StreamJson`
 `spawn progress <child>: ...` lines while running.
 
 Sensor roles (`explorer` / `adversary` / `verifier`) get per-spawn
-`OPENCODE_CONFIG_CONTENT` V2 `permissions`: edit deny plus allow only the
-child's scratch and residual path; shell deny plus `SensorTrust.COMMANDS`
-allows with exact read-only `git branch` forms and deny rules for redirects,
-substitution, chaining, `--output`, and destructive flags; webfetch and
+`OPENCODE_CONFIG_CONTENT` V2 `permissions`. Edit denies, with allow only for
+the child's scratch and residual path. Shell denies, with `SensorTrust.COMMANDS`
+allows for exact read-only `git branch` forms. Deny rules cover redirects,
+substitution, chaining, `--output`, and destructive flags. Webfetch and
 websearch deny. `of` is not in any sensor shell allowlist. All opencode
 children deny `subagent` unless `packet.allow_nested`. Generated configs
 carry `_orderfield_trust` so a nested child replaces inherited per-spawn
@@ -358,9 +359,7 @@ scope. OpenCode 30-day changelog (v2.4.x–v2.6.6) was reviewed; enforced
 items are NDJSON `tool`/`cmd` milestones, per-spawn V2 `permissions`
 (including `subagent` deny unless `allow_nested`, reflecting upstream
 default nesting depth 2), and kept `--standalone --archived --format json`
-argv. Other entries (cwd, `--auto` metadata, `-p` alias/model default,
-foreground shell cap, non-interactive env defaults/quiet cancel, immediate
-first delta, GUI/streaming perf) are upstream context, not kernel claims.
+argv. Other entries are upstream context, not kernel claims. Those are cwd, `--auto` metadata, `-p` alias/model default, foreground shell cap, and non-interactive env defaults/quiet cancel. They also include immediate first delta and GUI/streaming perf.
 
 Skills: `.opencode/skills/orderfield/`.
 
@@ -382,7 +381,7 @@ Interactive `worker-start` is a start↔stop/release pair. The skill opens worke
 | `of worktree add` (opt-in) | after collect or abandon: `of worktree remove --child-id <id>` — `worker-stop` does not delete worktrees or Host panes |
 | Orca-created child worktree (`--worktree new-child` / `orca worktree create`) | `orca worktree rm --worktree id:<repoId>::<path> --force` (current `orca` CLI). Leftover tabs: `orca terminal close --terminal <handle> --tab`. Prefer `--worktree current` |
 
-Never leave retained unless the user asked. `of doctor` / close WARN when a recorded `of worktree` is orphaned vs a settled child. It does not poll Orca processes or close Host panes. Cleanup order: current `orca worktree rm` stops terminals and agent sessions even without `--force` (v1.4.314), so stop/release workers (`worker-stop` then `worker-release`) and close Host tabs first, then remove the worktree; worktree lifecycle changes in the 30-day window stay upstream context, not a new orderfield supervisor.
+Never leave retained unless the user asked. `of doctor` / close WARN when a recorded `of worktree` is orphaned vs a settled child. It does not poll Orca processes or close Host panes. Cleanup order: current `orca worktree rm` stops terminals and agent sessions even without `--force` (v1.4.314). Stop/release workers (`worker-stop` then `worker-release`) and close Host tabs first, then remove the worktree. Worktree lifecycle changes in the 30-day window stay upstream context, not a new orderfield supervisor.
 
 Mapping:
 
@@ -397,7 +396,7 @@ Official Orca skills (`orchestration`, `orca-cli`) can coexist. This skill owns 
 
 ## Grok
 
-Candidate binaries: `grok`, `grok-cli`. Headless mode requires `-p`. Grok 2.0.21 documents `--permission-mode` values `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `plan`, plus repeatable `--allow`/`--deny` rules with `ToolPrefix(glob)` syntax (`Bash`, `Edit`, `Write`, `Read`, `Grep`, `WebFetch`, `MCPTool`; deny wins). Trust profiles map onto those documented modes: conservative is `--permission-mode default`, `plan` adds `--sandbox read-only --permission-mode plan`, `auto-edit`/`auto` are `--permission-mode acceptEdits`, and `--always-approve` is added only under `OF_TRUST=yolo`. Sensor roles (`explorer`/`adversary`/`verifier`) get `--permission-mode dontAsk` with `--allow` rules for read tools (`Read`, `Grep`), read-only shell prefixes (`Bash(cmd)` / `Bash(cmd:*)`, exact read-only `git branch` forms only), and `Edit`/`Write` of the child's scratch + exact residual path, plus `--deny` rules for chaining/redirection/destructive shell tokens, write-shaped `git branch` flags, `WebFetch`, and `MCPTool`; `of` is never allowed. Consented `adapter_hints` with a named model add `--model NAME` before `-p` (Grok CLI `-m`/`--model`). Tier-only is no-op — do not invent a cheap/frontier id. `of spawn --adapter grok` also passes documented `--output-format streaming-json` before `-p` (`StreamJson`). Residual extract from stdout stays the same path as claude/cursor. Host global MCP is isolated by default (`HostMcp`; same path as agy). Spawn metadata is finalized on every outcome (`outcome` + `exit` + `ended_at`), including timeout when a grandchild keeps stdout open; 2.0.17 headless runs use the final turn after a failed prompt for the exit code (nonzero outcomes stay visible, never a silent ok). `--json-schema` is omit (no documented file-path residual schema). This is not a qwen-style residual no-op. If that CLI is missing, set `OF_AGENT` and `--adapter generic`. Interactive Grok sessions should `of pack` / `of handoff` (or full `of render`) and delegate with the native subagent primitive — the leader must not do the slice. Pack is the cap surface; Agent/render does not bypass it.
+Candidate binaries: `grok`, `grok-cli`. Headless mode requires `-p`. Grok 2.0.21 documents `--permission-mode` values `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `plan`, plus repeatable `--allow`/`--deny` rules with `ToolPrefix(glob)` syntax (`Bash`, `Edit`, `Write`, `Read`, `Grep`, `WebFetch`, `MCPTool`; deny wins). Trust profiles map onto those documented modes: conservative is `--permission-mode default`, `plan` adds `--sandbox read-only --permission-mode plan`, `auto-edit`/`auto` are `--permission-mode acceptEdits`, and `--always-approve` is added only under `OF_TRUST=yolo`. Sensor roles (`explorer`/`adversary`/`verifier`) get `--permission-mode dontAsk` with `--allow` rules for read tools (`Read`, `Grep`). They also allow read-only shell prefixes (`Bash(cmd)` / `Bash(cmd:*)`, exact read-only `git branch` forms only) and `Edit`/`Write` of the child's scratch plus exact residual path. `--deny` rules cover chaining/redirection/destructive shell tokens, write-shaped `git branch` flags, `WebFetch`, and `MCPTool`. `of` is never allowed. Consented `adapter_hints` with a named model add `--model NAME` before `-p` (Grok CLI `-m`/`--model`). Tier-only is no-op — do not invent a cheap/frontier id. `of spawn --adapter grok` also passes documented `--output-format streaming-json` before `-p` (`StreamJson`). Residual extract from stdout stays the same path as claude/cursor. Host global MCP is isolated by default (`HostMcp`; same path as agy). Spawn metadata is finalized on every outcome (`outcome` + `exit` + `ended_at`), including timeout when a grandchild keeps stdout open. 2.0.17 headless runs use the final turn after a failed prompt for the exit code (nonzero outcomes stay visible, never a silent ok). `--json-schema` is omit (no documented file-path residual schema). This is not a qwen-style residual no-op. If that CLI is missing, set `OF_AGENT` and `--adapter generic`. Interactive Grok sessions use `of pack` / `of handoff` (or full `of render`) and delegate with the native subagent primitive — the leader must not do the slice. Pack is the cap surface; Agent/render does not bypass it.
 
 Skills: `.grok/skills/orderfield/` and `.agents/skills/orderfield/`.
 
@@ -437,17 +436,17 @@ cheap/frontier id; tier-only is no-op. `OF_TRUST=plan` prepends `--mode plan`;
 `of spawn --adapter agy` keeps that flag order (trust flags, optional
 `--model` and at most one `--effort`, `--json-schema`, `--no-server`, optional
 `--print-timeout`, then `--output-format json`, then `-p`). `--no-server` is
-always passed: agy 1.6.0 added a shared local CLI server, so an embedded
+always passed. agy 1.6.0 added a shared local CLI server. An embedded
 language server keeps a child off any user `Shared Server=attach`/`auto-start`
 setting while still honoring the private MCP overlay. `1.6.2 --mode` accepts
 only `accept-edits`, `auto`, `plan` (`--mode default` warns unrecognized), so
 `OF_TRUST=conservative` emits no mode rather than inventing one; `auto-edit`
 and `auto` use `--mode accept-edits`. A stale prior `--conversation <id>`
 now fails loud immediate nonzero (`conversation "<id>" not found`, 1.5.20+;
-probe 1.6.2) instead of opening a new session — resume stays gated on minted
+probe 1.6.2) instead of opening a new session. Resume stays gated on minted
 ids and never silently starts fresh. agy 1.5.29+ blocks external `file://`,
 relative-path and remote `$ref`/`$schema` loads while preserving embedded
-metaschemas and internal `#/$defs`; the bundled `residual.codex.schema.json`
+metaschemas and internal `#/$defs`. The bundled `residual.codex.schema.json`
 uses only the standard draft `$schema` URL and internal refs (probe 1.6.2
 accepted it). Host global MCP is isolated by default
 (`HostMcp`) because print mode blocks on `~/.gemini` MCP and agy has no
@@ -460,10 +459,10 @@ valid transport after pack; pack remains the cap surface. The message is the
 handoff file (or full `of render` stdout), never a pointer.
 
 Discovery and Orchestrator boundary: `of models --adapter agy --json` reads
-`agy models` tab-separated rows and parses a trailing
+`agy models` tab-separated rows. It parses a trailing
 `low|medium|high|xhigh|max` model-id suffix into `efforts` and
-`default_effort` (bare ids such as `gemini-pro-orchestrator` keep an empty
-effort list; no default is guessed). `agy models` also lists
+`default_effort`. Bare ids such as `gemini-pro-orchestrator` keep an empty
+effort list; no default is guessed. `agy models` also lists
 `gemini-pro-orchestrator` (Orchestrator Carbon) and
 `gemini-pro-orchestrator-neon` (Orchestrator Neon). Family tier inference
 treats `neon`/`carbon`/`argon`/`orchestrator` as frontier,
@@ -473,9 +472,9 @@ promoted: they stay `cheap` when a cheap token is present, otherwise
 `unknown`, and carry `tier_note` (they often use about 2x tokens). Orchestrator
 is user/harness-side: consented `adapter_hints` may name it via `--model NAME`
 like any agy slug; tier-only stays no-op and orderfield never selects it
-silently. Antigravity `/swarm` is a **preview** interactive feature
-(workers/reviewers/monitor, shared board;
-https://antigravity.google/docs/swarm/). Orderfield does not pass
+silently. Antigravity `/swarm` is a **preview** interactive feature. It uses
+workers/reviewers/monitor and a shared board; see
+[swarm docs](https://antigravity.google/docs/swarm/). Orderfield does not pass
 `/swarm`/swarm flags, does not launch or supervise swarm workers, and keeps
 one headless `-p` child per packet. The leader may mention `/swarm` as an
 interactive Antigravity option after pack, but pack/spawn/collect remain the
@@ -500,7 +499,7 @@ qwen --output-format json --approval-mode default \
 
 ### Trust profiles
 
-Default trust is the residual **write-floor**: `--approval-mode auto-edit`, never `--yolo`. `auto` also maps to `auto-edit`: Qwen 0.31.0 `auto` declines tools reading outside the active workspace in non-interactive runs, and 0.30.5 can enter proactive read-only Plan mode in default/auto-edit/auto, so `auto-edit` is the closest uniform headless write mode. Explicit `OF_TRUST=conservative` passes `--approval-mode default` so a user setting such as `tools.approvalMode=yolo` cannot silently escalate. Visible override: `OF_TRUST` (`auto-edit` (default), `conservative`, `plan`, `auto`, `yolo`) — see the table above.
+Default trust is the residual **write-floor**: `--approval-mode auto-edit`, never `--yolo`. `auto` also maps to `auto-edit`. Qwen 0.31.0 `auto` declines tools reading outside the active workspace in non-interactive runs. Qwen 0.30.5 can enter proactive read-only Plan mode in default/auto-edit/auto. Thus `auto-edit` is the closest uniform headless write mode. Explicit `OF_TRUST=conservative` passes `--approval-mode default` so a user setting such as `tools.approvalMode=yolo` cannot silently escalate. Visible override: `OF_TRUST` (`auto-edit` (default), `conservative`, `plan`, `auto`, `yolo`) — see the table above.
 
 Kernel vs harness verification boundary:
 
@@ -565,7 +564,7 @@ The portable skill path is always `.agents/skills/orderfield/` — that is the g
 
 Default: every child in the same repo sees `.orderfield/` (shared field, scratch split by child_id).
 
-`ORDER.workspace` (`readable` / `writable_by_slaves` / `forbidden`) is documentation packed into the packet. The kernel does not lock files or create worktrees; collect's `ScopeWrite` checks product writes against `owns_paths` in the child's recorded worktree when that path is a worktree of this repository, otherwise in the field checkout. A worktree/process bound is an honesty surface, not a security guarantee or a jail. Two slaves writing the same product path is a **cut error**: exclusive files belong in `--owns-path`. Do not add `of claim` (`of handoff` writes the only claim).
+`ORDER.workspace` (`readable` / `writable_by_slaves` / `forbidden`) is documentation packed into the packet. The kernel does not lock files or create worktrees. Collect's `ScopeWrite` checks product writes against `owns_paths` in the child's recorded worktree when that path is a worktree of this repository. Otherwise it checks the field checkout. A worktree/process bound is an honesty surface, not a security guarantee or a jail. Two slaves writing the same product path is a **cut error**: exclusive files belong in `--owns-path`. Do not add `of claim` (`of handoff` writes the only claim).
 
 Scale-out that would collide on product files: the leader assigns non-overlapping slices, or uses an Orca worktree. Disjoint `--owns-path` does not isolate HEAD or the index: two implementers need two `of worktree add` records or must run in series (`shared_worktree`).
 

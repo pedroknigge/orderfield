@@ -2754,10 +2754,10 @@ class ProtocolCompiler:
 
     HINTS: dict[str, str] = {
         "pack": (
-            "1 phase at a time; exclusive --owns-paths + --owns-requirements per child; "
-            "optional --verify-cmd '<cmd>' --verify-timeout N for kernel-attested receipt "
-            "(--verify-req ID names the owned IDs it proves); "
-            "pin shared interfaces with of patch --pin-contract <path>"
+            "1 phase at a time; exclusive --owns-paths + --owns-requirements per child. "
+            "Optional --verify-cmd '<cmd>' --verify-timeout N for kernel-attested receipt "
+            "(--verify-req ID names the owned IDs it proves). "
+            "Pin shared interfaces with of patch --pin-contract <path>"
         ),
         "spawn": (
             "launch packed children via targets[*].argv (of spawn --packet ...); "
@@ -2859,8 +2859,8 @@ class NextPlan:
          "host before of spawn --force-spawn --reason"),
         (ChildState.CLAIMED, "a handoff/native claim holds the lease; wait for "
          "its residual, or lease_expires with no fresh PULSE heartbeat"),
-        (ChildState.UNCLAIMED, "scratch work with no claim or spawn record: a "
-         "native child may still be working (no clock expires it); wait for "
+        (ChildState.UNCLAIMED, "scratch work with no claim or spawn record. A "
+         "native child may still be working (no clock expires it). Wait for "
          "its residual, or a human takes over with of spawn --force-spawn --reason"),
         (ChildState.RUNNING, "spawn pid alive; wait for its residual"),
     )
@@ -3204,9 +3204,9 @@ def resume_next_lines(
         "hold": ("HOLD", "continue existing packets; do not repack"),
         "spawn": (
             "SPAWN",
-            "not spawned; packed children have no spawn record / no live pid; "
-            "of spawn if detect present; "
-            "of handoff --packet is not a spawned child wave — do not wait as if running",
+            "not spawned; packed children have no spawn record / no live pid. "
+            "Use of spawn if detect present. "
+            "of handoff --packet is not a spawned child wave; do not wait as if running",
         ),
         "handoff": (
             "HANDOFF",

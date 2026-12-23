@@ -181,8 +181,8 @@ class PlanCiteExtract:
 
     NOTE_ZERO = (
         "plan_ingest  WARN 0 requirement sections recognised in cited {where}; "
-        "put list items under a Requirements / Acceptance heading or start "
-        "items and headings with an ID (REQ-002, W1-R1, R1)"
+        "put list items under a Requirements / Acceptance heading. "
+        "Or start items and headings with an ID (REQ-002, W1-R1, R1)"
     )
     NOTE_UNINDEXED = (
         "plan_ingest  note cited plan not indexed — no --source/--source-file "

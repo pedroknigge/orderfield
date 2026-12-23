@@ -710,8 +710,8 @@ class ContrastReport:
 
     NEXT_BLOCKED = (
         "pack gaps, or of spec --verified-contract ID [--both-sides] "
-        "after exercising the public surface (not only unit tests), "
-        "or of spec --surface internal ID when the requirement was never public"
+        "after exercising the public surface (not unit tests). "
+        "Or of spec --surface internal ID when the requirement was never public"
     )
     NEXT_RESOLVED = "done belongs to the slice; closed belongs to the SPEC (of close)"
     SKIP_LINE = "CLOSE SKIP (no SPEC; legacy field)"

@@ -8,6 +8,17 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.13.1
+
+The writing-standard cut: `docs/design/writing-standard.md` defines the ASD-STE100-aligned rules, scope (internal docs and `of` human text), machine-contract exemptions, and input-language rule; `docs/glossary.md` holds approved terms and the avoid list; `AGENTS.md` records the standard. `scripts/check_writing.py` (stdlib) lints normative prose and `of` human string literals for sentences over 25 words and avoid-list terms, ignores code, tables, URLs, and IDs, supports `--self-test`, runs in `scripts/validate-skill.sh`, and has tests in `tests/test_writing_standard.py`. Normative docs and `of` human text follow the standard without changing machine output; blind A/B vs `v0.13.0` is 15,620 → 15,610 stdout bytes (`after_better: true`, `docs/plans/ste100-standard/after.md`). Same contract line; no new schema, verb, or regime.
+
+- **Writing standard (STE-001):** `docs/design/writing-standard.md` defines the rules, scope, and exemptions; `docs/glossary.md` holds approved terms and the avoid list; `AGENTS.md` records the standard and the input-language rule. No new regime or schema. Proof: `tests/test_writing_standard.py`; `scripts/check_writing.py --self-test`.
+- **Linter and gate (STE-002):** `scripts/check_writing.py` lints prose in normative markdown surfaces and single-line human string literals in `scripts/of/**/*.py` for sentences over 25 words and banned theater or ambiguous words; it ignores code, tables, URLs, and IDs, supports `--self-test`, runs in `scripts/validate-skill.sh`, and has tests in `tests/test_writing_standard.py`. All violations are fixed without changing machine output. Proof: `tests/test_writing_standard.py`; `python3 scripts/check_writing.py`; `bash scripts/validate-skill.sh`.
+- **Human output (STE-003):** `of` human text (notes, hints, errors, help descriptions, checklist and speak lines) follows the standard; machine lines, JSON keys, IDs, verb names, flags, and exit codes stay unchanged. Blind A/B vs `v0.13.0`: stdout bytes 15,620 → 15,610, requirement rows 32 → 32, parity ok, exits match, `after_better: true` (`docs/plans/ste100-standard/after.md`). Proof: `docs/plans/ste100-standard/after.md`; `python3 scripts/check_writing.py`; `bash scripts/validate-skill.sh`.
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/`of/SKILL.md`/architecture/features/roadmap/external-brief/glossary/context-control/feature-map/claims matrix/`install.sh` at 1.13.1; install payload re-measured in `tests/test_packaging.py`; tag/release publication stays with the leader.
+- **Proof:** `python3 scripts/run_tests.py --top 20`; `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`; `git diff --check`.
+- Packaging: VERSION 1.13.1; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 1,867,166 B (measured dest 1,866,966 B, ceiling 1,867,166 B, 68 files, cap 80).
+
 ## 0.13.0
 
 The token-diet cut: compact mutating `of spec` output (`--verbose` restores rows), `--brief` for `of contrast` / `of resume`, a compact leader card plus one-verb read diet, the measured Grok session-budget recipe with polling rules, and the blind A/B bench + session guard tools (`scripts/bench_token_diet.py`, `scripts/session_budget.py`). Same contract line; no new schema or regime.

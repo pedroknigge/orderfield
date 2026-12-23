@@ -1296,8 +1296,8 @@ class ReviewScope:
                 "\n## Review scope — full\n\n"
                 "Band 1-4 (or N<=4 when band unset). Review this wave's "
                 "residual in full. Do not drop adversary or verifier. "
-                "Not a supervisor. Not whole-field history by accident — "
-                f"this wave. Cite set: {paths}. Published: {published}.\n"
+                "It is not a supervisor. Do not review whole-field history. "
+                f"Cite set: {paths}. Published: {published}.\n"
             )
         if str(role) == "adversary":
             focus = (
@@ -3438,7 +3438,7 @@ class Unclaimed:
         return [
             f"rule={Unclaimed.RULE}: {child} has a residual but no spawn record "
             "or handoff claim while this wave runs children through of spawn / "
-            "of handoff (a sibling may have written it). Leader: re-run it with "
+            "of handoff. A sibling may have written it. Leader: re-run it with "
             f"of spawn / of handoff, or own it with of collect --accept-unclaimed {child}"
         ]
 
@@ -3956,10 +3956,10 @@ def slave_contract(
         return slave_md()
     return (
         "# Orderfield child — read the contract first\n\n"
-        "Before anything else, read this file in full:\n\n"
+        "Before anything else, read this file in full.\n\n"
         f"    {ref}\n\n"
-        "It is the doctrine for this turn: slaved mode, what you may and may not "
-        "do, the residual schema, proposed_patch keys, and the metrics. "
+        "It is the doctrine for this turn: slaved mode, allowed and forbidden "
+        "actions, the residual schema, proposed_patch keys, and the metrics. "
         "If you cannot read it, say so in the residual instead of guessing."
         + where
         + "\n"

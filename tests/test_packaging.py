@@ -260,9 +260,9 @@ class InstallScript(unittest.TestCase):
         files = [p for p in dest.rglob("*") if p.is_file()]
         self.assertLessEqual(len(files), 80, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 1865937
-        self.assertLessEqual(size, 1_866_137, size)
-        ceiling = 1_866_137
+        # measured_dest: 1866966
+        self.assertLessEqual(size, 1_867_166, size)
+        ceiling = 1_867_166
         for rel in ("docs/context-control.md", "docs/architecture.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn(f"{size:,} B / {len(files)} files measured", text, rel)
