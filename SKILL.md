@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v0.12.4. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v0.13.0. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "0.12.4"
+  version: "0.13.0"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -13,7 +13,7 @@ metadata:
 
 You are the leader. Do not implement the slice. Disk is the session.
 
-**Hosts load this file only.** Procedure: [references/skill-appendix.md](references/skill-appendix.md) index. **Load by verb** (pack / spawn / contrast / close) — one ≤30KB file, never the whole appendix.
+**Hosts load this file only.** Card: [references/leader-card.md](references/leader-card.md). Index: [references/skill-appendix.md](references/skill-appendix.md). **Load by verb** — one ≤30KB file.
 
 ORDER, packets, residuals regime on disk. Use when work goes through `of` — exclusive owners, `of contrast` before close.
 

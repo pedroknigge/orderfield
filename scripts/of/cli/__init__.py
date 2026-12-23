@@ -301,6 +301,8 @@ _COMMANDS: dict[str, dict] = {
             A("--silence-after", dest="silence_after", metavar="SECONDS",
               help="evidence age threshold (default 300) before the evidence "
                    "line prints SILENT"),
+            A("--brief", action="store_true",
+              help="print only the compact next block (no mission or in-flight rows)"),
         ],
     ),
     "pulse": dict(
@@ -708,6 +710,8 @@ _COMMANDS: dict[str, dict] = {
             A("--amend-file", help="append a new human request from a file or '-' (stdin)"),
             A("--revise", help="replace SPEC.md (archives previous to spec-log; not a silent rewrite)"),
             A("--revise-file", help="replace SPEC.md from a file or '-' (stdin)"),
+            A("--verbose", action="store_true",
+              help="after a mutating call also print the per-requirement rows"),
         ],
     ),
     "spec-diff": dict(
@@ -722,6 +726,8 @@ _COMMANDS: dict[str, dict] = {
             A("--diff", action="store_true",
               help="human narrative of SPEC vs coverage (same facts as spec-diff + "
                    "ContrastReport; not a second ledger; RESOLVED is not CLOSED)"),
+            A("--brief", action="store_true",
+              help="compact gate/blocking/counts/next without the requirement rows"),
         ],
     ),
     "close": dict(

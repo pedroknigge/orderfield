@@ -1,6 +1,6 @@
 # Orderfield — leader appendix (index)
 
-Hosts load sibling [SKILL.md](../SKILL.md) only. This index routes the rest of the leader procedure by verb — not a second contract and not a second skill. **Load by verb:** open the one verb file for what you are running (each ≤30KB); do not read the whole appendix before pack. Child contract: [CHILD.md](../CHILD.md).
+Hosts load [SKILL.md](../SKILL.md) only; card: [leader-card.md](leader-card.md) (loop + reading rules). Routes by verb — not a second contract/skill. **Load by verb:** one verb file (≤30 KB), never the whole appendix. `--brief`/`--quiet`; never re-read raw `ORDER.json/REQUIREMENTS.json`. Child: [CHILD.md](../CHILD.md).
 
 | Verb | Read (one file, ≤30KB with this index) |
 |---|---|

@@ -13,19 +13,19 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v0.12.4</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v0.13.0</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.12.4-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-0.13.0-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v0.12.4**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v0.13.0**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v0.12.4 bash install.sh --global --from-release
+ORDERFIELD_REF=v0.13.0 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
@@ -133,7 +133,7 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v0.12.4 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v0.13.0 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project
@@ -356,7 +356,7 @@ The loop you type: `init` → `pack` → `spawn` → `collect` → `integrate` �
 
 Other verbs (`unpack`, `render`, `phase`, `next-wave`, `pulse`, `checkpoint`, `learn`, `wave`, `validate`, `retain`, `gc`, `migrate`, `worktree`, `spec-diff`, `eval`) stay in `of --help` and [SKILL.md](SKILL.md). `of learn --checks` proposes actions when a claim recurs in two fields. Claims with a measurable repair can generate a check. `of learn --accept ID` writes the selected proposal.
 
-Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe; `--scale-gate` enforces the N=50 read thresholds), and `python3 scripts/of_dashboard.py --root . --out dashboard.html` (read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values). Release 0.12.4 is documented in [CHANGELOG.md](CHANGELOG.md): #476 replay ESCALATE and empty-wave next-wave repair (`DiscoveryReplay` counts every `escalate_up` wave report for the wave's requirements even when the reason names a field residual; `of next-wave` accepts an empty unintegrated wave while still refusing a wave with packets). Release 0.12.0 is documented in [CHANGELOG.md](CHANGELOG.md): implementer packets without `--verify-cmd` print an advisory `implementer_verify_cmd` note; native Codex worktree spawns point the child at the absolute field contract; `of status --json` copies optional `residual.usage` as `reported_usage` provenance only; and [docs/harness-budget-handoff.md](docs/harness-budget-handoff.md) is the harness session-budget → handoff recipe. The 0.11.1 audit closure (#464 unchanged tracked, untracked, and ignored dirty-baseline collect with churn refusal; #459 case-folded owns-path dedupe and collect matching on Darwin/Windows; #460 dir_fd pinned leader-key plus WAL synced/blob/hardlink writes) and the 0.11.0 scale line stay: one authenticated WAL snapshot per command (50 children: `resume` 1.14 s → 0.087 s, `status` 2.18 s → 0.093 s, `doctor` 0.79 s → 0.136 s), compact `of resume` at scale (2,613 B, full detail in `--json`), one-batch child-forge ancestry guard, fast in-process CLI test runner, and verb-split skill appendix. Before/after measurements are in [docs/plans/scale-100x/after.md](docs/plans/scale-100x/after.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
+Outside the kernel (stdlib, optional): `python3 scripts/bench_of.py --quick --json` (doctor/pulse/resume/help timings + WAL bytes per commit; `--runs 50 --packs 50` for the scale probe; `--scale-gate` enforces the N=50 read thresholds), `python3 scripts/bench_token_diet.py --before-ref main --json` (blind A/B stdout diet vs a checkout: bytes, requirement rows, parity, `after_better`), `python3 scripts/session_budget.py <grok-session-dir>` (cut verdict from `usage.json` + `grok-session-tally`), and `python3 scripts/of_dashboard.py --root . --out dashboard.html` (read-only single-file HTML from `of fields --json` + `of status --json`; inline CSS, no JavaScript, escaped values). Release 0.13.0 is documented in [CHANGELOG.md](CHANGELOG.md): the token-diet cut adds compact mutating `of spec` (`--verbose` restores rows), `of contrast --brief` / `of resume --brief`, the ≤2 KB `references/leader-card.md` + one-verb read diet, the measured Grok session-budget recipe + polling rules, and the blind A/B bench/guard tools (22,832 → 15,620 stdout bytes, 95 → 32 rows, `after_better: true`; `docs/plans/token-diet-1223/after.md`). Release 0.12.4 is documented in [CHANGELOG.md](CHANGELOG.md): #476 replay ESCALATE and empty-wave next-wave repair (`DiscoveryReplay` counts every `escalate_up` wave report for the wave's requirements even when the reason names a field residual; `of next-wave` accepts an empty unintegrated wave while still refusing a wave with packets). Release 0.12.0 is documented in [CHANGELOG.md](CHANGELOG.md): implementer packets without `--verify-cmd` print an advisory `implementer_verify_cmd` note; native Codex worktree spawns point the child at the absolute field contract; `of status --json` copies optional `residual.usage` as `reported_usage` provenance only; and [docs/harness-budget-handoff.md](docs/harness-budget-handoff.md) is the harness session-budget → handoff recipe. The 0.11.1 audit closure (#464 unchanged tracked, untracked, and ignored dirty-baseline collect with churn refusal; #459 case-folded owns-path dedupe and collect matching on Darwin/Windows; #460 dir_fd pinned leader-key plus WAL synced/blob/hardlink writes) and the 0.11.0 scale line stay: one authenticated WAL snapshot per command (50 children: `resume` 1.14 s → 0.087 s, `status` 2.18 s → 0.093 s, `doctor` 0.79 s → 0.136 s), compact `of resume` at scale (2,613 B, full detail in `--json`), one-batch child-forge ancestry guard, fast in-process CLI test runner, and verb-split skill appendix. Before/after measurements are in [docs/plans/scale-100x/after.md](docs/plans/scale-100x/after.md); the WAL hardlink-reuse limits are in [docs/architecture.md](docs/architecture.md) and [docs/audit/invariants.md](docs/audit/invariants.md).
 
 CLI mutations in `MUTATING_COMMANDS` (`init`, `new`, `pack`, `unpack`, `collect`, `integrate`, `phase`, `patch`, `next-wave`, `migrate`, `spec`, `checkpoint`, `close`, `gc`) hold `.orderfield/field.lock`. `spawn` / `handoff` / `learn` / `worktree` write artifacts without that wrapper. A field residual (`mission` / `phase` / `constraints` / `done_when` / `workspace`) → `escalate_up`. Spawn of that wave is forbidden until you patch and `of next-wave`.
 

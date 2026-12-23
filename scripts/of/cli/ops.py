@@ -3758,6 +3758,12 @@ def cmd_resume(args: argparse.Namespace) -> None:
         print(json.dumps({"v": 1, "ok": True, "id": order["id"], **payload}, sort_keys=True))
         emit_event("resume", ok=True, **payload)
         return
+    if bool(getattr(args, "brief", False)):
+        print("next")
+        for line in NextPlan.lines(plan):
+            print(line)
+        emit_event("resume", ok=True, **payload)
+        return
     if len(flying) > RESUME_COMPACT_THRESHOLD:
         text = _resume_compact_text(
             order=order,
