@@ -404,7 +404,11 @@ class FirstPrinciplesUpgradesE2E(unittest.TestCase):
             f"{sys.executable} -c \"print('REQ-002 calc.py surface 1.0')\"",
         )
         self.assertIn("attested    .orderfield/work/scratch/_leader_verify/logs/spec-req-002.receipt.json  exit=0", spec_run.stdout)
-        self.assertIn("REQ-002      verified_contract", spec_run.stdout)
+        self.assertIn("requirements  2 total", spec_run.stdout)
+        self.assertIn("verified_contract 2", spec_run.stdout)
+        self.assertNotIn("REQ-002      verified_contract", spec_run.stdout)
+        listed = self.ok("spec")
+        self.assertIn("REQ-002      verified_contract", listed.stdout)
         spec_receipt = json.loads(
             (
                 self.tmp

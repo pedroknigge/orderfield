@@ -1,6 +1,6 @@
 # Feature: kernel
 
-The kernel grew from 0.3.2 through 0.12.4. The physics stayed a method. No new regime.
+The kernel grew from 0.3.2 through 0.13.0. The physics stayed a method. No new regime.
 
 Entry: `scripts/of.py` + `scripts/of/` + schemas. Resume, pack, lock, SPEC, contrast.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — reserved accounting is still reserved. Th
 
 > Hub: [AGENTS.md](../../../AGENTS.md) · Architecture: [docs/architecture.md](../../architecture.md)
 
-**Status:** Introduced by `0.3.2`, current in `0.12.4` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
+**Status:** Introduced by `0.3.2`, current in `0.13.0` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
 
 ## What
 
@@ -18,6 +18,7 @@ Order-parameter orchestration: resume / fields / new / checkpoint / learn / pack
 
 ## Notable behaviors (code-backed)
 
+- 0.13.0 token diet (TOKEN-001..004): mutating `of spec` calls print a compact rev + requirement-counts summary by default (`--add`, `--from-file`, `--verified-contract`, `--verified-internal`, amend/revise), plain read-only `of spec` still lists the rows, and `--verbose` restores them after a mutation; `of contrast --brief` and `of resume --brief` print compact gate/next output while default and `--json` stay unchanged. The leader read diet is `references/leader-card.md` (≤2 KB) linked from `SKILL.md` + one verb file, with `docs/context-control.md` and the verb docs teaching `--brief` / `--quiet` and never re-reading raw `ORDER.json/REQUIREMENTS.json`. `docs/harness-budget-handoff.md` documents the measured Grok `usage.json` / `grok-session-tally` cut recipe and polling rules; `scripts/bench_token_diet.py` is the blind A/B battery (22,832 → 15,620 stdout bytes, 95 → 32 rows, `after_better: true`, `docs/plans/token-diet-1223/after.md`) and `scripts/session_budget.py` is the cut guard. No new kernel schema, verb, or regime. Proof: `tests/test_token_diet.py`; `tests/test_leader_card.py`; `tests/test_token_tools.py`.
 - 0.12.4 replay/empty-wave repair (#476): `DiscoveryReplay._escalated` counts any wave report with `regime == "escalate_up"` for every requirement of that wave (even when `reason` names a field residual, not the requirement id), so after `of patch` the printed next stays usable; `wave_transition_blockers` raises `NOT_INTEGRATED` only when the current wave has packets, so `of next-wave` advances an empty unintegrated wave while still refusing a wave with packets. Proof: `tests/test_replay_policy.py`; `tests/test_kernel_regime.py`; `tests/test_resume_next.py`.
 - 0.12.3 harness changelog cut: adapter trust/sensor/resume/stream fixes (F1–F9: Grok permission profiles + sensor rules, Codex `--approve-for-me` + JSON fixtures, Qwen `auto`→`auto-edit`, agy `--no-server`/schema/resume probes, Claude `keep_alive`/`is_error`/account-switch guard), model classification family tokens with fast-variant guard and live 2026-12-22 rows, and the agy Orchestrator/swarm boundary (user-side Orchestrator; `/swarm` preview not launched or supervised; no new kernel verb, regime, or schema). Proof: `tests/test_spawn_trust.py`; `tests/test_stream_json.py`; `tests/test_adapter_resume.py`; `tests/test_output_schema.py`; `tests/test_adapter_hints.py`; `tests/test_model_discovery.py`; `tests/test_packaging.py::ModelCatalogHonesty`.
 - 0.12.0 handoff cut notes: `of pack --role implementer` without `--verify-cmd` prints an advisory `implementer_verify_cmd` note (the packet is still written) so deterministic verification is visible before collect. Native Codex spawn of a recorded `of worktree` child points its prompt at the resolved field `.orderfield/SLAVE.md` path (the worktree holds no `.orderfield/`); ordinary pack/handoff prompts stay repo-relative. `of status --json` adds `reported_usage`, copying optional harness-reported `residual.usage` (`tokens?`, `model?`) from live-wave residuals as provenance only — not a budget, score, or ledger. The harness budget → handoff recipe is [docs/harness-budget-handoff.md](../../harness-budget-handoff.md); Orderfield still does not meter tokens, run hooks, route CI events, or supervise processes. Proof: `tests/test_kernel_pack.py::ImplementerVerifyCmdNote`; `tests/test_spawn_trust.py::CodexRecordedWorktree`; `tests/test_kernel_field.py::StatusReportJson`.

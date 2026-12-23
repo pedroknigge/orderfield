@@ -12,6 +12,13 @@ A cut, a resume, a different model — come back to disk. The results do not hav
 
 Orderfield is a contract kernel, not a model harness. Control context by putting information in the narrowest surface that needs it.
 
+## Leader read diet (card + one verb)
+
+- Start at [references/leader-card.md](../references/leader-card.md) (≤2 KB compact loop + reading rules), linked from [SKILL.md](../SKILL.md).
+- Then load exactly **one verb file** through the [appendix index](../references/skill-appendix.md) (`SkillSurface.APPENDIX_PAGES` includes the card, so the gates scan both). Never read the whole appendix.
+- Use `--brief` on `of resume` and `of contrast`; `--quiet` on `of patch` prints only `rev=N`; mutating `of spec` prints a compact rev + counts summary by default (`--verbose` restores rows).
+- Never re-read raw `ORDER.json/REQUIREMENTS.json`: `of resume` / `of status`, `of contrast --brief`, and compact `of spec` output carry the facts.
+
 | Need | Orderfield surface | What the leader/child sees |
 | --- | --- | --- |
 | Stable human brief + amendments | field-home `SPEC.md` + `spec_hash` | Lossless contract; packets reference-load via `--ref` |
@@ -19,8 +26,9 @@ Orderfield is a contract kernel, not a model harness. Control context by putting
 | Second mission, same tree | `of new` → `.orderfield/fields/<id>/` + `.orderfield/ACTIVE` | Resume/status follow ACTIVE; roster if unmatched and no pointer (`choose`: epic vs patch); `--field` / `OF_FIELD`; `of fields` marks ACTIVE and lists open packs (`--json`); not a product subfolder |
 | Binding requirement IDs | `.orderfield/REQUIREMENTS.json` | Index over SPEC; contrast cites `SPEC.md:N` |
 | Optional procedure | Harness skill (same identity) | Skill beats child — do not spawn |
-| Always-loaded leader verbs | `SKILL.md` short core | Hosts inject this file; table names every `of` verb |
-| Full leader procedure | `references/skill-appendix.md` index + `references/verbs/<verb>.md` | Load by verb (pack / spawn / collect / close); index + one verb file ≤30KB each; not a second skill |
+| Always-loaded leader verbs | `SKILL.md` short core | Hosts inject this file; table names every `of` verb; links the leader card |
+| Compact leader card | `references/leader-card.md` (≤2 KB) | Loop + reading rules; read the card, then one verb file |
+| Full leader procedure | `references/skill-appendix.md` index + `references/leader-card.md` + `references/verbs/<verb>.md` | Card + one verb file (pack / spawn / collect / close); index + one verb file ≤30KB each; not a second skill |
 | Ac bounded slice | Packet (`of pack`) | Slaving function: fresh context, no parent history |
 | Tools and what sits behind them (CI, logs, dogfood, board) | `docs/plans/<owner>/sources.md` (SourcesList) | Wave-0 explorer reads the file; leader packs its `result_ref`. Not SPEC |
 | Exclusive product writes | `--owns-path` on packet | Same-wave overlap dies; cross-wave reuse is a note; pack WARNs when `--slice` names a path outside the write set (`owns_path_incomplete`) or an implementer omits `--owns-path` (`owns_path_empty`) |
@@ -57,12 +65,16 @@ Eve compacts model context inside the harness. Orderfield compacts **reasoning**
 
 Orderfield does not measure tokens, run hooks, or supervise processes. A
 harness/repo hook owns the session budget: warn near the limit, then stop the
-turn at the cut (for example 150k context, 2 compactions, or 50M tokens). At
-the cut the leader runs `of handoff`; a fresh session runs `of resume` and
-executes the printed `next`. A packed child writes its residual; if the cut
-lands before the residual, nonempty scratch stays in flight and the leader
-continues the same packet. One task/issue per field or phase. The full recipe,
-including CI event routing and Stop/goal circuit breakers, is
+turn at the cut (for example 150k context proxy, 2 compactions, or 10M input
+tokens; the measured Grok Build `usage.json` / `grok-session-tally` recipe is in
+the doc below). At the cut the leader runs `of handoff`; a fresh session runs
+`of resume` and executes the printed `next`. A packed child writes its
+residual; if the cut lands before the residual, nonempty scratch stays in
+flight and the leader continues the same packet. Polling stays one bounded wait
+(`of pulse --wait --timeout 90` once; no repeated 90 s timeouts), prefer
+harness `notify_on_output` shells, and batch read-only calls in one turn. One
+task/issue per field or phase. The full recipe, including CI event routing and
+Stop/goal circuit breakers, is
 [docs/harness-budget-handoff.md](harness-budget-handoff.md).
 
 ## Out of scope (by design)
@@ -71,18 +83,18 @@ Orderfield does not park compute, run Workflow SDK steps, or host NDJSON session
 
 ## Surface diet (0.11.0, SCL-006)
 
-`SKILL.md` stays the always-loaded core: 18,989 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index plus six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
+`SKILL.md` stays the always-loaded core: 18,981 B, under the 19,000 B product target and the 20,000 B hard cap (`SkillSurface.CORE_TARGET_BYTES` / `CORE_MAX_BYTES`). The old 117,666 B single appendix is now a 1,028 B index, a 1,194 B compact [leader card](../references/leader-card.md) (≤2 KB), and six verb files under `references/verbs/`. A verb reads the index and its one file; every route is measured against 30,000 B by `SkillSurface.verb_errors` and `python3 scripts/skill_surface.py`.
 
 | Verb route | File | Load bytes (index + file) |
 |---|---|---:|
-| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 27,260 B |
-| pack | `references/verbs/pack.md` | 24,677 B |
-| spawn, pulse | `references/verbs/spawn.md` | 18,223 B |
-| collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 14,883 B |
+| resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | `references/verbs/resume.md` | 27,918 B |
+| pack | `references/verbs/pack.md` | 24,921 B |
+| spawn, pulse | `references/verbs/spawn.md` | 18,987 B |
+| collect, integrate, contrast, patch, phase, next-wave | `references/verbs/collect.md` | 15,218 B |
 | close, close --checklist, issue | `references/verbs/close.md` | 28,829 B |
 | flags / where things live / 0.10.0–0.9.1 cuts | `references/verbs/reference.md` | 10,710 B |
 
-Before (one file): every verb read 117,666 B. After: max verb load 28,829 B (close), 75.5% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (119,442 B) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,859,143 B / 67 files measured, 1,859,343 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it). The 0.12.3 lockstep updated `references/verbs/spawn.md` and `references/verbs/close.md` in place (adapter trust/sensor/resume/stream facts, model fast-variant guard, Orchestrator/swarm boundary, Orca cleanup order) with no new skill pages. The 0.12.4 #476 lockstep leaves the reference verbs and appendix unchanged (combined appendix surface still 119,442 B) and re-measures the install payload.
+Before (one file): every verb read 117,666 B. After: max verb load 28,829 B (close), 75.5% smaller than the single file. `evals/fixtures/skill-half-life.md` binds the combined appendix surface (122,637 B, index + leader card + verb files) so growth still fails the half-life gate; `scripts/living_map.py` and `scripts/skill_artifact_prove.py` scan the combined split surface using the single `SkillSurface.APPENDIX_PAGES` order (the installed oracle keeps an identical fallback tuple when `skill_surface.py` is absent). `docs/audit/check-claims.py` scans the index and every verb file for theater. Install payload size is measured by `tests/test_packaging.py` (1,865,937 B / 68 files measured, 1,866,137 B ceiling = +200 B; `scripts/check_agent_lessons.py` re-measures it). The 0.12.3 lockstep updated `references/verbs/spawn.md` and `references/verbs/close.md` in place (adapter trust/sensor/resume/stream facts, model fast-variant guard, Orchestrator/swarm boundary, Orca cleanup order) with no new skill pages. The 0.12.4 #476 lockstep leaves the reference verbs and appendix unchanged (combined appendix surface still 119,442 B) and re-measures the install payload. The 0.13.0 lockstep adds the 1,194 B compact [leader card](../references/leader-card.md) (combined appendix surface 122,637 B), keeps `SKILL.md` at 18,981 B under the 19,000 B target, and re-measures the install payload.
 
 ## Audit closure (0.11.1, #464/#459/#460)
 

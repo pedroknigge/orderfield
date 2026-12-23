@@ -37,13 +37,56 @@ Example policy (tune in the repo, not in Orderfield):
 | Signal | Action |
 |---|---|
 | context ≥ 100k, or 1 compaction | warn the leader: finish the current bounded step and hand off |
-| context ≥ 150k, or 2 compactions, or 50M session tokens | cut: leader runs `of handoff`, or the child writes its residual, then stop the turn |
+| context ≥ 150k, or 2 compactions, or 10M input tokens | cut: leader runs `of handoff`, or the child writes its residual, then stop the turn |
 | same Stop/goal condition fails 3 times | write `.tmp/BLOCKED.md` with what is missing, then stop; never re-send the full context |
 
 The condition of a `Stop`/goal check must be an executable command with an
 exit code (for example `pnpm gate` or a packet `--verify-cmd`), not prose. A
 prose condition can never fail closed: the hook re-sends the full context and
 the loop gets more expensive each time.
+
+### 1a. Measured Grok Build recipe (`usage.json` + `grok-session-tally`)
+
+The measured 2026-12-23 Grok Build audit sets the cut at **context proxy
+≥ 150k, or 2 compactions, or 10M input tokens** (context >= 150k, compactions
+>= 2, or input tokens >= 10M). Grok Build writes each session
+under `~/.grok/agent-host/sessions/<session-id>/` (or under `$GROK_HOME`):
+
+- `usage.json`: `session.inputTokens` (session total), `session.modelCalls`,
+  `session.turnCount`, and `turns[]` with per-turn `inputTokens`, `modelCalls`,
+  `cachedReadTokens`. `inputTokens` includes cached read tokens.
+- `grok-session-tally`: one JSON line, `{"toolCalls": N, "compactions": N}`.
+
+A stdlib recipe for a session-budget hook or a turn-boundary check:
+
+```python
+import json, pathlib
+s = pathlib.Path.home() / ".grok/agent-host/sessions" / "<session-id>"
+u = json.loads((s / "usage.json").read_text())
+tally = json.loads((s / "grok-session-tally").read_text())
+turns = [t for t in u.get("turns", []) if t.get("modelCalls")]
+last = turns[-1] if turns else {}
+context = last.get("inputTokens", 0) // max(1, last.get("modelCalls", 0))
+total = u.get("session", {}).get("inputTokens", 0)
+compactions = tally.get("compactions", 0)
+cut = context >= 150_000 or compactions >= 2 or total >= 10_000_000
+print(f"context~{context} compactions={compactions} input={total} "
+      f"-> {'CUT: of handoff' if cut else 'continue'}")
+```
+
+`context` is a proxy: the latest non-empty turn's `inputTokens` divided by its
+`modelCalls` (average prompt size per model call). Measured examples:
+`de2373ee-1c93-4935-9ef3-273672f32421` — last turn 474,123 input / 3 calls =
+158,041 proxy, compactions 154, session input 240,529,971 → CUT on every
+threshold; the second audited session `3764a5e9-75bb-4145-b383-433ec85bf923`
+exceeded 190M input, 60 compactions, and 290k proxy → CUT. A long session
+crosses 10M input tokens well before a compaction; the input floor catches it
+without waiting for one.
+
+At the cut: the leader runs `of handoff` (stop this turn), then a fresh session
+runs `of resume` and executes the printed `next`. A packed child writes its
+residual; if the cut lands before it, nonempty scratch stays in flight and the
+leader continues the same packet (`of handoff --packet` or `of spawn --packet`).
 
 ## 2. What happens at the cut
 
@@ -68,6 +111,20 @@ of resume         # prints next; execute it this turn
 the old session: `of new --mission "…"` for an unrelated task,
 `of new --parent` for another phase of the same epic. One task per session and
 one issue/PR per field.
+
+### 2a. Polling discipline (bounded, not a loop)
+
+- **One bounded wait:** run `of pulse --wait --timeout 90` once (or the default
+  60s), read the printed `PULSE` / `speak` line, and stop. Do not repeat 90 s
+  timeouts in a loop — that is polling with extra steps and pays context again.
+- **Prefer harness `notify_on_output` shells:** a background shell that wakes
+  the turn when output arrives beats timed waits. Quote one PULSE line; do not
+  claim done while a residual is MISSING.
+- **Batch read-only calls:** issue independent read-only commands (`of status`,
+  `of pulse`, file reads/searches) in one turn or one shell batch; do not spend
+  a turn per call.
+- No background daemon, cron auto-continue, or unbounded watch. `of pulse
+  --watch` exits when idle (prints next; do not sleep).
 
 ## 3. CI events and autonomous loops
 

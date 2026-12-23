@@ -1,5 +1,7 @@
 # Leader procedure — collect, integrate, contrast
 
+**Read diet.** [Leader card](../leader-card.md) first; this verb file only (not the whole appendix). Prefer `of contrast --brief` and `of resume --brief`; `of patch --quiet` prints only `rev=N`; never re-read raw `ORDER.json/REQUIREMENTS.json` — `of resume`/`of status`, `of contrast --brief` and compact `of spec` carry the facts.
+
 ### 5. Collect + integrate — the leader does not judge vibes
 
 ```bash

@@ -78,6 +78,7 @@ class ClaimsHonestyGate(unittest.TestCase):
     def test_theater_in_every_appendix_page_fails(self) -> None:
         pages = [
             ROOT / "references" / "skill-appendix.md",
+            ROOT / "references" / "leader-card.md",
             *sorted((ROOT / "references" / "verbs").glob("*.md")),
         ]
         self.assertGreaterEqual(len(pages), 7)

@@ -1,5 +1,7 @@
 # Leader procedure — pack
 
+**Read diet.** [Leader card](../leader-card.md) + this verb file only; never re-read raw `ORDER.json/REQUIREMENTS.json`. Use `--brief` on resume/contrast and `--quiet` on `of patch` (`rev=N` only); compact `of spec` output shows rev + counts.
+
 ### 2. Cut slices that match the phase (optional when owners are obvious)
 
 One phase at a time. Do not mix `explore` with `build`.

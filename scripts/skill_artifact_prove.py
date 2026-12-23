@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # canonical order in sync with SkillSurface.APPENDIX_PAGES; import lazily.
 APPENDIX_FALLBACK_PAGES = (
     "references/skill-appendix.md",
+    "references/leader-card.md",
     "references/verbs/close.md",
     "references/verbs/pack.md",
     "references/verbs/spawn.md",

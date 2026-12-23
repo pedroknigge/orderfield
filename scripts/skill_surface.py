@@ -29,10 +29,13 @@ class SkillSurface:
 
     CORE = "SKILL.md"
     APPENDIX = "references/skill-appendix.md"
+    CARD = "references/leader-card.md"
+    CARD_MAX_BYTES = 2_048
     APPENDIX_MAX_BYTES = 30_000
     VERBS_DIR = "references/verbs"
     APPENDIX_PAGES = (
         "references/skill-appendix.md",
+        "references/leader-card.md",
         "references/verbs/close.md",
         "references/verbs/pack.md",
         "references/verbs/spawn.md",
@@ -90,6 +93,7 @@ class SkillSurface:
     DESC_MAX_CHARS = 1024
     CORE_POINTERS = (
         "references/skill-appendix.md",
+        "references/leader-card.md",
         "## What to type next",
         "Load by verb",
         "Never chain pack|spawn|next-wave",
@@ -285,6 +289,7 @@ class SkillSurface:
         for rel in (
             SkillSurface.CORE,
             SkillSurface.APPENDIX,
+            SkillSurface.CARD,
             *SkillSurface.VERB_FILES.values(),
             SkillSurface.ALIAS,
             SkillSurface.CHILD,
@@ -293,6 +298,12 @@ class SkillSurface:
                 errors.append(f"missing {rel}")
         if errors:
             return errors
+        card_size = SkillSurface.path(path, SkillSurface.CARD).stat().st_size
+        if card_size > SkillSurface.CARD_MAX_BYTES:
+            errors.append(
+                f"{SkillSurface.CARD} {card_size} bytes > "
+                f"{SkillSurface.CARD_MAX_BYTES} (compact leader card)"
+            )
         size = SkillSurface.core_bytes(path)
         if size > SkillSurface.CORE_MAX_BYTES:
             errors.append(
@@ -332,6 +343,10 @@ class SkillSurface:
                     f"{SkillSurface.DESC_MAX_CHARS}"
                 )
         appendix = SkillSurface.appendix(path)
+        if "leader-card.md" not in SkillSurface.text(path, SkillSurface.APPENDIX):
+            errors.append(
+                f"{SkillSurface.APPENDIX} missing route to {SkillSurface.CARD}"
+            )
         for needle in SkillSurface.APPENDIX_MARKERS:
             if needle not in appendix:
                 errors.append(f"{SkillSurface.APPENDIX} surface missing {needle!r}")

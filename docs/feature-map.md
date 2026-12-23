@@ -58,3 +58,8 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Model classification + fast guard | `of models` | `tests/test_model_discovery.py`; `tests/test_packaging.py` |
 | agy Orchestrator / swarm boundary | `of models` | `tests/test_model_discovery.py`; `tests/test_spawn_trust.py` |
 | Replay ESCALATE + empty-wave next-wave (#476) | `of resume` | `tests/test_replay_policy.py`; `tests/test_kernel_regime.py`; `tests/test_resume_next.py` |
+| Token diet output (compact spec + `--brief`) | `of spec` | `tests/test_token_diet.py` |
+| Leader card + one-verb read diet | `of resume` | `tests/test_leader_card.py` |
+| Session budget cut + polling rules | `of resume` | `tests/test_leader_card.py`; `tests/test_token_tools.py` |
+| Blind A/B token-diet bench | `of spec` | `tests/test_token_tools.py` |
+| Grok session cut guard | `of resume` | `tests/test_token_tools.py` |

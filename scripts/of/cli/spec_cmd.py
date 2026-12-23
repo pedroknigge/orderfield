@@ -107,10 +107,8 @@ from of.spec import (
 )
 
 
-def cmd_spec(args: argparse.Namespace) -> None:
-    """Binding-requirements ledger. Kernel does not LLM-extract; --extract is heuristic."""
-    root = find_root()
-    mutating = any(
+def _spec_mutating(args: argparse.Namespace) -> bool:
+    return any(
         [
             getattr(args, "amend", None),
             getattr(args, "amend_file", None),
@@ -132,7 +130,12 @@ def cmd_spec(args: argparse.Namespace) -> None:
             getattr(args, "sync", False),
         ]
     )
-    if mutating:
+
+
+def cmd_spec(args: argparse.Namespace) -> None:
+    """Binding-requirements ledger. Kernel does not LLM-extract; --extract is heuristic."""
+    root = find_root()
+    if _spec_mutating(args):
         refuse_child_forge("of spec")
     # LOCK-002: SPEC.md, REQUIREMENTS and ORDER are the authority ledger.
     # `spec` is in MUTATING_COMMANDS, so the CLI path already holds the lock;
@@ -304,6 +307,8 @@ def _spec_amend_revise(
 def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
     order = load_order(root)
     data = load_requirements(root)
+    mutating = _spec_mutating(args)
+    rev_printed = False
     amend_file = getattr(args, "amend_file", None)
     amend_text = getattr(args, "amend", None)
     revise_file = getattr(args, "revise_file", None)
@@ -651,6 +656,7 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             PlanCoverage.ingest(root, order)
             save_order(order, root)
             print(f"rev={order['rev']}")
+            rev_printed = True
             PacketRevStale.emit_note(
                 len(PacketRevStale.would_stale(root, wave, order)), wave
             )
@@ -662,13 +668,18 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             PlanIngress.emit(root, order)
             PlanCoverage.emit(root, order)
     counts = requirement_counts(data)
+    if mutating and not rev_printed:
+        print(f"rev={order['rev']}")
     print(
         f"requirements  {counts['total']} total  "
         f"owned {counts['owned']}  verified {counts['verified']}  "
-        f"contract {counts['verified_contract']}  internal {counts['verified_internal']}  "
+        f"verified_contract {counts['verified_contract']}  "
+        f"verified_internal {counts['verified_internal']}  "
         f"failed {counts['failed']}  unowned {counts['unowned']}  "
         f"unverified {counts['unverified']}  superseded {counts['superseded']}"
     )
+    if mutating and not bool(getattr(args, "verbose", False)):
+        return
     for item in data.get("requirements") or []:
         owners = ",".join(item.get("owned_by") or []) or "-"
         bind = "binding" if item.get("binding", True) else "advisory"
@@ -868,11 +879,55 @@ class ContrastReport:
         return "\n".join(lines) + "\n"
 
     @staticmethod
+    def brief(doc: dict[str, Any]) -> str:
+        """Compact gate view: no per-requirement rows."""
+        machine = ContrastReport.machine(doc)
+        gate = str(doc.get("gate") or "")
+        gate_label = {
+            "CLOSE_BLOCKED": "CLOSE BLOCKED",
+            "CLOSE_SKIP": "CLOSE SKIP",
+            "RESOLVED": "RESOLVED",
+        }.get(gate, gate)
+        blocking = [str(x) for x in (machine.get("blocking") or []) if str(x)]
+        lines = [
+            "Intent vs Delivered",
+            "",
+            f"gate        {gate_label}",
+            f"blocking    {' '.join(blocking) if blocking else 'none'}",
+        ]
+        counts = doc.get("coverage") or {}
+        lines.append(
+            f"coverage: {counts.get('owned', 0)}/{counts.get('total', 0)} assigned  "
+            f"verified_contract: {counts.get('verified_contract', 0)}/{counts.get('total', 0)}  "
+            f"verified_internal: {counts.get('verified_internal', 0)}/{counts.get('total', 0)}"
+        )
+        if gate == "CLOSE_SKIP":
+            lines.append(ContrastReport.SKIP_LINE)
+        elif gate == "CLOSE_BLOCKED":
+            lines.append("CLOSE BLOCKED")
+            nxt = str(doc.get("next") or "")
+            if nxt:
+                lines.append(f"next: {nxt}")
+            for err in doc.get("errors") or []:
+                lines.append(f"error       {err}")
+        else:
+            lines.append("RESOLVED")
+            nxt = str(doc.get("next") or "")
+            if nxt:
+                lines.append(nxt)
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
     def open(doc: dict[str, Any]) -> bool:
         return str(doc.get("gate") or "") == "CLOSE_BLOCKED"
 
     @staticmethod
-    def emit(doc: dict[str, Any], *, machine: bool = False) -> bool:
+    def emit(
+        doc: dict[str, Any], *, machine: bool = False, brief: bool = False
+    ) -> bool:
+        if brief:
+            print(ContrastReport.brief(doc), end="")
+            return ContrastReport.open(doc)
         print(ContrastReport.human(doc), end="")
         if machine:
             print(json.dumps(ContrastReport.machine(doc), sort_keys=True))
@@ -1061,10 +1116,16 @@ def cmd_contrast(args: argparse.Namespace) -> None:
     order = load_order(root)
     require_spec_intact(root, order)
     doc = ContrastReport.document(root, order)
-    if getattr(args, "diff", False):
+    brief = bool(getattr(args, "brief", False))
+    diff = bool(getattr(args, "diff", False))
+    if brief and diff:
+        die("pass only one of --diff / --brief")
+    if diff:
         print(ContrastDiff.human(ContrastDiff.document(root, order, doc)), end="")
         print(json.dumps(ContrastReport.machine(doc), sort_keys=True))
         blocked = ContrastReport.open(doc)
+    elif brief:
+        blocked = ContrastReport.emit(doc, brief=True)
     else:
         blocked = ContrastReport.emit(doc, machine=True)
     emit_event("contrast", **ContrastReport.event_fields(doc))
