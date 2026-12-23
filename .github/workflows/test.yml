@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         os: [ubuntu-latest, macos-latest]
         # 3.11 is the compatibility floor declared in SKILL.md (3.9/3.10 are EOL);
