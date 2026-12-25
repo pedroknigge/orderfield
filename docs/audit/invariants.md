@@ -68,8 +68,8 @@ example) or **protocol** (the kernel cannot enforce it).
 |---|---|---|---|---|
 | 1 | WAL commits form one causal chain (seq +1, parent = previous, parent hash, leader HMAC) | `of.wal` commit path; `LeaderKey.verify_head` | **proven** by induction over commits | `WalChainProperties`, `test_wal_chain`, `test_wal_head` |
 | 2 | A single flipped byte in the head manifest or a listed head file refuses the next write | generation hash check + HMAC | **proven** by construction (SHA-256 covers every listed byte) | `WalChainProperties.test_one_flipped_byte...` (6 sampled flips) |
-| 3 | Mutating commands are serialized by one field lock | `field_lock`; dispatch wraps every `MUTATING_COMMANDS` verb | **proven** by single lock file | `test_field_lock_race`, `test_field_lock_race` roster checks |
-| 4 | A spawned child cannot forge a leader verb | `refuse_child_forge` on every mutating verb + `ChildForge.refuse` on pack/unpack | **proven** by universal quantification over the command set | `ChildForgeProperties` (14 commands x 2 identities) |
+| 3 | Mutating commands are serialized by one field lock (read-only `of spec` is a view read) | `field_lock`; dispatch wraps mutating invocations of `MUTATING_COMMANDS`; read-only `of spec` takes the shared verified view | **proven** by single lock file | `test_field_lock_race`, `test_field_lock_race` roster checks |
+| 4 | A spawned child cannot forge a leader verb | `refuse_child_forge` on every mutating invocation + `ChildForge.refuse` on pack/unpack; read-only `of spec` is a view read | **proven** by universal quantification over the command set | `ChildForgeProperties` (14 commands x 2 identities) |
 | 5 | A write stays inside its base and never follows a planted symlink | `write_field_bytes`/`append_field_text`/`dump_bytes` under `.orderfield/`: dir_fd traversal with `O_NOFOLLOW` + pinned-dir temp+rename (POSIX); 0.11.1 pins leader-key create, `_write_synced`, WAL blobs, and hardlink reuse; fallback `verify_no_symlink_under` | **tested**; #460 closed on dir_fd platforms, fallback caveat below | `PathContainmentProperties` (120 escapes), `HotPathCutTests` (`test_write_field_bytes_pins_dir_fd_across_symlink_swap`, `test_leader_key_create_pins_dir_fd_across_symlink_swap`, `test_write_synced_pins_dir_fd_across_symlink_swap`, `test_wal_blob_write_pins_dir_fd_across_symlink_swap`, `test_wal_hardlink_pins_dir_fd_across_symlink_swap`) |
 | 6 | Supported secrets never survive redaction; redaction is idempotent | `of.redact` regex set | **tested**; 3 counterexamples fixed | `RedactionProperties` (800 cases), `test_redaction` |
 | 7 | A secret flag's value never reaches an argv preview | `ArgvRedact.apply` | **proven** for the flag forms the parser emits | `RedactionProperties` (500 cases) |
@@ -110,12 +110,21 @@ Honest limits: the link shares an inode, so a same-OS-user process with write pe
 
 ### 3. One writer (construction)
 
-`_dispatch` wraps every command in `MUTATING_COMMANDS` with
-`field_lock(root, command)`; `spawn`, `handoff`, `learn`, and `worktree` are
-outside the wrapper by design and commit their own snapshot paths. The lock
-is one `flock`/`msvcrt` file under `.orderfield/`. This proves serialization
-of kernel mutations, not of direct filesystem writes by a child — that is
-law 19 and stays protocol.
+`_dispatch` wraps every mutating invocation in `MUTATING_COMMANDS` with
+`field_lock(root, command)`. Read-only `of spec` is a view read: it skips the
+writer lock and child-forge refusal and binds the shared verified view.
+`spawn`, `handoff`, `learn`, and `worktree` are outside the wrapper by design
+and commit their own snapshot paths. The lock is one `flock`/`msvcrt` file
+under `.orderfield/`. This proves serialization of kernel mutations, not of
+direct filesystem writes by a child — that is law 19 and stays protocol.
+
+### 3 addendum: command-scoped read cache (1.13.2, tested)
+
+The 1.13.2 read cache lasts one command invocation. Every command still
+verifies CURRENT and MANIFEST. Verified blob hashes remain keyed by stat
+signature; writes clear mutable entries. Read-only `of spec` writes nothing.
+Proof: `tests/test_field_wal.py`; `tests/test_hotpath_cuts.py`;
+`tests/test_properties.py`; `tests/test_kernel_cli.py`.
 
 ### 4. Child forge (universal)
 

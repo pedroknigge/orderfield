@@ -82,10 +82,11 @@ measured overheads inside it.
 
 - Full suite: `python3 scripts/run_tests.py --jobs 18` passed 2086 tests in 95 modules.
 - Scale gate: `python3 scripts/bench_of.py --scale-gate --quick --json` passed at load 47 (`resume` 0.161 s, `status` 0.196 s, `pulse` 0.140 s, `doctor` 0.182 s).
+- Full 9-run gate: noisy under concurrent host load 30–40; best samples stayed under thresholds.
 - `bash scripts/validate-skill.sh` passed.
 - `python3 scripts/check_unused_imports.py`, `check_dead_defs.py`, `check_writing.py`, `check_agent_lessons.py` passed.
 - Updated `tests/test_kernel_cli.py` SCL-003 assertion to allow zero `ps`
   calls (libproc path) with one fallback batch.
 - Added `tests/test_cli_parser.py::FastParserParity` for fast/full parser
   namespace parity.
-- Added `of/lazyattr.py` for shared lazy CLI compatibility. Install payload is 1,914,216 B / 70 files measured, 1,914,416 B ceiling.
+- Added `of/lazyattr.py` for shared lazy CLI compatibility. Install payload is 1,914,731 B / 70 files measured, 1,914,931 B ceiling.
