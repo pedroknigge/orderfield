@@ -1,6 +1,6 @@
 # Feature: kernel
 
-The kernel grew from 0.3.2 through 1.13.2. The physics stayed a method. No new regime.
+The kernel grew from 0.3.2 through 1.13.3. The physics stayed a method. No new regime.
 
 Entry: `scripts/of.py` + `scripts/of/` + schemas. Resume, pack, lock, SPEC, contrast.
 
@@ -10,7 +10,7 @@ A cut, a resume, a different model — reserved accounting is still reserved. Th
 
 > Hub: [AGENTS.md](../../../AGENTS.md) · Architecture: [docs/architecture.md](../../architecture.md)
 
-**Status:** Introduced by `0.3.2`, current in `1.13.2` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
+**Status:** Introduced by `0.3.2`, current in `1.13.3` · **Code:** [`scripts/of.py`](../../../scripts/of.py), [`scripts/of/`](../../../scripts/of/), [`scripts/of_adapters.py`](../../../scripts/of_adapters.py), [`schemas/`](../../../schemas/)
 
 ## What
 
@@ -18,6 +18,7 @@ Order-parameter orchestration: resume / fields / new / checkpoint / learn / pack
 
 ## Notable behaviors (code-backed)
 
+- 1.13.3 capability docs and skill sync (DOCS-001..003): ships the 1.13.2 corrections in the tag-pinned surface. It documents the read-only `of spec` verified view boundary, command-scoped read cache, bounded doctor version cache, and `bench_of.py --scale-gate [--quick]`. No kernel schema, verb, or regime change. Proof: `tests/test_field_lock_race.py::MutatingCommandsHonesty`; `tests/test_skill_half_life.py`; `tests/test_packaging.py`; `bash scripts/validate-skill.sh`.
 - 1.13.2 first-principles acceleration (ACCEL-001..004): lazy CLI dispatch plus `_fast_parse` keep `argparse` off common paths with byte-identical fallback; read-scope caches cover paths, JSON, manifest checks, immutable blobs, and drift; macOS `libproc`/`sysctl` and Linux `/proc` replace per-ancestor `ps`; read-only `of spec` uses the shared verified view without the writer lock or child-forge refusal; write materialization trusts the verified head, reads one `lstat`/`O_NOFOLLOW` pass, settles orphans early, and starts `git status` and `git config` together; doctor probes use bounded `Popen` processes with a stat-keyed cache, cached wave packets, and `os.sysconf`. The N=50 quick scale gate passes (`resume` 0.161 s, `status` 0.196 s, `pulse` 0.140 s, `doctor` 0.182 s); final CPU medians are in `docs/performance.md`. The single-process CLI remains; a daemon or native CLI is not added. No new kernel schema, verb, or regime. Proof: `tests/test_cli_parser.py::FastParserParity`; `tests/test_kernel_cli.py`; `tests/test_field_wal.py`; `tests/test_hotpath_cuts.py`; `scripts/bench_of.py --scale-gate --quick --json`.
 - 1.13.1 writing standard (STE-001..003): `docs/design/writing-standard.md` defines the ASD-STE100-aligned rules, scope, machine-contract exemptions, and input-language rule; `docs/glossary.md` holds approved terms and the avoid list; `AGENTS.md` records the standard. `scripts/check_writing.py` lints normative prose and `of` human string literals for long sentences and avoid-list terms, ignores code, tables, URLs, and IDs, runs in `scripts/validate-skill.sh`, and has tests in `tests/test_writing_standard.py`. `of` human text follows the standard; machine output stays unchanged (`docs/plans/ste100-standard/after.md`: 15,620 → 15,610 stdout bytes, `after_better: true`). No new kernel schema, verb, or regime. Proof: `tests/test_writing_standard.py`; `python3 scripts/check_writing.py`.
 - 0.13.0 token diet (TOKEN-001..004): mutating `of spec` calls print a compact rev + requirement-counts summary by default (`--add`, `--from-file`, `--verified-contract`, `--verified-internal`, amend/revise), plain read-only `of spec` still lists the rows, and `--verbose` restores them after a mutation; `of contrast --brief` and `of resume --brief` print compact gate/next output while default and `--json` stay unchanged. The leader read diet is `references/leader-card.md` (≤2 KB) linked from `SKILL.md` + one verb file, with `docs/context-control.md` and the verb docs teaching `--brief` / `--quiet` and never re-reading raw `ORDER.json/REQUIREMENTS.json`. `docs/harness-budget-handoff.md` documents the measured Grok `usage.json` / `grok-session-tally` cut recipe and polling rules; `scripts/bench_token_diet.py` is the blind A/B battery (22,832 → 15,620 stdout bytes, 95 → 32 rows, `after_better: true`, `docs/plans/token-diet-1223/after.md`) and `scripts/session_budget.py` is the cut guard. No new kernel schema, verb, or regime. Proof: `tests/test_token_diet.py`; `tests/test_leader_card.py`; `tests/test_token_tools.py`.

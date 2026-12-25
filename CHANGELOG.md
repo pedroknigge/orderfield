@@ -8,6 +8,17 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.13.3
+
+The capability docs and skill sync cut: it ships the 1.13.2 documentation corrections in the tag-pinned installer surface. No kernel code, verb, schema, or regime changes.
+
+- **Read-only spec and lock boundary docs (DOCS-001):** README, principles, architecture, invariants, and feature docs state that read-only `of spec` is a verified view read without the writer lock or child-forge refusal. Proof: `tests/test_field_lock_race.py::MutatingCommandsHonesty`; `tests/test_packaging.py`; `python3 docs/audit/check-claims.py`.
+- **Doctor probe cache and read cache docs (DOCS-002):** architecture, glossary, troubleshooting, feature docs, and `references/adapters.md` document the command-scoped read cache and bounded doctor version cache (`~/.cache/orderfield/adapter-versions.json`, 24 h positive / 10 min negative). `references/verbs/reference.md` documents `bench_of.py --scale-gate [--quick]`. Proof: `tests/test_skill_half_life.py`; `tests/test_claims_honesty.py`; `python3 scripts/check_writing.py`.
+- **Skill surface lockstep (DOCS-003):** appendix bound is 122,847 B; install payload is re-measured in `tests/test_packaging.py` (1,914,879 B measured / 1,915,079 B ceiling; 70 files). Proof: `tests/test_packaging.py`; `bash scripts/validate-skill.sh`.
+- **Release lockstep:** VERSION/CHANGELOG/README/SKILL/`of/SKILL.md`/architecture/features/roadmap/external-brief/context-control/feature-map/claims matrix/`install.sh` at 1.13.3; install payload re-measured in `tests/test_packaging.py`; tag/release publication stays with the leader.
+- **Proof:** `python3 scripts/run_tests.py --jobs 18` (2086 tests, 95 modules); `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`; `git diff --check`.
+- Packaging: VERSION 1.13.3; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 1,915,079 B (measured dest 1,914,879 B, ceiling 1,915,079 B, 70 files, cap 80).
+
 ## 1.13.2
 
 The first-principles acceleration cut: lazy CLI dispatch and a fast parser, read-scope memoization, native process identity helpers, a smaller write path, cached doctor probes, and optimized schema, timestamp, and packet-list paths. Same contract line; no new verb, schema, or regime.
