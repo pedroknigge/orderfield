@@ -5,7 +5,6 @@ and unit tests keep identical imports via `of.cli.eval_cmd` and `of`.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -14,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from of.field import (
     die,

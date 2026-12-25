@@ -43,6 +43,33 @@ def parse_rc(argv: list[str]) -> tuple[int, str]:
     return 0, err.getvalue()
 
 
+class FastParserParity(unittest.TestCase):
+    def test_fast_parser_matches_full_parser_on_hot_invocations(self) -> None:
+        from of.cli import _fast_parse
+
+        parser = build_parser()
+        cases = (
+            ["status", "--json"],
+            ["--field", "ord_12345678", "resume", "--json", "--brief"],
+            ["resume"],
+            ["pulse", "--wave", "2", "--timeout", "3", "--stale-min", "5"],
+            ["fields", "--json", "--open"],
+            ["pack", "--slice", "s", "--role", "explorer", "--child-id", "c1"],
+            ["spec", "--add", "PERF-001", "--text", "hello", "--verbose"],
+            ["close", "--checklist"],
+            ["doctor", "--online"],
+            ["detect"],
+        )
+        for argv in cases:
+            with self.subTest(argv=argv):
+                fast = _fast_parse(argv)
+                self.assertIsNotNone(fast, argv)
+                self.assertEqual(vars(fast), vars(parser.parse_args(argv)))
+        self.assertIsNone(_fast_parse(["resume", "--help"]))
+        self.assertIsNone(_fast_parse(["resume", "--bad-flag"]))
+        self.assertIsNone(_fast_parse(["docotr"]))
+
+
 class NoAbbrev(unittest.TestCase):
     def test_import_preserves_argparse_and_build_registers_list_options(self) -> None:
         code = (

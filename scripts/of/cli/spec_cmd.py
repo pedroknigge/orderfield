@@ -5,21 +5,32 @@ SPEC/contrast/close owner. Public CLI and `import of` names unchanged.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
-from of.doctor import DoctorSkew
-from of.notify import notify
-from of.retain import AuditPressure, ClosedScratch, Deliverable
 from of.timeutil import sha256_text
-from of.citation import digest as citation_digest
-from of.citation import resolve as resolve_citation
+from of.constants import spec_mutating as _spec_mutating
+
+
+def packed_children(root: Path, wave: int) -> list[dict[str, Any]]:
+    """Lazy re-export: tests patch this module attribute; callers use it."""
+    from of.pack import packed_children as impl
+
+    return impl(root, wave)
+
+
+import of.lazyattr as _lazyattr
+
+__getattr__ = _lazyattr.module_getattr(
+    __name__,
+    globals(),
+    ("of.regime", "of.pack", "of.receipt", "of.replay", "of.retain",
+     "of.doctor", "of.notify", "of.citation", "of.spec", "of.field"),
+)
 from of.field import (
     FIELD_SPEC_MD,
     GIT_HARDEN,
@@ -47,27 +58,6 @@ from of.field import (
     wave_dir,
     wave_numbers,
     _read_json_object,
-)
-from of.regime import (
-    DoneWhenEvidence,
-    DoneWhenLint,
-    PlanCoverage,
-    PlanDocSync,
-    PlanIngress,
-    done_when_closed,
-    done_when_for,
-    mark_done_when_closed,
-)
-from of.receipt import EvidenceReceipt
-from of.replay import DiscoveryReplay
-from of.retain import EvidenceStore, ReceiptInputs
-from of.pack import (
-    PacketRevStale,
-    ReviewScope,
-    in_flight_children,
-    packed_children,
-    packet_residual_file,
-    truncate_slice,
 )
 from of.spec import (
     append_amendment,
@@ -107,41 +97,20 @@ from of.spec import (
 )
 
 
-def _spec_mutating(args: argparse.Namespace) -> bool:
-    return any(
-        [
-            getattr(args, "amend", None),
-            getattr(args, "amend_file", None),
-            getattr(args, "revise", None),
-            getattr(args, "revise_file", None),
-            getattr(args, "from_file", None),
-            getattr(args, "extract", False),
-            getattr(args, "add", None),
-            getattr(args, "supersede", None),
-            # Status stamps write REQUIREMENTS and checks/ (next's green).
-            getattr(args, "verified", None),
-            getattr(args, "verified_internal", None),
-            getattr(args, "verified_contract", None),
-            getattr(args, "failed", None),
-            getattr(args, "surface", None),
-            getattr(args, "bind", None),
-            getattr(args, "unbind", None),
-            getattr(args, "drop", None),
-            getattr(args, "sync", False),
-        ]
-    )
-
-
 def cmd_spec(args: argparse.Namespace) -> None:
     """Binding-requirements ledger. Kernel does not LLM-extract; --extract is heuristic."""
     root = find_root()
-    if _spec_mutating(args):
+    mutating = _spec_mutating(args)
+    if mutating:
         refuse_child_forge("of spec")
     # LOCK-002: SPEC.md, REQUIREMENTS and ORDER are the authority ledger.
     # `spec` is in MUTATING_COMMANDS, so the CLI path already holds the lock;
     # this nested (re-entrant, no-op) acquisition guards direct callers/tests.
     if not (root / ".orderfield").is_dir():
         load_order(root)  # dies "no ORDER" without creating a stray field.lock
+    if not mutating and getattr(args, "_view_ready", False):
+        _cmd_spec_locked(args, root)
+        return
     with field_lock(root, "spec"):
         _cmd_spec_locked(args, root)
 
@@ -557,6 +526,8 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
                 "save the surface run (log or evidence receipt) and cite its path"
             )
         cite = cited.relative_to(root.resolve()).as_posix()
+        from of.retain import EvidenceStore
+
         proof_sha = EvidenceStore.digest(cited.read_bytes())
     if verified_ids and cite and run_cmd:
         OutsideVerifier.refuse_run_binding(
@@ -626,6 +597,8 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             if status_value == "superseded":
                 print(f"superseded  {rid}")
     if changed:
+        from of.replay import DiscoveryReplay
+
         DiscoveryReplay.sync_checks(root, data.get("requirements") or [])
         spec = spec_path(root)
         if spec.is_file():
@@ -652,6 +625,9 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             state = load_state(root)
             wave = int(state.get("wave") or 1)
             order["rev"] = int(order["rev"]) + 1
+            from of.pack import PacketRevStale
+            from of.regime import PlanCoverage, PlanIngress
+
             PlanIngress.apply(root, order, source_file=ingest_source)
             PlanCoverage.ingest(root, order)
             save_order(order, root)
@@ -663,6 +639,8 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
         snapshot_session(root, "spec")
         discard_disposable_ingest(root, ingest_source, order=order if identity else None)
         if identity:
+            from of.regime import PlanCoverage, PlanDocSync, PlanIngress
+
             PlanDocSync.emit(root, order)
             PlanCoverage.emit_ingest(root, order)
             PlanIngress.emit(root, order)
@@ -718,6 +696,7 @@ class ContrastReport:
 
     @staticmethod
     def document(root: Path, order: dict[str, Any]) -> dict[str, Any]:
+        from of.pack import truncate_slice
         spec = spec_path(root)
         data = load_requirements(root)
         counts = requirement_counts(data)
@@ -1486,6 +1465,7 @@ class ReviewWitness:
 
     @staticmethod
     def _sha(root: Path, rel: str) -> str:
+        from of.citation import digest as citation_digest, resolve as resolve_citation
         src = resolve_citation(root, rel)
         if src is None:
             return ""
@@ -1496,6 +1476,7 @@ class ReviewWitness:
 
     @staticmethod
     def cites(packet: dict[str, Any]) -> list[str]:
+        from of.pack import ReviewScope
         scope = packet.get("review_scope")
         if not isinstance(scope, dict):
             return []
@@ -1503,6 +1484,7 @@ class ReviewWitness:
 
     @staticmethod
     def snapshot(root: Path, packet: dict, checkout: Path) -> dict[str, Any]:
+        from of.pack import ReviewScope
         head, tree = ReviewWitness._binding(checkout)
         published = ReviewScope.publication_paths(root, packet.get("review_scope") or {})
         paths = []
@@ -1520,6 +1502,7 @@ class ReviewWitness:
     @staticmethod
     def _rec_stale(root: Path, packet: dict[str, Any], rec: dict[str, Any]) -> bool:
         """The witness' cited bytes no longer match the current files."""
+        from of.pack import ReviewScope
         published = ReviewScope.publication_paths(root, packet.get("review_scope") or {})
         for cite in rec.get("paths") or []:
             if not isinstance(cite, dict):
@@ -1705,6 +1688,7 @@ class ReviewWitness:
 
     @staticmethod
     def document(root: Path) -> dict[str, Any]:
+        from of.pack import ReviewScope, packet_residual_file
         findings: list[dict[str, Any]] = []
         claims: list[dict[str, Any]] = []
         witness: list[dict[str, Any]] = []
@@ -2295,6 +2279,7 @@ class CloseChecklist:
     def _lost_inputs(root: Path) -> tuple[list[str], list[str]]:
         """``receipt:path`` of scratch inputs gone and not preserved (#363):
         every one, and the gate ones ``of close`` refuses."""
+        from of.retain import ReceiptInputs
         lost = ReceiptInputs.lost(root, field_home(root))
         named = [f"{row['receipt']}:{row['path']}" for row in lost]
         blocked = [f"{row['receipt']}:{row['path']}" for row in lost if row["gate"]]
@@ -2306,6 +2291,7 @@ class CloseChecklist:
         order: dict[str, Any],
         state: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        from of.regime import DoneWhenEvidence
         if state is None:
             state = load_state(root)
         contrast = ContrastReport.document(root, order)
@@ -2519,6 +2505,7 @@ class CloseProof:
 
     @staticmethod
     def complete(root: Path, order: dict[str, Any]) -> bool:
+        from of.regime import done_when_closed
         bound = CloseProof.version(CloseProof.load(root)) >= CloseProof.V
         return bool(order.get("spec_closed")) and done_when_closed(order) and bound
 
@@ -2540,6 +2527,7 @@ class CloseProof:
         0.8.34 hashed the cite read in text mode (universal newlines), so a
         CRLF proof stamped then still matches while its bytes are unchanged.
         """
+        from of.retain import EvidenceStore
         if not stored:
             return False
         if EvidenceStore.digest(data) == stored:
@@ -2554,6 +2542,7 @@ class CloseProof:
     def stamp(
         root: Path, order: dict[str, Any], bundle: dict[str, Any] | None = None
     ) -> None:
+        from of.regime import DoneWhenLint, mark_done_when_closed
         DoneWhenLint.refuse_close(order, root=root)
         mark_done_when_closed(order)
         order["spec_closed"] = True
@@ -2567,6 +2556,7 @@ class CloseProof:
 
     @staticmethod
     def cite_file(root: Path, value: Any) -> Path | None:
+        from of.citation import resolve as resolve_citation
         return resolve_citation(root, value)
 
     @staticmethod
@@ -2601,6 +2591,7 @@ class CloseProof:
     def _bind_file(
         root: Path, src: Path, sources: list[tuple[Path, str]]
     ) -> dict[str, Any]:
+        from of.retain import EvidenceStore
         sha = EvidenceStore.digest(src.read_bytes())
         sources.append((src, sha))
         return {
@@ -2615,6 +2606,8 @@ class CloseProof:
         rel: str,
         sources: list[tuple[Path, str]],
     ) -> tuple[dict[str, Any] | None, str | None]:
+        from of.receipt import EvidenceReceipt
+        from of.retain import ReceiptInputs
         src = CloseProof.cite_file(root, rel)
         if src is None:
             return None, f"evidence receipt {rel} missing"
@@ -2701,6 +2694,9 @@ class CloseProof:
         ``status=done`` residual) must exist, hash, and exit 0: a failing
         run is not RESOLVED.
         """
+        from of.receipt import EvidenceReceipt
+        from of.regime import DoneWhenEvidence
+        from of.retain import EvidenceStore
         sources: list[tuple[Path, str]] = []
         problems: list[str] = []
         receipts: dict[str, dict[str, Any]] = {}
@@ -2791,6 +2787,7 @@ class CloseProof:
         close returns exactly ``[CloseProof.LEGACY]``: terminal, nothing to
         re-verify and nothing to fix (callers report it, not as a defect).
         """
+        from of.retain import EvidenceStore
         from of.wal import legacy_close_adopted
 
         raw = field_read_bytes(CloseProof.path(root))
@@ -2917,6 +2914,7 @@ class CloseProof:
 
     @staticmethod
     def _done_when_problems(order: dict[str, Any], doc: dict[str, Any]) -> list[str]:
+        from of.regime import done_when_for
         if "done_when" not in doc:
             return []
         want = [str(item) for item in done_when_for(order)]
@@ -2990,6 +2988,11 @@ class CloseProof:
 
 def cmd_close(args: argparse.Namespace) -> None:
     """Stamp SPEC closed. Refused while contrast is OPEN or residual MISSING."""
+    from of.doctor import DoctorSkew
+    from of.notify import notify
+    from of.pack import in_flight_children
+    from of.regime import DoneWhenLint, PlanCoverage, PlanDocSync, PlanIngress
+    from of.retain import AuditPressure, ClosedScratch, Deliverable, EvidenceStore
     refuse_child_forge("of close")
     root = find_root()
     order = load_order(root)

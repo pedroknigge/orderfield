@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 REL_JSON = Path("docs") / "model-catalog.json"
 REL_MD = Path("docs") / "model-catalog.md"

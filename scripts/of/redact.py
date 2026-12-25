@@ -12,7 +12,6 @@ import os
 import re
 import shlex
 from pathlib import Path
-from typing import Any
 
 REDACTED = "<redacted>"
 APPROVAL_REDACTED = "<approval>"

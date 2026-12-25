@@ -10,7 +10,6 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
 
 from of.fs import _open_lock, dump_bytes, flock_wait
 from of.process_origin import (
@@ -18,7 +17,6 @@ from of.process_origin import (
     _proc_ppid,
     _proc_sid,
     _proc_starttime,
-    process_table,
 )
 
 LOCK_WAIT_SECONDS = 10.0
@@ -133,11 +131,6 @@ def _registry_match_pid(
     return recorded == starttime
 
 
-def _table_ppid(table: dict[int, tuple[int, str | None]], pid: int) -> int:
-    entry = table.get(int(pid))
-    return entry[0] if entry is not None else (0 if table else _proc_ppid(pid))
-
-
 def _table_starttime(
     table: dict[int, tuple[int, str | None]], pid: int
 ) -> str | None:
@@ -156,8 +149,7 @@ def _registry_match_session(
         return False
     if int(item.get("pid") or 0) != int(sid):
         return False
-    table = process_table() if table is None else table
-    live = _table_starttime(table, int(item["pid"]))
+    live = _table_starttime(table, int(item["pid"])) if table is not None else _proc_starttime(int(item["pid"]))
     return live is None or live == item.get("starttime")
 
 
@@ -169,30 +161,40 @@ def _registry_child_id_for_self() -> str | None:
         return None
     if not items:
         return None
-    table = process_table()
     my_pid = os.getpid()
-    my_start = _table_starttime(table, my_pid)
+    my_start = _proc_starttime(my_pid)
     my_sid = _proc_sid(0)
-    ancestors: list[tuple[int, str | None]] = []
-    pid = os.getppid()
-    seen = {my_pid}
-    for _ in range(_MAX_SPAWN_ANCESTORS):
-        if pid <= 1 or pid in seen:
-            break
-        seen.add(pid)
-        ancestors.append((pid, _table_starttime(table, pid)))
-        pid = _table_ppid(table, pid)
+    ancestors: dict[int, str | None] | None = None
+
+    def ancestor_start(pid: int) -> tuple[bool, str | None]:
+        nonlocal ancestors
+        if ancestors is None:
+            ancestors = {}
+            walk = os.getppid()
+            seen = {my_pid}
+            for _ in range(_MAX_SPAWN_ANCESTORS):
+                if walk <= 1 or walk in seen:
+                    break
+                seen.add(walk)
+                ancestors[walk] = _proc_starttime(walk)
+                walk = _proc_ppid(walk)
+        return (pid in ancestors, ancestors.get(pid))
+
     for item in items:
         cid = str(item.get("child_id") or "").strip()
         if not cid:
             continue
         if _registry_match_pid(item, my_pid, my_start):
             return cid
-        if _registry_match_session(item, my_sid, table):
+        if _registry_match_session(item, my_sid, None):
             return cid
-        for anc_pid, anc_start in ancestors:
-            if _registry_match_pid(item, anc_pid, anc_start):
-                return cid
+        try:
+            item_pid = int(item.get("pid") or 0)
+        except (TypeError, ValueError):
+            continue
+        found, start = ancestor_start(item_pid)
+        if found and _registry_match_pid(item, item_pid, start):
+            return cid
     return None
 
 
@@ -248,7 +250,6 @@ def _resolve_spawned_child_id() -> str | None:
         if inherited:
             _remember_spawned_self(inherited)
             return inherited
-    table = process_table()
     pid = os.getppid()
     seen = {os.getpid()}
     for _ in range(_MAX_SPAWN_ANCESTORS):
@@ -258,7 +259,7 @@ def _resolve_spawned_child_id() -> str | None:
         inherited = _marker_from_env_map(_proc_exec_environ(pid))
         if inherited:
             return inherited
-        pid = _table_ppid(table, pid)
+        pid = _proc_ppid(pid)
     return _ANCESTRY_UNBOUNDED
 
 

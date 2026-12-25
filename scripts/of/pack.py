@@ -7,12 +7,12 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path, PurePosixPath
-from typing import Any
 
+from of.constants import PACKET_REV_STALE_ACTION
+from of.home import dir_exists
 from of.field import (
     FIELD_SLAVE_MD,
     GIT_HARDEN,
@@ -44,9 +44,6 @@ from of.field import (
     write_field_bytes,
 )
 
-from of.spec import (
-    REQ_ID_SEARCH_RE,
-)
 from of.wal import read_cache_get, read_cache_set, read_scope_active
 
 SLICE_WARN_CHARS = 800
@@ -639,6 +636,20 @@ def packet_has_retired_keys(packet: dict[str, Any]) -> bool:
     )
 
 
+def packet_json_files(pdir: Path) -> list[Path]:
+    """Sorted *.json files in a packets dir (scandir is faster than Path.glob)."""
+    try:
+        with os.scandir(pdir) as entries:
+            out = [
+                Path(entry.path)
+                for entry in entries
+                if entry.name.endswith(".json") and entry.is_file()
+            ]
+    except OSError:
+        return []
+    return sorted(out, key=lambda p: p.name)
+
+
 def load_packet(path: Path) -> dict[str, Any]:
     packet = load_json(path)
     if not isinstance(packet, dict):
@@ -759,6 +770,8 @@ def require_packet_artifact_paths(
         if core_key is not None:
             read_cache_set(core_key, True)
     if source is not None:
+        if source_key is None and core_key is not None:
+            source_key = ("artifact_paths_source", core_key, str(source))
         if source_key is not None and read_cache_get(source_key):
             return
         expected = safe_relative_path(
@@ -858,7 +871,7 @@ def packed_children(root: Path, wave: int) -> list[dict[str, Any]]:
     prefix = f"waves/{w:03d}/packets/"
     paths: dict[str, Path] = {}
     if pdir.is_dir():
-        for path in pdir.glob("*.json"):
+        for path in packet_json_files(pdir):
             paths[path.name] = path
     home = field_home(root)
     for rel in wal_staged_items():
@@ -2315,6 +2328,7 @@ class ScopeWrite:
 
     @staticmethod
     def _git_proc(root: Path, *args: str) -> subprocess.CompletedProcess[bytes] | None:
+        import subprocess
         try:
             return subprocess.run(
                 # Read-only: parallel spawns must not race on index.lock.
@@ -2326,6 +2340,39 @@ class ScopeWrite:
             )
         except (OSError, subprocess.SubprocessError):
             return None
+
+    @staticmethod
+    def _git_proc_start(root: Path, *args: str):
+        """Start a read-only git command without waiting (parallel preflight)."""
+        import subprocess
+
+        try:
+            return subprocess.Popen(
+                ["git", "--no-optional-locks", *GIT_HARDEN, *args],
+                cwd=str(root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    @staticmethod
+    def _git_proc_finish(proc, timeout: float = 120):
+        if proc is None:
+            return None
+        import subprocess
+
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            try:
+                proc.kill()
+                proc.communicate(timeout=1)
+            except Exception:
+                pass
+            return None
+        return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
     @staticmethod
     def _git(root: Path, *args: str) -> bytes | None:
@@ -2391,21 +2438,15 @@ class ScopeWrite:
         return top, gitdir, common, prefix
 
     @staticmethod
-    def _config_listing(root: Path) -> list[tuple[str, bool, bytes]] | None:
-        """``(origin file, repository-owned, key\\nvalue)`` per entry git
-        reads here, includes followed. Repository-owned = the file sits in
-        the work tree or the git dir (local config, ``config.worktree``,
-        an include inside the repository); global, XDG, system and an
-        include outside are the operator's. ``-c`` entries are dropped.
-        Git resolves system/global/GIT_CONFIG_GLOBAL/GIT_CONFIG_SYSTEM,
-        includeIf and symlinks. None when git cannot answer."""
+    def _config_listing_from_raw(
+        root: Path, raw: bytes | None
+    ) -> list[tuple[str, bool, bytes]] | None:
+        if raw is None:
+            return None
         layout = ScopeWrite._git_layout(root)
         if layout is None:
             return None
         top, gitdir, common, _prefix = layout
-        raw = ScopeWrite._git(root, "config", "--show-origin", "--null", "--list")
-        if raw is None:
-            return None
         homes = [os.path.realpath(p) for p in (top, gitdir, common)]
         parts = raw.split(b"\0")
         out: list[tuple[str, bool, bytes]] = []
@@ -2421,11 +2462,21 @@ class ScopeWrite:
         return out
 
     @staticmethod
-    def _config_ids(root: Path) -> tuple[str, dict[str, str]] | None:
-        """The BLAME fingerprint (repository-owned config) and OPERATOR
-        fingerprints ``{file: id}``, over every key but BENIGN_CONFIG_KEYS.
-        None when git cannot answer: the snapshot fails closed."""
-        listing = ScopeWrite._config_listing(root)
+    def _config_listing(root: Path) -> list[tuple[str, bool, bytes]] | None:
+        """``(origin file, repository-owned, key\\nvalue)`` per entry git
+        reads here, includes followed. Repository-owned = the file sits in
+        the work tree or the git dir (local config, ``config.worktree``,
+        an include inside the repository); global, XDG, system and an
+        include outside are the operator's. ``-c`` entries are dropped.
+        Git resolves system/global/GIT_CONFIG_GLOBAL/GIT_CONFIG_SYSTEM,
+        includeIf and symlinks. None when git cannot answer."""
+        raw = ScopeWrite._git(root, "config", "--show-origin", "--null", "--list")
+        return ScopeWrite._config_listing_from_raw(root, raw)
+
+    @staticmethod
+    def _config_ids_from_listing(
+        listing: list[tuple[str, bool, bytes]] | None,
+    ) -> tuple[str, dict[str, str]] | None:
         if listing is None:
             return None
         blame: list[bytes] = []
@@ -2577,55 +2628,68 @@ class ScopeWrite:
         if layout is None:
             return None
         _top, gitdir, common, prefix = layout
-        proc = ScopeWrite._git_proc(
-            root,
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-            "--untracked-files=all",
-            "--ignored=matching",
-            "--no-renames",
-            "--",
-            ".",
-            ScopeWrite.EXCLUDE,
+        cfg_proc = ScopeWrite._git_proc_start(
+            root, "config", "--show-origin", "--null", "--list"
         )
-        if proc is None or proc.returncode != 0:
-            return None
-        head: str | None = None
-        dirty: dict[str, str] = {}
-        ignored: list[str] = []
-        for entry in proc.stdout.split(b"\0"):
-            if not entry:
-                continue
-            if entry.startswith(b"# "):
-                if entry.startswith(b"# branch.oid "):
-                    oid = os.fsdecode(entry[len(b"# branch.oid ") :]).strip()
-                    head = None if oid in ("(initial)", "") else oid
-                continue
-            kind = entry[:1]
-            if kind in (b"?", b"!", b"1"):
-                if kind == b"1":
-                    parts = entry.split(b" ", 8)
-                    if len(parts) < 9:
+        try:
+            proc = ScopeWrite._git_proc(
+                root,
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=all",
+                "--ignored=matching",
+                "--no-renames",
+                "--",
+                ".",
+                ScopeWrite.EXCLUDE,
+            )
+            if proc is None or proc.returncode != 0:
+                return None
+            head: str | None = None
+            dirty: dict[str, str] = {}
+            ignored: list[str] = []
+            for entry in proc.stdout.split(b"\0"):
+                if not entry:
+                    continue
+                if entry.startswith(b"# "):
+                    if entry.startswith(b"# branch.oid "):
+                        oid = os.fsdecode(entry[len(b"# branch.oid ") :]).strip()
+                        head = None if oid in ("(initial)", "") else oid
+                    continue
+                kind = entry[:1]
+                if kind in (b"?", b"!", b"1"):
+                    if kind == b"1":
+                        parts = entry.split(b" ", 8)
+                        if len(parts) < 9:
+                            continue
+                        full = os.fsdecode(parts[8])
+                    else:
+                        full = os.fsdecode(entry[2:])
+                    if not full.startswith(prefix):
                         continue
-                    full = os.fsdecode(parts[8])
-                else:
-                    full = os.fsdecode(entry[2:])
-                if not full.startswith(prefix):
-                    continue
-                rel = full[len(prefix) :]
-                if not rel:
-                    continue
-                if kind == b"!":
-                    ignored.append(rel)
-                    continue
-                if ScopeWrite._os_junk(rel) or ScopeWrite._harness_sync(rel):
-                    continue
-                dirty[rel] = ScopeWrite._blob_id(root / rel)
-        capped = ScopeWrite._record_ignored(root, ignored, dirty)
-        capped += ScopeWrite._record_hooks(root, common, dirty)
-        ids = ScopeWrite._config_ids(root)
+                    rel = full[len(prefix) :]
+                    if not rel:
+                        continue
+                    if kind == b"!":
+                        ignored.append(rel)
+                        continue
+                    if ScopeWrite._os_junk(rel) or ScopeWrite._harness_sync(rel):
+                        continue
+                    dirty[rel] = ScopeWrite._blob_id(root / rel)
+            capped = ScopeWrite._record_ignored(root, ignored, dirty)
+            capped += ScopeWrite._record_hooks(root, common, dirty)
+        finally:
+            finished_cfg = ScopeWrite._git_proc_finish(cfg_proc)
+            cfg_proc = None
+        cfg_raw = (
+            finished_cfg.stdout
+            if finished_cfg is not None and finished_cfg.returncode == 0
+            else None
+        )
+        listing = ScopeWrite._config_listing_from_raw(root, cfg_raw)
+        ids = ScopeWrite._config_ids_from_listing(listing)
         if ids is None:
             return None
         dirty[ScopeWrite.CONFIG] = ids[0]
@@ -3162,6 +3226,7 @@ class ScopeWrite:
     ) -> tuple[bytes, str | None]:
         """Revert one planned path: ``(patch chunk, None)`` once it is
         reverted, else ``(b"", why)``. The chunk is read before the revert."""
+        import subprocess
         target = root / rel
         if action == "unlink":
             if not (target.is_file() or target.is_symlink()):
@@ -3446,6 +3511,7 @@ class Unclaimed:
 def verifier_done_errors(
     res: dict[str, Any], packet: dict[str, Any], root: Path
 ) -> list[str]:
+    from of.spec import REQ_ID_SEARCH_RE
     if str(packet.get("role") or "") != "verifier" or res.get("status") != "done":
         return []
     errs: list[str] = []
@@ -3520,7 +3586,7 @@ def packets_all_stale(packets: list[dict[str, Any]], order: dict[str, Any]) -> b
 class PacketRevStale:
     """ORDER.rev vs packet.order_rev. Pulse STALE is a different lens."""
 
-    ACTION = "unpack --force"
+    ACTION = PACKET_REV_STALE_ACTION
     LABEL = "UNPACK --FORCE"
     WARN_KIND = "order_rev_stale"
     PATCH_REFUSE_KIND = "patch_rev_stale_flying"
@@ -3672,13 +3738,30 @@ def packet_residual_file(root: Path, packet: dict[str, Any]) -> Path | None:
 
 def published_residual_file(root: Path, rel: str) -> Path | None:
     """Physical field-home residual, else a leftover canonical write (#48)."""
+    cache_key = None
+    if read_scope_active():
+        cache_key = (
+            "published_residual",
+            str(root),
+            str(field_home(root)),
+            str(rel),
+        )
+        cached = read_cache_get(cache_key, _CACHE_MISSING)
+        if cached is not _CACHE_MISSING:
+            return cached
     physical = physical_artifact_path(root, rel, "packet residual_path")
-    if physical.is_file():
-        return physical
-    leftover = safe_relative_path(root, rel, "packet residual_path")
-    if leftover != physical and leftover.is_file():
-        return leftover
-    return None
+    result: Path | None = None
+    if dir_exists(physical.parent) and physical.is_file():
+        result = physical
+    elif not dir_exists(physical.parent):
+        result = None
+    else:
+        leftover = safe_relative_path(root, rel, "packet residual_path")
+        if leftover != physical and dir_exists(leftover.parent) and leftover.is_file():
+            result = leftover
+    if cache_key is not None:
+        read_cache_set(cache_key, result)
+    return result
 
 
 def require_packet_residual(root: Path, packet: dict[str, Any]) -> Path:
@@ -3746,7 +3829,7 @@ def scratch_nonempty(root: Path, packet: dict[str, Any]) -> bool:
     require_packet_artifact_paths(root, packet)
     path = _cached_artifact_path(root, rel, "packet scratch_dir")
     result = False
-    if path.is_dir():
+    if dir_exists(path.parent) and path.is_dir():
         try:
             next(path.iterdir())
             result = True
@@ -3824,7 +3907,10 @@ class ScratchBind:
                 return str(cached)
         require_packet_artifact_paths(root, packet)
         path = _cached_artifact_path(root, str(rel), "packet scratch_dir")
-        result = ScratchBind.digest_tree(path)
+        if not dir_exists(path.parent):
+            result = ScratchBind._of_entries([])
+        else:
+            result = ScratchBind.digest_tree(path)
         if key is not None:
             read_cache_set(key, result)
         return result

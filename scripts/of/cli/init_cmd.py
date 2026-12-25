@@ -1,10 +1,8 @@
 """of init — create ORDER and ingest SPEC."""
 from __future__ import annotations
 
-import argparse
 import sys
 from pathlib import Path
-from typing import Any
 
 from of.roster import FieldRoster, bind_active_field
 from of.field import (

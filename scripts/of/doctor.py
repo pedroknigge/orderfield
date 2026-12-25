@@ -5,9 +5,9 @@ while `from of.field import DoctorSkew` remains unchanged.
 """
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
-from typing import Any
 
 from of.field import (
     ActiveField,
@@ -22,7 +22,6 @@ from of.field import (
     field_rel,
     fmt_age,
     list_field_homes,
-    load_state,
     load_worktrees,
     of_dir,
 )
@@ -108,7 +107,12 @@ class DoctorSkew:
         files: list[tuple[Path, dict[str, Any]]] = []
         if pdir.is_dir():
             try:
-                paths = sorted(pdir.glob("*.json"))
+                with os.scandir(pdir) as entries:
+                    paths = sorted(
+                        (Path(entry.path) for entry in entries
+                         if entry.name.endswith(".json") and entry.is_file()),
+                        key=lambda p: p.name,
+                    )
             except OSError:
                 paths = []
             for path in paths:
@@ -351,14 +355,10 @@ class DoctorSkew:
     ) -> tuple[list[str], bool]:
         """Open spawn past budget.seconds, or live + idle past pulse-stale.
         Advisory; not FAIL."""
-        from of.pack import packed_children
-
         try:
-            state = load_state(root)
-            wave = int(state.get("wave") or 1)
+            _wave, packets = DoctorSkew.wave_packets(field_home(root))
         except (OSError, SystemExit, TypeError, ValueError):
             return [], False
-        packets = packed_children(root, wave)
         lines: list[str] = []
         clock = now if now is not None else time.time()
         for pkt in packets:

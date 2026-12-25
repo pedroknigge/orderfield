@@ -6,7 +6,8 @@ Zero behavior change. No new verb.
 """
 from __future__ import annotations
 
-import argparse
+from of.constants import ISSUE_LABELS
+
 import hashlib
 import hmac
 import os
@@ -14,7 +15,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 from of.field import (
     OF_CHILD_ENV,
@@ -29,7 +29,6 @@ from of.field import (
 
 
 ISSUE_FEEDBACK_REPO = "pedroknigge/orderfield"  # product identity; never cwd origin
-ISSUE_LABELS = ("bug", "enhancement")
 ISSUE_GH_TIMEOUT_S = 10
 ISSUE_BODY_MAX_BYTES = 32 * 1024
 ISSUE_BODY_MAX_LINES = 400

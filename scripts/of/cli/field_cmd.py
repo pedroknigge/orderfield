@@ -1,14 +1,10 @@
 """Field mutations after collect: integrate, phase, patch, next-wave."""
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
 
-from of_adapters import ADAPTER_ORDER, AdapterHints
-from of.host_ram import AgentBand
 
 from of.field import (
     PHASES,
@@ -40,52 +36,15 @@ from of.field import (
     wave_dir,
     write_phase_md,
 )
-from of.learn_checks import LearnChecks, matching_observations
-from of.pack import (
-    complete_stale_wave_recoverable,
-    die_on_stale_packets,
-    enforce_wave_child_caps,
-    packed_children,
-    PacketRevStale,
-    require_packet_residual,
-    truncate_slice,
-)
-from of.regime import (
-    ChildLane,
-    DoneWhenLint,
-    PlanCoverage,
-    PlanDocSync,
-    PlanIngress,
-    advance_wave,
-    apply_patches,
-    closed_phases,
-    constraint_norm,
-    decide_regime,
-    done_when_closed,
-    done_when_for,
-    done_when_tag,
-    existing_integration_report,
-    hold_if_partial_in_flight,
-    integration_input_digest,
-    mark_done_when_closed,
-    mission_done_when,
-    partial_apply_recovery_allowed,
-    PhaseDigest,
-    phase_deliver_errors,
-    phase_done_when,
-    phase_transition_errors,
-    reconcile_integration_state,
-    reopen_done_when,
-    replace_done_when,
-    tag_for_phase,
-    wave_transition_errors,
-)
-from of.spec import (
-    apply_requirement_patches,
-    load_requirements,
-    require_spec_intact,
-    requirement_counts,
-    sync_order_spec_fields,
+
+
+import of.lazyattr as _lazyattr
+
+__getattr__ = _lazyattr.module_getattr(
+    __name__,
+    globals(),
+    ("of_adapters", "of.host_ram", "of.learn_checks", "of.pack",
+     "of.regime", "of.spec", "of.field"),
 )
 
 
@@ -96,6 +55,8 @@ def _emit_owned_unverified(root: Path) -> None:
 
 
 def _report_observations(wave_path: Path, report: dict | None) -> dict:
+    from of.learn_checks import matching_observations
+    from of.regime import ChildLane
     if not report or report["wave"] != int(wave_path.name):
         return {}
     observations, _ = try_load_json(wave_path / "integrations" / ChildLane.OBSERVATIONS)
@@ -125,6 +86,10 @@ def _emit_drive_after_integrate(
 
 
 def cmd_integrate(args: argparse.Namespace) -> None:
+    from of.learn_checks import LearnChecks
+    from of.pack import complete_stale_wave_recoverable, die_on_stale_packets, enforce_wave_child_caps, packed_children, require_packet_residual
+    from of.regime import ChildLane, PlanCoverage, PlanDocSync, PlanIngress, advance_wave, apply_patches, closed_phases, decide_regime, done_when_closed, existing_integration_report, hold_if_partial_in_flight, integration_input_digest, partial_apply_recovery_allowed, reconcile_integration_state, wave_transition_errors
+    from of.spec import apply_requirement_patches, require_spec_intact, sync_order_spec_fields
     refuse_child_forge("of integrate")
     root = find_root()
     order = load_order(root)
@@ -374,6 +339,9 @@ def cmd_integrate(args: argparse.Namespace) -> None:
 
 
 def cmd_phase(args: argparse.Namespace) -> None:
+    from of.learn_checks import LearnChecks
+    from of.regime import ChildLane, PhaseDigest, closed_phases, existing_integration_report, mark_done_when_closed, phase_deliver_errors, phase_transition_errors, reconcile_integration_state
+    from of.spec import load_requirements, requirement_counts
     refuse_child_forge("of phase")
     root = find_root()
     order = load_order(root)
@@ -471,6 +439,10 @@ def patch_from_current(root: Path) -> None:
 
 
 def cmd_patch(args: argparse.Namespace) -> None:
+    from of.host_ram import AgentBand
+    from of.pack import PacketRevStale, truncate_slice
+    from of.regime import DoneWhenLint, constraint_norm, done_when_closed, done_when_for, done_when_tag, mark_done_when_closed, mission_done_when, phase_done_when, reopen_done_when, replace_done_when, tag_for_phase
+    from of_adapters import ADAPTER_ORDER, AdapterHints
     refuse_child_forge("of patch")
     root = find_root()
     order = load_order(root)
@@ -683,6 +655,7 @@ def cmd_patch(args: argparse.Namespace) -> None:
 
 
 def cmd_next_wave(args: argparse.Namespace) -> None:
+    from of.regime import advance_wave
     refuse_child_forge("of next-wave")
     root = find_root()
     order = load_order(root)

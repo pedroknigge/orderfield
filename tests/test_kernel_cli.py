@@ -3069,8 +3069,10 @@ class ChildForgeBatchAndCache(unittest.TestCase):
         )
         self.assertLessEqual(len(ps_calls), 1, ps_calls)
         self.assertLessEqual(len(calls), 1, calls)
+        # macOS libproc/sysctl resolves ancestry without spawning ps; a ps
+        # fallback is still bounded to one batch. Linux reads /proc.
         if sys.platform == "darwin":
-            self.assertEqual(len(ps_calls), 1, ps_calls)
+            self.assertLessEqual(len(ps_calls), 1, ps_calls)
 
     def test_registry_ancestor_still_refused_with_batch_table(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-guard-reg-"))

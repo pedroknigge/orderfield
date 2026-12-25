@@ -13,7 +13,6 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from of.field import skill_root
 from of.model_catalog import TIERS, ModelCatalog

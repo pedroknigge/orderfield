@@ -1,7 +1,8 @@
 """Wave commands: pack, unpack, render, handoff, spawn, collect."""
 from __future__ import annotations
 
-import argparse
+from of.constants import PACK_DEFAULT_SECONDS
+
 import contextvars
 import errno
 import json
@@ -16,38 +17,10 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
-from of_adapters import (
-    ADAPTER_ORDER,
-    INLINE_CONTRACT_ADAPTERS,
-    KNOWN_TOOLS,
-    TRUST_ENV,
-    AdapterHints,
-    AdapterResume,
-    AgyDeniedActions,
-    CodexWorktree,
-    SpawnAdapterMissing,
-    StreamJson,
-    build_spawn_argv,
-    missing_tools,
-    pick_adapter,
-    resolve_trust_profile,
-    spawn_env,
-    spawn_env_mode,
-    HostMcp,
-    OperatorAction,
-    OutputSchema,
-    SensorTrust,
-    WriteFloor,
-)
 from types import SimpleNamespace
 
-from of.host_ram import AgentBand
 
-from of.doctor import DoctorSkew
-from of.notify import notify
-from of.timeutil import sha256_text
 from of.field import (
     OF_CHILD_ENV,
     OF_FIELD_ENV,
@@ -92,62 +65,8 @@ from of.field import (
     SpawnRecord,
 )
 
-from of.spec import (
-    OutsideVerifier,
-    is_active_requirement,
-    load_requirements,
-    mark_requirements_owned,
-    release_requirement_owner,
-    require_req_id,
-    require_spec_intact,
-    save_requirements,
-)
 
-from of.pack import (
-    CHILD_ID_RE,
-    CodexNullOmit,
-    OwnedWrite,
-    OwnsPathCoverage,
-    ReviewScope,
-    ScopeWrite,
-    SharedWorktree,
-    SliceLint,
-    Unclaimed,
-    canonical_packet_rel,
-    canonical_residual_rel,
-    canonical_scratch_rel,
-    canonical_template_rel,
-    child_is_packed,
-    complete_stale_wave_recoverable,
-    copy_workspace_with_owns,
-    die_on_stale_packets,
-    enforce_wave_child_caps,
-    ensure_field_slave_md,
-    extract_json_object,
-    load_packet,
-    packed_children,
-    packet_digest,
-    order_bind_digest,
-    packet_owns_paths,
-    packet_residual_file,
-    prior_wave_path_owners,
-    render_prompt,
-    require_child_id,
-    require_owns_paths,
-    require_packet_artifact_paths,
-    require_registered_packet,
-    residual_template,
-    same_wave_owns_path_conflict,
-    ScratchBind,
-    scratch_nonempty,
-    spawn_is_blocked,
-    validate_packet,
-    validate_residual_for_packet,
-)
 
-from of.receipt import KernelVerify
-from of.residual_pin import KernelSha, ResidualPin
-from of.regime import PlanCoverage, PlanIngress, PlanWriteBack, done_when_for
 
 
 # Canonical `.orderfield/...` artifact -> physical field home (of.field owns it).
@@ -163,6 +82,7 @@ class CollectDiagnostic:
 
     @staticmethod
     def spawn_note(meta: Any) -> str:
+        from of_adapters import HostMcp, OperatorAction
         if not isinstance(meta, dict):
             return ""
         adapter = str(meta.get("adapter") or "").strip()
@@ -207,7 +127,7 @@ class BudgetSeconds:
     """Packet wall-clock only. Not tokens. Not a second spawn clock."""
 
     KIND = "budget.seconds"
-    PACK_DEFAULT = 600
+    PACK_DEFAULT = PACK_DEFAULT_SECONDS
 
     @staticmethod
     def require(seconds: Any, *, where: str) -> int:
@@ -307,6 +227,7 @@ class ChildForge:
 
     @staticmethod
     def refuse(root: Path, action: str) -> None:
+        from of.pack import CHILD_ID_RE
         from of.field import _child_forge_verified, _mark_child_forge_verified
 
         if _child_forge_verified():
@@ -360,6 +281,7 @@ class ChildClaim:
 
     @staticmethod
     def live(root: Path, packet: dict[str, Any]) -> dict[str, Any] | None:
+        from of.pack import packet_residual_file
         if packet_residual_file(root, packet) is not None:
             return None  # residual landed: that writer finished
         doc, _err = try_load_json(ChildClaim.path(root, packet))
@@ -382,6 +304,7 @@ class ChildClaim:
         root: Path, packet: dict[str, Any], *, force: bool, reason: str
     ) -> None:
         """A live handoff lease or unwatched scratch work is a second writer."""
+        from of.pack import ScratchBind, packet_residual_file
         child = str(packet.get("child_id") or "?")
         claim = ChildClaim.live(root, packet)
         why = ""
@@ -419,6 +342,17 @@ class ChildClaim:
             f"{why}; refusing a second writer on this packet. Wait for its "
             f"residual to land{wait}, or of spawn --force-spawn --reason TEXT"
         )
+
+
+import of.lazyattr as _lazyattr
+
+__getattr__ = _lazyattr.module_getattr(
+    __name__,
+    globals(),
+    ("of_adapters", "of.doctor", "of.host_ram", "of.notify", "of.pack",
+     "of.receipt", "of.regime", "of.residual_pin", "of.spec",
+     "of.timeutil", "of.field"),
+)
 
 
 def emit_wave_warning(
@@ -520,6 +454,7 @@ class SpawnResidual:
     @staticmethod
     def from_event(event: dict[str, Any] | None) -> dict[str, Any] | None:
         """Reuse StreamJson unwrap, then the raw object if it has status."""
+        from of_adapters import StreamJson
         if not isinstance(event, dict):
             return None
         unwrapped = StreamJson.residual(event)
@@ -533,6 +468,7 @@ class SpawnResidual:
     def payload(
         last_residual: dict[str, Any] | None, stdout: Any
     ) -> dict[str, Any] | None:
+        from of.pack import extract_json_object
         found = SpawnResidual.from_event(last_residual)
         if found is not None:
             return found
@@ -559,6 +495,7 @@ class SpawnResidual:
 
     @staticmethod
     def refuse_line(extracted: dict[str, Any], errs: list[str]) -> str:
+        from of_adapters import StreamJson
         detail = "; ".join(errs)
         blob = f"{extracted!r} {detail}"
         hint = SpawnResidual.harness_refuse_hint(blob)
@@ -583,6 +520,7 @@ class SpawnResidual:
         dest: Path,
         rel: str,
     ) -> None:
+        from of.pack import CodexNullOmit, validate_residual_for_packet
         if dest.exists() or not extracted:
             return
         viewed = CodexNullOmit.for_residual(extracted)
@@ -615,6 +553,8 @@ class ResidualLanding:
 
     @staticmethod
     def errors(data: Any, packet: dict[str, Any], root: Path) -> list[str]:
+        from of.pack import validate_residual_for_packet
+        from of.residual_pin import KernelSha
         import copy
 
         if not isinstance(data, dict):
@@ -636,6 +576,7 @@ class ResidualLanding:
 
     @staticmethod
     def sidecar_payload(path: Path) -> dict[str, Any] | None:
+        from of.pack import extract_json_object
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -650,6 +591,7 @@ class ResidualLanding:
         dest: Path,
     ) -> list[str]:
         """Write ``payload`` over ``dest`` when it passes; [] = promoted."""
+        from of.pack import CodexNullOmit
         if not isinstance(payload, dict):
             return ["no residual JSON object"]
         viewed = CodexNullOmit.for_residual(payload)
@@ -673,6 +615,7 @@ class ResidualLanding:
         stdout_payload: dict[str, Any] | None,
     ) -> str | None:
         """Land the residual at ``dest``; return the source used, or None."""
+        from of_adapters import OutputSchema
         sidecar = OutputSchema.sidecar(dest)
         child = ResidualLanding.file_errors(dest, packet, root)
         if child == []:
@@ -814,6 +757,10 @@ def run_child(
 
 
 def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
+    from of.pack import OwnsPathCoverage, ReviewScope, SharedWorktree, SliceLint, canonical_residual_rel, canonical_scratch_rel, child_is_packed, copy_workspace_with_owns, die_on_stale_packets, packed_children, packet_owns_paths, prior_wave_path_owners, require_child_id, require_owns_paths, same_wave_owns_path_conflict, spawn_is_blocked
+    from of.regime import PlanIngress, done_when_for
+    from of.spec import is_active_requirement, load_requirements, require_req_id, require_spec_intact
+    from of_adapters import KNOWN_TOOLS, SpawnAdapterMissing
     root = find_root()
     ChildForge.refuse(root, "of pack")
     order = load_order(root)
@@ -1053,6 +1000,13 @@ def _pack_preflight(args: argparse.Namespace) -> SimpleNamespace | None:
 
 
 def cmd_pack(args: argparse.Namespace) -> None:
+    from of.host_ram import AgentBand
+    from of.pack import OwnedWrite, ScopeWrite, ScratchBind, SliceLint, canonical_packet_rel, canonical_template_rel, ensure_field_slave_md, order_bind_digest, packet_digest, render_prompt, residual_template, validate_packet
+    from of.receipt import KernelVerify
+    from of.regime import PlanCoverage
+    from of.spec import OutsideVerifier, mark_requirements_owned, save_requirements
+    from of.timeutil import sha256_text
+    from of_adapters import ADAPTER_ORDER, AdapterHints, missing_tools
     ctx = _pack_preflight(args)
     if ctx is None:
         return
@@ -1252,6 +1206,10 @@ def cmd_unpack(args: argparse.Namespace) -> None:
     """Release a packed child that never reported: delete its packet and
     its residual/claim leftovers. The wave cap is derived from packet files,
     so deleting the packet is the refund."""
+    from of.doctor import DoctorSkew
+    from of.pack import ScopeWrite, canonical_template_rel, load_packet, packed_children, packet_residual_file, require_child_id, require_packet_artifact_paths, scratch_nonempty
+    from of.residual_pin import ResidualPin
+    from of.spec import load_requirements, release_requirement_owner, save_requirements
     root = find_root()
     ChildForge.refuse(root, "of unpack")
     order = load_order(root)
@@ -1320,6 +1278,8 @@ def cmd_unpack(args: argparse.Namespace) -> None:
 
 
 def cmd_render(args: argparse.Namespace) -> None:
+    from of.pack import render_prompt, require_registered_packet
+    from of.spec import require_spec_intact
     root = find_root()
     order = load_order(root)
     require_spec_intact(root, order)
@@ -1337,6 +1297,8 @@ def cmd_render(args: argparse.Namespace) -> None:
 
 
 def cmd_handoff(args: argparse.Namespace) -> None:
+    from of.pack import ScopeWrite, ensure_field_slave_md, render_prompt, require_registered_packet
+    from of.spec import require_spec_intact
     packet_arg = getattr(args, "packet", None)
     machine = bool(getattr(args, "handoff_json", False))
     inline = bool(getattr(args, "inline", False))
@@ -1405,6 +1367,9 @@ def cmd_handoff(args: argparse.Namespace) -> None:
 
 
 def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
+    from of.pack import render_prompt, require_child_id, require_registered_packet, spawn_is_blocked
+    from of.spec import require_spec_intact
+    from of_adapters import CodexWorktree, HostMcp, INLINE_CONTRACT_ADAPTERS, OperatorAction, SensorTrust, SpawnAdapterMissing, TRUST_ENV, WriteFloor, missing_tools, pick_adapter, resolve_trust_profile, spawn_env_mode
     root = find_root()
     ChildForge.refuse(root, "of spawn")
     order = load_order(root)
@@ -1618,6 +1583,10 @@ def _normalize_promoted_result_ref(root: Path, residual: Path) -> None:
 
 
 def cmd_spawn(args: argparse.Namespace) -> None:
+    from of.notify import notify
+    from of.pack import OwnedWrite, ReviewScope, ScopeWrite, ensure_field_slave_md, validate_residual_for_packet
+    from of.residual_pin import KernelSha, ResidualPin
+    from of_adapters import AdapterHints, AdapterResume, AgyDeniedActions, HostMcp, OperatorAction, OutputSchema, SensorTrust, StreamJson, WriteFloor, build_spawn_argv, spawn_env
     ctx = _spawn_preflight(args)
     root = ctx.root
     order = ctx.order
@@ -1785,11 +1754,13 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     previous_residual_sha = None
 
     def review_result_unchanged() -> bool:
+        from of.residual_pin import ResidualPin
         return (previous_residual_sha is not None and residual_abs.is_file()
                 and ResidualPin.digest(residual_abs) == previous_residual_sha)
 
     def finalize(outcome: str, *, reused_result: bool | None = None, **extra: Any) -> None:
         """Every spawn outcome lands here: never leave started-only metadata."""
+        from of.notify import notify
         refresh_layout()
         if reused_result is None:
             reused_result = review_result_unchanged()
@@ -1861,6 +1832,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         write_field_bytes(field_home(root), log_path, body.encode("utf-8"))
 
     def fail(outcome: str, message: str, **extra: Any) -> None:
+        from of_adapters import OperatorAction, WriteFloor
         finalize(outcome, ok=False, log=str(log_path), **extra)
         settle_session()
         emit_event(
@@ -1919,6 +1891,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     last_progress = ""
 
     def on_stdout_line(line: str) -> None:
+        from of_adapters import AdapterResume, StreamJson
         nonlocal last_residual, last_session_id, last_progress
         event = StreamJson.parse_line(line)
         if event is None:
@@ -2111,6 +2084,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     def accept_merged(merged: Any) -> bool:
         """Keep the first valid merge. session_adapter lands only where the
         residual schema has it; the child's file is the channel."""
+        from of.pack import validate_residual_for_packet
         nonlocal data
         if merged is data or validate_residual_for_packet(merged, packet, root):
             return False
@@ -2213,6 +2187,7 @@ def _kernel_verify_lines(
     Only ``--verify-req`` IDs are promoted from the kernel receipt. Every
     other owned ID is named: the receipt is evidence for it, not a stamp.
     """
+    from of.receipt import KernelVerify
     from of.receipt import EvidenceReceipt
 
     if not isinstance(data, dict) or data.get("status") != "done":
@@ -2250,6 +2225,11 @@ def _kernel_verify_lines(
 
 
 def cmd_collect(args: argparse.Namespace) -> None:
+    from of.doctor import DoctorSkew
+    from of.notify import notify
+    from of.pack import ScopeWrite, Unclaimed, complete_stale_wave_recoverable, die_on_stale_packets, enforce_wave_child_caps, packed_children, packet_residual_file
+    from of.regime import PlanWriteBack
+    from of.residual_pin import ResidualPin
     refuse_child_forge("of collect")
     root = find_root()
     order = load_order(root)

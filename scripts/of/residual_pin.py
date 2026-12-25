@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any
 
 from of.wal import dump_json, json_payload_bytes, load_json
 

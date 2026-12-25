@@ -12,11 +12,9 @@ RAM is not already a doctor fact. No new verb. No psutil/WMI.
 """
 from __future__ import annotations
 
-import platform
+import os
 import re
-import subprocess
 from pathlib import Path
-from typing import Any
 
 from of.field import die
 
@@ -120,6 +118,15 @@ class HostRam:
     @staticmethod
     def _read_macos() -> tuple[int | None, int | None]:
         try:
+            pages = int(os.sysconf("SC_PHYS_PAGES"))
+            page_size = int(os.sysconf("SC_PAGE_SIZE"))
+            if pages > 0 and page_size > 0:
+                return pages * page_size, None
+        except (AttributeError, OSError, ValueError):
+            pass
+        import subprocess
+
+        try:
             proc = subprocess.run(
                 ["sysctl", "-n", "hw.memsize"],
                 capture_output=True,
@@ -175,6 +182,8 @@ class HostRam:
         Production reads the live host. Tests pass fixtures. Unknown stays
         omitted — never invent GB.
         """
+        import platform
+
         name = system if system is not None else platform.system()
         total: int | None = None
         avail: int | None = None
