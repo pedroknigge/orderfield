@@ -124,3 +124,79 @@ Baseline 0.10.0 numbers (before the O(1) read path) are in `docs/plans/scale-100
 ## Product note
 
 Realistic load for this package is “a handful of parallel children,” not thousands of rows. Caps in `ORDER.caps` are the primary throttle.
+
+
+## First-principles acceleration pass (1.13.2)
+
+Host load average was 55–70 during this pass (shared machine), so wall
+times are noisy and conservative. CPU time (`RUSAGE_CHILDREN` median) is the
+stable signal. Probe: fresh git field (`of init` then commands) and the
+N=51 packed field from the scale probe; before = `b6897d2` (1.13.1); shipped in 1.13.2.
+
+| Surface | Small field CPU before → after | N=51 CPU before → after | Notes |
+| --- | ---: | ---: | --- |
+| `of --help` | 131 → 90 ms (1.45×) | — | parser lazily imports argparse only for help/error |
+| `of resume` | 183 → 113 ms (1.63×) | 298 → 186 ms (1.61×) | lazy CLI/ops imports, view cache, path cache |
+| `of status` | 179 → 143 ms (1.25×) | 366 → 226 ms (1.62×) | audit scandir walk, drift memo, no argparse |
+| `of pulse` | 144 → 85 ms (1.69×) | 254 → 177 ms (1.43×) | parse_utc fast path, schema cache, dir memo |
+| `of fields --json` | 147 → 84 ms (1.74×) | 157 → 84 ms (1.86×) | no argparse, lighter imports |
+| `of spec` (read-only) | 294 → 89 ms (3.32×) | 398 → 123 ms (3.24×) | no write lock/child-forge guard; view read |
+| `of detect` | 231 → 83 ms (2.79×) | — | libproc ancestry, no per-ancestor ps |
+| `of doctor` | 1,249 → 136 ms (9.20×) | 1,764 → 219 ms (8.07×) | version-probe cache + bounded non-thread probes, no per-ancestor ps, wal_drift memo |
+
+Wall medians moved from 0.9–2.1 s to 0.2–0.4 s for `of doctor` and from
+0.3–0.9 s to 0.1–0.4 s for spec/read verbs on the loaded host. The fixed
+floor is Python startup (~17–24 ms CPU) plus the kernel module import chain
+(~25–35 ms CPU) on this host; a literal 100× per invocation needs a
+persistent resident worker plus a native client, which this cut does not add
+(see `docs/plans/accel-100x/after.md`).
+
+Cuts in this pass:
+
+- Lazy CLI dispatch: `_COMMANDS` handlers are lazy wrappers; a fast argument
+  parser handles valid common invocations without importing `argparse`;
+  help/errors fall back to the full parser (byte-identical output).
+- Fast process identity: macOS `libproc` (`proc_pidinfo`) and `sysctl`
+  replace per-ancestor `ps`; Linux keeps `/proc`. Registry membership uses
+  starttime tokens and `_proc_ppid` walk; one `ps` batch remains as fallback.
+- Read-path memoization: resolved physical paths, `dir_exists`, safe
+  directory prefixes, JSON objects, `wal_drift`, manifest verification
+  results within one command scope, and immutable WAL blob hashes survive
+  live-file writes; `safe_relative_path` walks with `os.lstat` and cached
+  directory safety.
+- Mutation path: `field_lock` trusts the just-verified head for
+  rematerialization (blobs are still SHA-256 checked), `settle_orphans`
+  exits before loading packets when no spawn metadata exists, and
+  `_materialize_generation` reads one lstat/`O_NOFOLLOW` pass.
+- Doctor: version probes run as bounded `Popen` processes without a thread
+  pool; results (including timeouts) cache in
+  `~/.cache/orderfield/adapter-versions.json` keyed by binary stat signature;
+  `over_budget` reuses cached wave packets; `HostRam` uses `os.sysconf`
+  (no `sysctl` subprocess).
+- Scale/read helpers: `parse_utc` uses a fixed-format fast path, public
+  schemas load once per process, packet listing uses `os.scandir`, and
+  packet/scratch/residual path checks memoize within the command scope.
+
+### Final check after cleanup edits (host load 35–47)
+
+These numbers use the final tree with lazy compatibility helpers and the
+learn-check standalone script dependencies. Host load was 35–47, lower than
+the 55–70 pass above, so absolute times are lower for both trees.
+
+| Surface | Small field CPU before → after | N=51 CPU before → after |
+| --- | ---: | ---: |
+| `of --help` | 130 → 88 ms (1.48×) | — |
+| `of resume` | 128 → 94 ms (1.36×) | 240 → 159 ms (1.51×) |
+| `of resume --json` | 131 → 88 ms (1.50×) | 230 → 147 ms (1.56×) |
+| `of status` | 135 → 99 ms (1.36×) | 283 → 181 ms (1.56×) |
+| `of pulse` | 133 → 82 ms (1.62×) | 197 → 128 ms (1.54×) |
+| `of fields --json` | 128 → 73 ms (1.75×) | 137 → 74 ms (1.85×) |
+| `of spec` | 188 → 83 ms (2.27×) | 289 → 100 ms (2.89×) |
+| `of detect` | 156 → 74 ms (2.11×) | — |
+| `of doctor` | 1,101 → 117 ms (9.41×) | 1,396 → 173 ms (8.07×) |
+
+The N=51 quick scale gate passed at load 47. Medians were `resume` 0.161 s,
+`status` 0.196 s, `pulse` 0.140 s, and `doctor` 0.182 s. Thresholds were
+0.20 s for `resume`, `status`, and `pulse`; `doctor` threshold was 0.25 s.
+
+Full suite: 2086 tests in 95 modules, OK. All validation gates passed.

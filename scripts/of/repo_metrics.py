@@ -17,7 +17,6 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
 
 from of.field import GIT_HARDEN
 

@@ -11,15 +11,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import threading
 import time
 import uuid
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Any
 
 from of.process_origin import (  # noqa: F401 — kernel re-export surface
     _proc_starttime,
@@ -77,6 +74,7 @@ from of.wal import (  # noqa: F401 — kernel re-export surface
     wal_staged_items,
 )
 from of.home import (  # noqa: F401 — kernel re-export surface
+    dir_exists,
     FIELD_ID_RE,
     FIELD_SPEC_MD,
     _active_field_home,
@@ -108,16 +106,6 @@ from of.home import (  # noqa: F401 — kernel re-export surface
     wave_numbers,
     worktrees_path,
 )
-from of.redact import (  # noqa: F401 — kernel re-export surface
-    APPROVAL_FLAG_NAMES,
-    APPROVAL_REDACTED,
-    APPROVAL_VALUE_FLAGS,
-    ArgvRedact,
-    ESCALATED_APPROVAL_VALUES,
-    REDACTED,
-    SECRET_FLAG_NAMES,
-    redact_text,
-)
 from of.spawn_registry import (  # noqa: F401 — kernel re-export surface
     OF_CHILD_ENV,
     _ANCESTRY_UNBOUNDED,
@@ -141,10 +129,16 @@ from of.schema import (  # noqa: F401 — kernel re-export surface
     validate_schema,
 )
 from of.timeutil import fmt_age, parse_utc, utc_now
+from of.constants import (  # noqa: F401 — re-exported kernel names
+    FIELD_WRITE_COMMANDS,
+    MUTATING_COMMANDS,
+    MUTATING_COMMANDS_ORDER,
+    PHASES,
+    PULSE_STALE_MINUTES,
+    ROLES,
+)
 
 
-PHASES = ["explore", "cut", "build", "verify", "deliver"]
-ROLES = ["explorer", "implementer", "adversary", "synthesizer", "verifier"]
 # The role IS a contract, not a label. Injected into every rendered prompt so
 # the leader never has to restate it as a prose constraint.
 ROLE_CONTRACTS = {
@@ -181,7 +175,6 @@ CHECKPOINT_MAX_CHARS = 2000
 CHECKPOINT_MAX_LINES = 24
 LIST_DEFAULT_LIMIT = 32  # of learn --list / of worktree list / of fields; --all prints the rest
 PULSE_QUIET_SECONDS = 300
-PULSE_STALE_MINUTES = 30.0
 # Draft 2020-12 keywords validate_schema enforces. Public schemas may
 # also carry annotations. A keyword outside both sets is dual-truth.
 LEARNING_SOURCE_LEADER = "leader"
@@ -210,30 +203,6 @@ FIELD_SLAVE_MD = ".orderfield/SLAVE.md"
 FIELD_REQUIREMENTS_JSON = ".orderfield/REQUIREMENTS.json"
 FIELD_LOCK_WAIT_SECONDS = 10.0
 # Source of truth for the CLI field.lock wrapper. Docs must quote this order.
-MUTATING_COMMANDS_ORDER = (
-    "init",
-    "new",
-    "pack",
-    "unpack",
-    "collect",
-    "integrate",
-    "phase",
-    "patch",
-    "next-wave",
-    "migrate",
-    "spec",
-    "checkpoint",
-    "close",
-    "gc",
-)
-MUTATING_COMMANDS = frozenset(MUTATING_COMMANDS_ORDER)
-# Writers of ONE field's mission/wave. With 2+ open fields and
-# OF_FIELD_STRICT=1 they need an explicit --field / OF_FIELD / session bind,
-# never the shared ACTIVE pointer (opt-in until the multi-field eval
-# fixtures name their field; default prints field=<id> bound_by=ACTIVE).
-# Tree-wide verbs (migrate, gc) name their own targets;
-# init/new create one.
-FIELD_WRITE_COMMANDS = MUTATING_COMMANDS - {"init", "new", "migrate", "gc"}
 OF_FIELD_STRICT_ENV = "OF_FIELD_STRICT"
 
 
@@ -597,6 +566,7 @@ class RootStub:
 
     @staticmethod
     def apply(action: dict[str, Any]) -> None:
+        import shutil
         src = Path(action["path"])
         dest = Path(action["dest"])
         if dest.exists():
@@ -613,11 +583,17 @@ class RootStub:
 
 
 def _activate_field_home(
-    root: Path, home: Path, cmd: str = "", fid: str = "", by: str = ""
+    root: Path,
+    home: Path,
+    cmd: str = "",
+    fid: str = "",
+    by: str = "",
+    *,
+    view: bool = False,
 ) -> Path:
     # View commands read CURRENT generation files, not a mixed live cache.
     set_field_home(home)
-    if cmd in FieldWal.VIEW_COMMANDS:
+    if cmd in FieldWal.VIEW_COMMANDS or view:
         FieldWal.read_current.set(True)
         FieldWal.ensure_view(root)
     # Which field a write lands on matters once the tree holds 2+ fields;
@@ -755,6 +731,7 @@ def promote_legacy_layout(root: Path) -> Path | None:
 
     Returns the new home, or None if there was no legacy ORDER.json.
     """
+    import shutil
     of = of_dir(root)
     legacy = of / "ORDER.json"
     if not legacy.is_file():
@@ -984,7 +961,7 @@ def field_lock(
                 if command != "spec":
                     FieldWal.refuse_live_spec_tamper(root)
                     FieldWal.refuse_live_order_tamper(root)
-                FieldWal.materialize_current(root, overwrite=True)
+                FieldWal.materialize_current(root, overwrite=True, verified=True)
                 if command not in ("init", "new"):
                     SpawnRecord.settle_orphans(root)
             elif command in ("spawn", "handoff"):
@@ -1001,7 +978,7 @@ def field_lock(
                         "refuses a packet WAL CURRENT does not hold. RESTORE: of "
                         "patch --from-current (quarantines it under wal/orphans/)"
                     )
-                FieldWal.materialize_current(root, overwrite=True)
+                FieldWal.materialize_current(root, overwrite=True, verified=True)
             with FieldWal.generation(root) if generation else nullcontext():
                 yield
         finally:
@@ -1241,6 +1218,7 @@ def default_worktree_path(root: Path, child_id: str) -> Path:
 
 
 def require_git() -> str:
+    import shutil
     bin_ = shutil.which("git")
     if not bin_:
         die("git is not on PATH; of worktree is an opt-in helper, not a process manager")
@@ -1253,6 +1231,7 @@ GIT_HARDEN = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 
 
 def run_git(root: Path, *git_args: str) -> subprocess.CompletedProcess[str]:
+    import subprocess
     bin_ = require_git()
     return subprocess.run(
         [bin_, "-C", str(root), *GIT_HARDEN, *git_args],
@@ -1689,7 +1668,7 @@ class SpawnRecord:
     def load(root: Path, packet: dict[str, Any]) -> dict[str, Any] | None:
         cid = str(packet.get("child_id") or "")
         path = SpawnRecord.path(root, packet)
-        if not cid or not path.is_file():
+        if not cid or not dir_exists(path.parent) or not path.is_file():
             return None
         try:
             data = load_json(path)
@@ -1796,14 +1775,33 @@ class SpawnRecord:
             return []
         stamped: list[str] = []
         try:
-            from of.pack import packed_children
-
             wave = int(load_state(root).get("wave") or 1)
-            for pkt in packed_children(root, wave):
+            spawns = wave_dir(wave, root) / "spawns"
+            if not spawns.is_dir():
+                return []
+            metas = sorted(
+                p for p in spawns.iterdir()
+                if p.name.endswith(".json") and p.is_file() and not p.is_symlink()
+            )
+            if not metas:
+                return []
+            from of.pack import load_packet
+
+            packets = wave_dir(wave, root) / "packets"
+            for path in metas:
+                if not SpawnRecord.unsettled_at(path):
+                    continue
+                raw = load_json(path)
+                cid = str(raw.get("child_id") or path.stem)
+                pkt_path = packets / f"{cid}.json"
+                if not pkt_path.is_file():
+                    continue
+                pkt = load_packet(pkt_path)
+                if pkt.get("wave") != wave:
+                    continue
                 if not SpawnRecord.orphan(root, pkt):
                     continue
-                path = SpawnRecord.path(root, pkt)
-                meta = load_json(path)
+                meta = raw
                 meta.update(
                     outcome=SpawnRecord.ORPHAN_SETTLED,
                     ok=True,
@@ -2439,8 +2437,11 @@ class ChildState:
             spawn = "settled" if SpawnRecord.settled(meta) else "started"
             if spawn == "started":
                 live = SpawnRecord.liveness(meta)
-        claim, _err = try_load_json(wave_dir(wave, root) / "claims" / f"{cid}.json")
-        claim = claim if isinstance(claim, dict) else None
+        claim = None
+        claims_dir = wave_dir(wave, root) / "claims"
+        if dir_exists(claims_dir):
+            raw_claim, _err = try_load_json(claims_dir / f"{cid}.json")
+            claim = raw_claim if isinstance(raw_claim, dict) else None
         lease = "none"
         if claim is not None:
             expires = parse_utc(claim.get("lease_expires"))
@@ -3219,6 +3220,8 @@ def print_owned_unverified(root: Path, *, file: Any = None) -> None:
 
 
 def argv_preview(argv: list[str]) -> str:
+    from of.redact import ArgvRedact
+
     return ArgvRedact.preview(argv)
 
 
@@ -3330,9 +3333,15 @@ def __getattr__(name: str):
     """One-release compatibility: read removed names from their owner module."""
     if name.startswith("_"):
         raise AttributeError(name)
+    if name in ("subprocess", "shutil"):
+        import importlib
+
+        value = importlib.import_module(name)
+        globals()[name] = value
+        return value
     import importlib
 
-    for module_name in ("of.learn", "of.retain", "of.doctor", "of.roster"):
+    for module_name in ("of.learn", "of.retain", "of.doctor", "of.roster", "of.redact"):
         module = importlib.import_module(module_name)
         if hasattr(module, name):
             value = getattr(module, name)

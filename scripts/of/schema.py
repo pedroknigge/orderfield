@@ -1,12 +1,12 @@
 """Public JSON Schema subset used by the kernel artifacts (L0)."""
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
 from of.errors import die
 
@@ -313,12 +313,17 @@ def schema_unknown_keywords(schema: Any, path: str = "$") -> list[str]:
 
 
 @lru_cache(maxsize=32)
-def _load_public_schema(filename: str) -> Any:
+@functools.lru_cache(maxsize=16)
+def _load_public_schema_cached(filename: str) -> Any:
     path = Path(__file__).resolve().parents[2] / "schemas" / filename
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
+
+
+def _load_public_schema(filename: str) -> Any:
+    return _load_public_schema_cached(filename)
 
 
 def validate_public_schema(

@@ -5,11 +5,8 @@ import hashlib
 import hmac
 import json
 import re
-import shutil
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from of.timeutil import sha256_text
 from of.field import (
@@ -818,6 +815,8 @@ def discard_disposable_ingest(
 
 def archive_previous_field(root: Path, target: Path) -> None:
     """On --force, move leftover waves + SPEC so the new field cannot inherit them."""
+    from datetime import datetime, timezone
+    import shutil
     old_id = None
     try:
         if order_path(root).is_file():

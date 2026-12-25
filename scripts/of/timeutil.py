@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timezone
-from typing import Any
 
 
 def utc_now() -> str:
@@ -22,9 +21,31 @@ def fmt_age(seconds: float) -> str:
 
 
 def parse_utc(ts: Any) -> float | None:
+    text = str(ts)
+    if (
+        len(text) == 20
+        and text[4] == "-"
+        and text[7] == "-"
+        and text[10] == "T"
+        and text[13] == ":"
+        and text[16] == ":"
+        and text[19] == "Z"
+    ):
+        try:
+            return datetime(
+                int(text[0:4]),
+                int(text[5:7]),
+                int(text[8:10]),
+                int(text[11:13]),
+                int(text[14:16]),
+                int(text[17:19]),
+                tzinfo=timezone.utc,
+            ).timestamp()
+        except (ValueError, OverflowError):
+            return None
     try:
         return (
-            datetime.strptime(str(ts), "%Y-%m-%dT%H:%M:%SZ")
+            datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
             .replace(tzinfo=timezone.utc)
             .timestamp()
         )

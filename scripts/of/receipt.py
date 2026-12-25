@@ -11,7 +11,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from of.field import safe_relative_path
 from of.replay import DiscoveryReplay

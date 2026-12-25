@@ -8,11 +8,11 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+
+from of.constants import ADAPTER_ORDER, ADAPTER_TOOLS, KNOWN_TOOLS
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -30,18 +30,6 @@ def skill_root() -> Path:
 # child-writable repository config and hooks never run in leader-side git.
 GIT_HARDEN = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 
-
-ADAPTER_ORDER = [
-    "claude",
-    "codex",
-    "cursor",
-    "opencode",
-    "orca",
-    "grok",
-    "agy",
-    "qwen",
-    "generic",
-]
 
 ADAPTER_BINS = {
     "claude": ["claude"],
@@ -170,19 +158,6 @@ USAGE = {
 
 # Coarse capability map. Used only by --requires-tool at pack/spawn.
 # generic is permissive: OF_AGENT can be anything.
-ADAPTER_TOOLS = {
-    "claude": {"read", "write", "bash", "web", "subagents", "mcp"},
-    "codex": {"read", "write", "bash", "web", "mcp"},
-    "cursor": {"read", "write", "bash", "mcp"},
-    "opencode": {"read", "write", "bash", "mcp"},
-    "orca": {"read", "write", "bash"},
-    "grok": {"read", "write", "bash", "web", "image", "video"},
-    "agy": {"read", "write", "bash", "web", "mcp"},
-    "qwen": {"read", "write", "bash", "web", "mcp"},
-    "generic": {"read", "write", "bash", "web", "image", "video", "subagents", "mcp"},
-}
-KNOWN_TOOLS = sorted(set().union(*ADAPTER_TOOLS.values()))
-
 # Adapters that do not reliably read a local path before acting: inline the contract.
 INLINE_CONTRACT_ADAPTERS = {"orca", "generic"}
 
@@ -1435,30 +1410,19 @@ def session_harness_from(
 
 
 def parent_comms(limit: int = 16) -> list[str]:
-    """Executable names from the parent upward. Empty when ``ps`` fails."""
+    """Executable names from the parent upward. Empty when lookup fails."""
+    from of.process_origin import _proc_comm, _proc_ppid
+
     pid = os.getppid()
     names: list[str] = []
+    seen: set[int] = set()
     for _ in range(limit):
-        if pid <= 1:
+        if pid <= 1 or pid in seen:
             break
-        try:
-            proc = subprocess.run(
-                ["ps", "-p", str(pid), "-o", "ppid=", "-o", "comm="],
-                capture_output=True,
-                text=True,
-                timeout=1,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            break
-        text = proc.stdout.strip()
-        if proc.returncode != 0 or not text:
-            break
-        ppid_text, sep, comm = text.partition(" ")
-        if not sep or not comm.strip():
-            break
-        try:
-            ppid = int(ppid_text)
-        except ValueError:
+        seen.add(pid)
+        comm = _proc_comm(pid)
+        ppid = _proc_ppid(pid)
+        if not comm or ppid <= 0:
             break
         names.append(comm.strip())
         if ppid <= 1 or ppid == pid:
@@ -2657,6 +2621,7 @@ class CodexWorktree:
     @staticmethod
     def _rev_parse(cwd: Path, child_id: str) -> tuple[Path, Path, Path]:
         """(toplevel, common dir, absolute git dir) for cwd, all resolved."""
+        import subprocess
         git = shutil.which("git")
         if not git:
             CodexWorktree.refuse(child_id, "git is not on PATH")

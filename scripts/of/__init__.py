@@ -7,12 +7,12 @@ use. No eager import, no second copy of the kernel surface.
 from __future__ import annotations
 
 import importlib
+import os
 import sys
-from pathlib import Path
 
-_SCRIPTS = Path(__file__).resolve().parent.parent
-if str(_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS))
+_SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 _OWNERS = (
     "of.field",

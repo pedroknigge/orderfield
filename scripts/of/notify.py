@@ -11,7 +11,6 @@ import os
 import shlex
 import subprocess
 import sys
-from typing import Any
 
 from of.events import bounded_warning_message, emit_event, json_events_enabled
 

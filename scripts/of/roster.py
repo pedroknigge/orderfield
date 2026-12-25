@@ -4,9 +4,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
-from typing import Any
 
-from of.doctor import DoctorSkew
 from of.errors import die
 from of.home import of_dir
 from of.jsonutil import _read_json_object
@@ -27,8 +25,6 @@ from of.field import (
     list_field_homes,
     origin_session_id,
 )
-from of.learn import FieldLearnings
-from of.retain import FieldRetain
 from of.timeutil import fmt_age, parse_utc
 
 
@@ -155,6 +151,8 @@ class FieldRoster:
         now: float | None = None,
         choose: bool = True,
     ) -> list[str]:
+        from of.learn import FieldLearnings
+        from of.retain import FieldRetain
         if active_id is None:
             active_id = ActiveField.read(root)
         open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
@@ -242,6 +240,7 @@ class PackRoster:
         active_id: str | None = None,
         now: float | None = None,
     ) -> list[dict[str, Any]]:
+        from of.doctor import DoctorSkew
         clock = now if now is not None else time.time()
         if active_id is None and root is not None:
             active_id = ActiveField.read(root)
@@ -304,6 +303,7 @@ class PackRoster:
         *,
         now: float | None = None,
     ) -> dict[str, Any]:
+        from of.retain import FieldRetain
         if homes is None:
             homes = list_field_homes(root)
         active_id = ActiveField.read(root)
@@ -383,6 +383,7 @@ def bind_active_field(
     field_id: str | None = None,
     *,
     cmd: str = "",
+    view: bool = False,
 ) -> Path | None:
     """Resolve the field this process operates on. None = caller prints a roster.
 
@@ -406,7 +407,9 @@ def bind_active_field(
                 if home.is_symlink():
                     die(f"unsafe field root {home}: kernel artifact root is a symlink")
                 by = "--field" if field_id else OF_FIELD_ENV
-                return _activate_field_home(root, home, cmd, fid, by)
+                return _activate_field_home(root, home, cmd, fid, by, view=view)
+        from of.retain import FieldRetain
+
         FieldRetain.archive.refuse_live(root, explicit)
         die(f"unknown field {explicit}")
     if not homes:
@@ -418,7 +421,7 @@ def bind_active_field(
             origin_hits.append((fid, home, order))
     if len(origin_hits) == 1:
         fid, home, _order = origin_hits[0]
-        return _activate_field_home(root, home, cmd, fid, "session")
+        return _activate_field_home(root, home, cmd, fid, "session", view=view)
     open_n = sum(1 for _fid, _home, order in homes if field_is_open(order))
     pointed = ActiveField.read(root)
     if pointed:
@@ -437,19 +440,19 @@ def bind_active_field(
                         f"{OF_FIELD_ENV} (ACTIVE={fid} is a read default, not "
                         "consent to write)",
                     )
-                return _activate_field_home(root, home, cmd, fid, "ACTIVE")
+                return _activate_field_home(root, home, cmd, fid, "ACTIVE", view=view)
     of = of_dir(root)
     nested = [(fid, home, order) for fid, home, order in homes if home != of]
     candidates = nested if nested else homes
     if len(candidates) == 1:
         fid, home, _order = candidates[0]
-        return _activate_field_home(root, home, cmd, fid, "unique")
+        return _activate_field_home(root, home, cmd, fid, "unique", view=view)
     open_homes = [
         (fid, home, order) for fid, home, order in candidates if field_is_open(order)
     ]
     if len(open_homes) == 1:
         fid, home, _order = open_homes[0]
-        return _activate_field_home(root, home, cmd, fid, "unique-open")
+        return _activate_field_home(root, home, cmd, fid, "unique-open", view=view)
     if cmd in {"resume", "status", "pulse", "fields", "gc", "retain"}:
         return None
     if cmd == "learn" and not open_homes:

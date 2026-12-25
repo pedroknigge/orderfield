@@ -7,37 +7,80 @@ The parser is data: `_COMMANDS` is one ordered row per subcommand. Each row
 carries the handler, the help/description text, and the exact `add_argument`
 rows (`A(...)`) in registration order — order is visible in help output, so it
 is part of the contract. A row may instead be a callable invoked with the
-parser (mutually-exclusive groups, `AgentBand.add_flags`, list options).
+parser (mutually-exclusive groups, `_agent_band_flags`, list options).
 Nested subparsers (`wave`, `worktree`) keep small dedicated builders; a table
 cannot express them without becoming a second argparse.
 """
 from __future__ import annotations
 
-import argparse
-import difflib
 import os
-import re
 import sys
-from pathlib import Path
 
-from of.field import (
-    MUTATING_COMMANDS,
+from of.constants import (
+    ADAPTER_ORDER,
+    ISSUE_LABELS,
+    KNOWN_TOOLS,
+    PACK_DEFAULT_SECONDS,
     PHASES,
     PULSE_STALE_MINUTES,
     ROLES,
-    die,
-    field_lock,
-    find_root,
-    emit_event,
-    json_events_enabled,
-    print_owned_unverified,
-    redact_text,
-    refuse_child_forge,
-    require_nonsymlink_kernel_root,
-    set_json_events,
+    spec_mutating,
 )
-from of_adapters import ADAPTER_ORDER, KNOWN_TOOLS
-from of.host_ram import AgentBand
+
+
+def _lazy_handler(module_name: str, attr: str):
+    """Import a command module on dispatch, not on every CLI startup."""
+
+    def run(args):
+        import importlib
+
+        return getattr(importlib.import_module(module_name), attr)(args)
+
+    run.__name__ = attr
+    run.__qualname__ = attr
+    return run
+
+
+_LAZY_HANDLERS = {
+    "cmd_init": "of.cli.init_cmd",
+    "cmd_new": "of.cli.init_cmd",
+    "cmd_checkpoint": "of.cli.ops",
+    "cmd_detect": "of.cli.ops",
+    "cmd_doctor": "of.cli.ops",
+    "cmd_fields": "of.cli.ops",
+    "cmd_gc": "of.cli.ops",
+    "cmd_learn": "of.cli.ops",
+    "cmd_migrate": "of.cli.ops",
+    "cmd_pulse": "of.cli.ops",
+    "cmd_resume": "of.cli.ops",
+    "cmd_retain": "of.cli.ops",
+    "cmd_status": "of.cli.ops",
+    "cmd_validate": "of.cli.ops",
+    "cmd_wave": "of.cli.ops",
+    "cmd_worktree": "of.cli.ops",
+    "cmd_worktree_add": "of.cli.ops",
+    "cmd_worktree_land": "of.cli.ops",
+    "cmd_worktree_list": "of.cli.ops",
+    "cmd_worktree_remove": "of.cli.ops",
+    "cmd_collect": "of.cli.wave",
+    "cmd_handoff": "of.cli.wave",
+    "cmd_pack": "of.cli.wave",
+    "cmd_render": "of.cli.wave",
+    "cmd_spawn": "of.cli.wave",
+    "cmd_unpack": "of.cli.wave",
+    "cmd_integrate": "of.cli.field_cmd",
+    "cmd_next_wave": "of.cli.field_cmd",
+    "cmd_patch": "of.cli.field_cmd",
+    "cmd_phase": "of.cli.field_cmd",
+    "cmd_close": "of.cli.spec_cmd",
+    "cmd_contrast": "of.cli.spec_cmd",
+    "cmd_spec": "of.cli.spec_cmd",
+    "cmd_spec_diff": "of.cli.spec_cmd",
+    "cmd_issue": "of.cli.issue_cmd",
+    "cmd_eval": "of.cli.eval_cmd",
+}
+for _handler_name, _handler_module in _LAZY_HANDLERS.items():
+    globals()[_handler_name] = _lazy_handler(_handler_module, _handler_name)
 
 
 def _cmd_models_lazy(args: "argparse.Namespace") -> None:
@@ -47,78 +90,44 @@ def _cmd_models_lazy(args: "argparse.Namespace") -> None:
 
     cmd_models(args)
 
-from of.cli.init_cmd import cmd_init, cmd_new
-# Names below that dispatch does not call are re-exported for of/__init__.py.
-from of.cli.ops import (  # noqa: F401
-    cmd_checkpoint,
-    cmd_detect,
-    cmd_doctor,
-    cmd_fields,
-    cmd_gc,
-    cmd_learn,
-    cmd_migrate,
-    cmd_pulse,
-    cmd_resume,
-    cmd_retain,
-    cmd_status,
-    DriveAfterIntegrate,
-    ObservationPack,
-    HandoffReport,
-    InFlightSignal,
-    PulseProgress,
-    StatusReport,
-    cmd_validate,
-    cmd_wave,
-    cmd_worktree,
-    cmd_worktree_add,
-    cmd_worktree_land,
-    cmd_worktree_list,
-    cmd_worktree_remove,
-    format_agents_note,
-    parked_reason,
-    print_resume_child_owns,
-    print_resume_completed,
-    print_resume_in_flight,
-    pulse_once,
-    resume_auto_continue_lines,
-    resume_next_lines,
+
+def _agent_band_flags(parser):
+    from of.host_ram import AgentBand
+
+    AgentBand.add_flags(parser)
+
+
+_agent_band_flags._fast_rows = (
+    (("--agent-band",), {"dest": "agent_band", "choices": ["1-4", "5-10", "10-50"]}),
+    (("--multi-model",), {"dest": "multi_model", "choices": ["yes", "no"]}),
 )
-from of.cli.wave import (
-    BudgetSeconds,
-    cmd_collect,
-    cmd_handoff,
-    cmd_pack,
-    cmd_render,
-    cmd_spawn,
-    cmd_unpack,
+
+
+_REEXPORT_OWNERS = (
+    "of.cli.init_cmd",
+    "of.cli.ops",
+    "of.cli.wave",
+    "of.cli.field_cmd",
+    "of.cli.spec_cmd",
+    "of.cli.issue_cmd",
+    "of.cli.eval_cmd",
+    "of.field",
+    "of.events",
+    "of_adapters",
+    "of.host_ram",
 )
-from of.cli.field_cmd import (
-    cmd_integrate,
-    cmd_next_wave,
-    cmd_patch,
-    cmd_phase,
-    patch_from_current,
+
+
+_SUBMODULES = {
+    "ops", "spec_cmd", "field_cmd", "init_cmd", "wave", "issue_cmd", "eval_cmd",
+}
+
+
+import of.lazyattr as _lazyattr
+
+__getattr__ = _lazyattr.module_getattr(
+    __name__, globals(), _REEXPORT_OWNERS, blocked=_SUBMODULES
 )
-from of.cli.spec_cmd import (  # noqa: F401
-    cmd_close,
-    cmd_contrast,
-    cmd_spec,
-    cmd_spec_diff,
-    CloseChecklist,
-    CloseProof,
-    ContrastDiff,
-    ContrastReport,
-    EvaluatorPacket,
-    ReviewAttackers,
-    ReviewWitness,
-    print_contrast_report,
-)
-from of.cli.issue_cmd import (
-    ISSUE_LABELS,
-    cmd_issue,
-)
-from of.cli.eval_cmd import cmd_eval
-from of.cli.eval_cmd import *  # noqa: F401,F403
 
 
 def A(*flags, **kw):
@@ -127,16 +136,19 @@ def A(*flags, **kw):
 
 
 def _collect_with_unverified(args: argparse.Namespace) -> None:
+    from of.cli.wave import cmd_collect
+    from of.field import print_owned_unverified
+
     try:
         cmd_collect(args)
     except SystemExit as exc:
         if exc.code not in (0, None, 2):
             raise
-        print_owned_unverified(find_root())
+        print_owned_unverified(_resolve_find_root()())
         if exc.code not in (0, None):
             raise
         return
-    print_owned_unverified(find_root())
+    print_owned_unverified(_resolve_find_root()())
 
 
 def _list_options(parser: argparse.ArgumentParser, items: str) -> None:
@@ -251,12 +263,12 @@ _COMMANDS: dict[str, dict] = {
     "init": dict(
         func=cmd_init,
         help="create .orderfield/ORDER.json",
-        args=_init_new_rows(nested=False) + [AgentBand.add_flags],
+        args=_init_new_rows(nested=False) + [_agent_band_flags],
     ),
     "new": dict(
         func=cmd_new,
         help="open a sibling field without closing the others; --parent nests a phase",
-        args=_init_new_rows(nested=True) + [AgentBand.add_flags],
+        args=_init_new_rows(nested=True) + [_agent_band_flags],
     ),
     "fields": dict(
         func=cmd_fields,
@@ -504,7 +516,7 @@ _COMMANDS: dict[str, dict] = {
             A("--allow-nested", action="store_true"),
             A("--requires-tool", action="append",
               help=f"tool the slice needs; spawn refuses adapters without it {KNOWN_TOOLS}"),
-            A("--seconds", type=int, default=BudgetSeconds.PACK_DEFAULT,
+            A("--seconds", type=int, default=PACK_DEFAULT_SECONDS,
               help="wall-clock spawn kill in seconds (not tokens; default 600)"),
             A("--owns-requirement", action="append",
               help="binding requirement id this packet owns (repeatable)"),
@@ -639,7 +651,7 @@ _COMMANDS: dict[str, dict] = {
             A("--model-tier", choices=["cheap", "frontier"],
               help="field/wave default tier; requires --model-hints or existing consent"),
             A("--model", help="field/wave default --model NAME; requires consent; not a catalog"),
-            AgentBand.add_flags,
+            _agent_band_flags,
             A("--backlog-add", action="append",
               help="append an ordered backlog step (the user's binding order)"),
             A("--backlog-done", action="append", type=int, help="mark backlog step N (1-based) done"),
@@ -828,37 +840,52 @@ def _help_epilog() -> str:
     return "\n".join(lines)
 
 
-class _CLIParser(argparse.ArgumentParser):
-    """Argparse with closest-verb suggestions on an unknown choice."""
+_CLIParser: object | None = None
 
-    def error(self, message: str) -> None:
-        match = re.search(r"invalid choice: '([^']+)'", message)
-        if match and "choose from" in message:
-            bad = match.group(1)
-            tail = message.split("choose from", 1)[1]
-            choices = re.findall(r"'([^']+)'", tail)
-            if choices:
-                close = difflib.get_close_matches(bad, choices, n=1, cutoff=0.0)
-                if close:
-                    tip = close[0]
-                    arg_match = re.match(r"argument ([^:]+):", message)
-                    arg = arg_match.group(1) if arg_match else ""
-                    if arg == "wave_cmd":
-                        nxt = f"of wave {tip} --help"
-                    elif arg == "worktree_cmd":
-                        nxt = f"of worktree {tip} --help"
-                    else:
-                        nxt = f"of {tip} --help"
-                    message = (
-                        f"{message}; did you mean '{tip}'? next: {nxt}"
-                    )
-        super().error(message)
+
+def _clip_parser_class():
+    """Build the argparse subclass lazily (argparse/difflib/re off hot paths)."""
+    global _CLIParser
+    if _CLIParser is not None:
+        return _CLIParser
+    import argparse
+    import difflib
+    import re
+
+    class _CLIParserImpl(argparse.ArgumentParser):
+        """Argparse with closest-verb suggestions on an unknown choice."""
+
+        def error(self, message: str) -> None:
+            match = re.search(r"invalid choice: '([^']+)'", message)
+            if match and "choose from" in message:
+                bad = match.group(1)
+                tail = message.split("choose from", 1)[1]
+                choices = re.findall(r"'([^']+)'", tail)
+                if choices:
+                    close = difflib.get_close_matches(bad, choices, n=1, cutoff=0.0)
+                    if close:
+                        tip = close[0]
+                        arg_match = re.match(r"argument ([^:]+):", message)
+                        arg = arg_match.group(1) if arg_match else ""
+                        if arg == "wave_cmd":
+                            nxt = f"of wave {tip} --help"
+                        elif arg == "worktree_cmd":
+                            nxt = f"of worktree {tip} --help"
+                        else:
+                            nxt = f"of {tip} --help"
+                        message = (
+                            f"{message}; did you mean '{tip}'? next: {nxt}"
+                        )
+            super().error(message)
+
+    _CLIParser = _CLIParserImpl
+    return _CLIParser
 
 
 def _build_subparser(
     name: str,
     spec: dict,
-    sub: argparse._SubParsersAction,
+    sub: "argparse._SubParsersAction",
     *,
     show_in_parent: bool = True,
 ) -> None:
@@ -875,8 +902,11 @@ def _build_subparser(
     s.set_defaults(func=spec["func"])
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = _CLIParser(
+def _new_top_parser():
+    import argparse
+
+    parser_cls = _clip_parser_class()
+    p = parser_cls(
         prog="of",
         description="Orderfield kernel — order-parameter orchestration (Haken).",
         epilog=_help_epilog(),
@@ -893,17 +923,297 @@ def build_parser() -> argparse.ArgumentParser:
         help="operate on this field id (ord_…); OF_FIELD when omitted",
     )
     sub = p.add_subparsers(dest="cmd", required=True, metavar="<verb>")
+    return p, sub
 
+
+def build_parser() -> "argparse.ArgumentParser":
+    p, sub = _new_top_parser()
     for name, spec in _COMMANDS.items():
         _build_subparser(name, spec, sub, show_in_parent=False)
-
     _forbid_abbrev(p)
     return p
 
 
-def _forbid_abbrev(parser: argparse.ArgumentParser) -> None:
+_COMMAND_PARSERS: dict = {}
+
+
+def build_command_parser(verb: str) -> "argparse.ArgumentParser":
+    """Top parser with only `verb` registered (cached per process)."""
+    parser = _COMMAND_PARSERS.get(verb)
+    if parser is None:
+        p, sub = _new_top_parser()
+        _build_subparser(verb, _COMMANDS[verb], sub, show_in_parent=False)
+        _forbid_abbrev(p)
+        _COMMAND_PARSERS[verb] = p
+        parser = p
+    return parser
+
+
+def _selected_verb(argv: list[str]) -> str | None:
+    """Simple argv prefix -> one verb; unusual/help/error shapes use full parser."""
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--json":
+            i += 1
+            continue
+        if arg == "--field":
+            if i + 1 >= len(argv):
+                return None
+            i += 2
+            continue
+        if arg.startswith("--field="):
+            i += 1
+            continue
+        if arg.startswith("-"):
+            return None
+        return arg if arg in _COMMANDS else None
+    return None
+
+
+class _NeedArgparse(Exception):
+    pass
+
+
+class _FastGroup:
+    def __init__(self, owner, gid):
+        self.owner = owner
+        self.gid = gid
+
+    def add_argument(self, *flags, **kw):
+        self.owner._record(flags, kw, self.gid)
+
+
+class _FastCollector:
+    def __init__(self):
+        self.rows = []
+        self.groups = 0
+
+    def add_argument(self, *flags, **kw):
+        self._record(flags, kw, None)
+
+    def _record(self, flags, kw, group):
+        self.rows.append((flags, kw, group))
+
+    def add_mutually_exclusive_group(self, *args, **kw):
+        self.groups += 1
+        return _FastGroup(self, self.groups)
+
+    def add_subparsers(self, *args, **kw):
+        raise _NeedArgparse()
+
+
+class _FastArgs:
+    def __init__(self, values):
+        self.__dict__.update(values)
+
+
+def _fast_parse(argv: list[str]):
+    """Parse common valid invocations without importing argparse.
+
+    Returns a Namespace-like object, or None so the caller falls back to the
+    real parser (help, errors, nested verbs, unusual shapes).
+    """
+    i = 0
+    values = {"json": False, "field_id": None}
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--json":
+            values["json"] = True
+            i += 1
+            continue
+        if arg == "--field":
+            if i + 1 >= len(argv):
+                return None
+            values["field_id"] = argv[i + 1]
+            i += 2
+            continue
+        if arg.startswith("--field="):
+            values["field_id"] = arg.split("=", 1)[1]
+            i += 1
+            continue
+        if arg == "--":
+            return None
+        if arg.startswith("-"):
+            return None
+        break
+    if i >= len(argv):
+        return None
+    verb = argv[i]
+    if verb not in _COMMANDS:
+        return None
+    values["cmd"] = verb
+    values["func"] = _COMMANDS[verb]["func"]
+    rest = argv[i + 1 :]
+    if any(tok in ("-h", "--help") for tok in rest):
+        return None
+    rows = []
+    try:
+        for row in _COMMANDS[verb]["args"]:
+            if callable(row):
+                fast_rows = getattr(row, "_fast_rows", None)
+                if fast_rows is not None:
+                    for flags, kw in fast_rows:
+                        rows.append((flags, kw, None))
+                else:
+                    collector = _FastCollector()
+                    row(collector)
+                    rows.extend(collector.rows)
+            else:
+                flags, kw = row
+                rows.append((flags, kw, None))
+    except _NeedArgparse:
+        return None
+    except Exception:
+        return None
+    opts = {}
+    positional = None
+    defs = []
+    for flags, kw, group in rows:
+        is_opt = bool(flags) and all(str(f).startswith("-") for f in flags)
+        action = kw.get("action", "store")
+        if is_opt:
+            dest = kw.get("dest")
+            if dest is None:
+                long_flags = [f for f in flags if str(f).startswith("--")]
+                dest = (long_flags[0] if long_flags else flags[0]).lstrip("-").replace("-", "_")
+            values.setdefault(
+                dest, kw.get("default", action == "store_false" if action in ("store_true", "store_false") else None)
+            )
+            d = {"kind": "opt", "flags": flags, "dest": dest, "kw": kw,
+                 "action": action, "group": group, "nargs": kw.get("nargs")}
+            defs.append(d)
+            for flag in flags:
+                if flag in opts:
+                    return None
+                opts[flag] = d
+        else:
+            if len(flags) != 1 or positional is not None:
+                return None
+            name = flags[0]
+            nargs = kw.get("nargs")
+            default = kw.get("default", [] if nargs == "*" else None)
+            if isinstance(default, list):
+                default = list(default)
+            values.setdefault(name, default)
+            d = {"kind": "pos", "dest": name, "kw": kw, "action": action, "nargs": nargs}
+            defs.append(d)
+            positional = d
+
+    def convert(d, raw):
+        conv = d["kw"].get("type")
+        if conv is not None:
+            try:
+                val = conv(raw)
+            except Exception:
+                raise ValueError(raw)
+        else:
+            val = raw
+        choices = d["kw"].get("choices")
+        if choices is not None and val not in choices:
+            raise ValueError(raw)
+        return val
+
+    pos_tokens = []
+    used = set()
+    group_used = {}
+    j = 0
+    try:
+        while j < len(rest):
+            tok = rest[j]
+            if tok == "--":
+                return None
+            if tok.startswith("-") and tok != "-":
+                if tok.startswith("--") and "=" in tok:
+                    name, inline = tok.split("=", 1)
+                    has_inline = True
+                else:
+                    name, inline, has_inline = tok, None, False
+                d = opts.get(name)
+                if d is None:
+                    return None
+                action = d["action"]
+                kw = d["kw"]
+                if action in ("store_true", "store_false"):
+                    if has_inline:
+                        return None
+                    values[d["dest"]] = action == "store_true"
+                elif d["nargs"] == "?":
+                    if has_inline:
+                        raw = inline
+                    elif j + 1 < len(rest) and not rest[j + 1].startswith("-"):
+                        j += 1
+                        raw = rest[j]
+                    else:
+                        raw = kw.get("const")
+                        values[d["dest"]] = raw
+                        used.add(d["dest"])
+                        j += 1
+                        continue
+                    values[d["dest"]] = convert(d, raw)
+                else:
+                    if has_inline:
+                        raw = inline
+                    else:
+                        if j + 1 >= len(rest):
+                            return None
+                        j += 1
+                        raw = rest[j]
+                    val = convert(d, raw)
+                    if action == "append":
+                        cur = values.get(d["dest"])
+                        if cur is None:
+                            cur = []
+                        values[d["dest"]] = list(cur) + [val]
+                    else:
+                        values[d["dest"]] = val
+                used.add(d["dest"])
+                gid = d.get("group")
+                if gid is not None:
+                    prev = group_used.get(gid)
+                    if prev is not None and prev != d["dest"]:
+                        return None
+                    group_used[gid] = d["dest"]
+            else:
+                pos_tokens.append(tok)
+            j += 1
+        for d in defs:
+            if d["kind"] == "opt" and d["kw"].get("required") and d["dest"] not in used:
+                return None
+        if positional is not None:
+            nargs = positional["nargs"]
+            if nargs == "*":
+                values[positional["dest"]] = [convert(positional, t) for t in pos_tokens]
+            elif nargs == "?":
+                if len(pos_tokens) > 1:
+                    return None
+                if pos_tokens:
+                    values[positional["dest"]] = convert(positional, pos_tokens[0])
+            else:
+                if len(pos_tokens) != 1:
+                    return None
+                values[positional["dest"]] = convert(positional, pos_tokens[0])
+        elif pos_tokens:
+            return None
+    except ValueError:
+        return None
+    return _FastArgs(values)
+
+
+def _parse_command_args(argv: list[str]) -> tuple["argparse.ArgumentParser | None", object]:
+    fast = _fast_parse(argv)
+    if fast is not None:
+        return None, fast
+    verb = _selected_verb(argv)
+    parser = build_parser() if verb is None else build_command_parser(verb)
+    return parser, parser.parse_args(argv)
+
+
+def _forbid_abbrev(parser: "argparse.ArgumentParser") -> None:
     """No prefix matching anywhere: `--constraint` must not silently become
     `--constraints-add`. A flag is spelled in full or argparse refuses it."""
+    import argparse
+
     parser.allow_abbrev = False
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
@@ -922,6 +1232,8 @@ def _check_restore_options(parser: argparse.ArgumentParser, args: argparse.Names
         if k in base and k not in plain and k != "from_current" and v != base[k]
     )
     if mixed:
+        from of.field import die
+
         die(f"of patch --from-current takes no other patch flags (got {', '.join(mixed)})")
 
 
@@ -935,33 +1247,56 @@ def _dispatch() -> None:
         end_read_command(token)
 
 
+def _resolve_find_root():
+    fn = globals().get("find_root")
+    if fn is None:
+        from of.field import find_root as fn
+    return fn
+
+
 def _dispatch_command() -> None:
-    parser = build_parser()
-    args = parser.parse_args()
+    from of.constants import MUTATING_COMMANDS
+    from of.events import set_json_events
+    from of.field import (
+        FIELD_BIND_COMMANDS,
+        field_lock,
+        refuse_child_forge,
+        require_nonsymlink_kernel_root,
+    )
+    from of.roster import bind_active_field
+
+    parser, args = _parse_command_args(sys.argv[1:])
     set_json_events(bool(getattr(args, "json", False)))
-    if args.cmd in (MUTATING_COMMANDS - {"pack", "unpack"}):
+    read_only = args.cmd == "spec" and not spec_mutating(args)
+    if args.cmd in (MUTATING_COMMANDS - {"pack", "unpack"}) and not read_only:
         label = (
             "of patch --from-current"
             if args.cmd == "patch" and getattr(args, "from_current", False)
             else f"of {args.cmd}"
         )
         refuse_child_forge(label)
-    from of.field import FIELD_BIND_COMMANDS
-    from of.roster import bind_active_field
-
-    root = find_root()
+    root = _resolve_find_root()()
     if args.cmd in FIELD_BIND_COMMANDS:
-        bind_active_field(root, getattr(args, "field_id", None), cmd=args.cmd)
+        bind_active_field(
+            root,
+            getattr(args, "field_id", None),
+            cmd=args.cmd,
+            view=read_only,
+        )
+        if read_only:
+            args._view_ready = True
     if args.cmd in ("pack", "unpack"):
         from of.cli.wave import ChildForge
 
         ChildForge.refuse(root, f"of {args.cmd}")
     if args.cmd == "patch" and getattr(args, "from_current", False):
         # Takes its own lock: the writer tamper refusal is what it repairs.
-        _check_restore_options(parser, args)
+        _check_restore_options(build_parser(), args)
+        from of.cli.field_cmd import patch_from_current
+
         patch_from_current(root)
         return
-    if args.cmd in MUTATING_COMMANDS:
+    if args.cmd in MUTATING_COMMANDS and not read_only:
         require_nonsymlink_kernel_root(root)
         if args.cmd not in ("init", "new") and not (root / ".orderfield").is_dir():
             # No field here: let the handler refuse ("no ORDER") without
@@ -976,6 +1311,10 @@ def _dispatch_command() -> None:
 
 
 def _error_message(exc: BaseException) -> str:
+    from pathlib import Path
+
+    from of.redact import redact_text
+
     text = " ".join(str(exc).split()) or exc.__class__.__name__
     home = str(Path.home())
     if home and home != "/":
@@ -989,6 +1328,8 @@ def _error_message(exc: BaseException) -> str:
 def report_error(exc: BaseException) -> None:
     """One sanitized line. Plain: stderr 'of: error: <kind>: <message>'.
     --json / OF_JSON=1: the `error` event (docs/events.md) instead."""
+    from of.events import emit_event, json_events_enabled
+
     kind = exc.__class__.__name__
     message = _error_message(exc)
     if json_events_enabled():

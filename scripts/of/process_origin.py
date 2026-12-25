@@ -2,18 +2,152 @@
 from __future__ import annotations
 
 import errno
-import hashlib
 import os
-import subprocess
 import sys
 import time
-from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
 _DARWIN_CTL_KERN = 1
 _DARWIN_KERN_PROCARGS2 = 49
+_DARWIN_LIBC: Any = None
+_DARWIN_LIBPROC: Any = None
+_DARWIN_PROC_BSD_INFO: Any = None
+_LSTART_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_LSTART_WDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _darwin_libc() -> Any:
+    global _DARWIN_LIBC
+    if _DARWIN_LIBC is False:
+        return None
+    if _DARWIN_LIBC is not None:
+        return _DARWIN_LIBC
+    try:
+        import ctypes
+        import ctypes.util
+
+        libname = ctypes.util.find_library("c")
+        if not libname:
+            _DARWIN_LIBC = False
+            return None
+        libc = ctypes.CDLL(libname, use_errno=True)
+        libc.sysctl.argtypes = [
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.c_uint,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_size_t),
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+        ]
+        libc.sysctl.restype = ctypes.c_int
+    except (ImportError, OSError):
+        _DARWIN_LIBC = False
+        return None
+    _DARWIN_LIBC = libc
+    return libc
+
+
+class _DarwinProcBsdInfo:
+    """Lazy ctypes view over macOS ``struct proc_bsdinfo``."""
+
+    @classmethod
+    def get(cls) -> Any:
+        global _DARWIN_PROC_BSD_INFO
+        if _DARWIN_PROC_BSD_INFO is not None:
+            return _DARWIN_PROC_BSD_INFO or None
+        try:
+            import ctypes
+
+            class ProcBsdInfo(ctypes.Structure):
+                _fields_ = [
+                    ("pbi_flags", ctypes.c_uint32),
+                    ("pbi_status", ctypes.c_uint32),
+                    ("pbi_xstatus", ctypes.c_uint32),
+                    ("pbi_pid", ctypes.c_uint32),
+                    ("pbi_ppid", ctypes.c_uint32),
+                    ("pbi_uid", ctypes.c_uint32),
+                    ("pbi_gid", ctypes.c_uint32),
+                    ("pbi_ruid", ctypes.c_uint32),
+                    ("pbi_rgid", ctypes.c_uint32),
+                    ("pbi_svuid", ctypes.c_uint32),
+                    ("pbi_svgid", ctypes.c_uint32),
+                    ("rfu_1", ctypes.c_uint32),
+                    ("pbi_comm", ctypes.c_char * 16),
+                    ("pbi_name", ctypes.c_char * 32),
+                    ("pbi_nfiles", ctypes.c_uint32),
+                    ("pbi_pgid", ctypes.c_uint32),
+                    ("pbi_pjobc", ctypes.c_uint32),
+                    ("e_tdev", ctypes.c_uint32),
+                    ("e_tpgid", ctypes.c_uint32),
+                    ("pbi_nice", ctypes.c_int32),
+                    ("pbi_start_tvsec", ctypes.c_uint64),
+                    ("pbi_start_tvusec", ctypes.c_uint64),
+                ]
+        except ImportError:
+            _DARWIN_PROC_BSD_INFO = False
+            return None
+        _DARWIN_PROC_BSD_INFO = ProcBsdInfo
+        return ProcBsdInfo
+
+
+def _darwin_libproc() -> Any:
+    global _DARWIN_LIBPROC
+    if _DARWIN_LIBPROC is False:
+        return None
+    if _DARWIN_LIBPROC is not None:
+        return _DARWIN_LIBPROC
+    if sys.platform != "darwin" or _DarwinProcBsdInfo.get() is None:
+        _DARWIN_LIBPROC = False
+        return None
+    try:
+        import ctypes
+
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        lib.proc_pidinfo.restype = ctypes.c_int
+        lib.proc_pidinfo.argtypes = [
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_int,
+        ]
+    except (ImportError, OSError, AttributeError):
+        _DARWIN_LIBPROC = False
+        return None
+    _DARWIN_LIBPROC = lib
+    return lib
+
+
+def _darwin_proc_info(pid: int) -> tuple[int, str, int] | None:
+    """(ppid, process name, start epoch seconds) via libproc; None on failure."""
+    lib = _darwin_libproc()
+    info_cls = _DarwinProcBsdInfo.get()
+    if lib is None or info_cls is None:
+        return None
+    import ctypes
+
+    buf = info_cls()
+    got = lib.proc_pidinfo(int(pid), 3, 0, ctypes.byref(buf), ctypes.sizeof(buf))
+    if got <= 0:
+        return None
+    raw_name = (buf.pbi_name or b"").split(b"\0", 1)[0] or (buf.pbi_comm or b"").split(b"\0", 1)[0]
+    try:
+        name = raw_name.decode("utf-8", "replace")
+    except Exception:
+        name = ""
+    return int(buf.pbi_ppid), name, int(buf.pbi_start_tvsec)
+
+
+def _lstart_utc(sec: int) -> str:
+    tm = time.gmtime(int(sec))
+    day = str(tm.tm_mday)
+    return (
+        f"{_LSTART_WDAYS[tm.tm_wday]} {_LSTART_MONTHS[tm.tm_mon - 1]} "
+        f"{day if len(day) == 2 else ' ' + day} "
+        f"{tm.tm_hour:02d}:{tm.tm_min:02d}:{tm.tm_sec:02d} {tm.tm_year:04d}"
+    )
 
 
 def _nul_env_map(data: bytes) -> dict[str, str]:
@@ -43,25 +177,11 @@ def _darwin_exec_environ(pid: int) -> dict[str, str] | None:
     """KERN_PROCARGS2 env block at exec (not ps -E command-line text)."""
     try:
         import ctypes
-        import ctypes.util
     except ImportError:
         return None
-    libname = ctypes.util.find_library("c")
-    if not libname:
+    libc = _darwin_libc()
+    if libc is None:
         return None
-    try:
-        libc = ctypes.CDLL(libname, use_errno=True)
-    except OSError:
-        return None
-    libc.sysctl.argtypes = [
-        ctypes.POINTER(ctypes.c_int),
-        ctypes.c_uint,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_size_t),
-        ctypes.c_void_p,
-        ctypes.c_size_t,
-    ]
-    libc.sysctl.restype = ctypes.c_int
     mib = (ctypes.c_int * 3)(_DARWIN_CTL_KERN, _DARWIN_KERN_PROCARGS2, int(pid))
     size = ctypes.c_size_t(0)
     if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or size.value < 4:
@@ -147,6 +267,8 @@ def _read_linux_process_table() -> dict[int, tuple[int, str | None]] | None:
 
 def _read_ps_process_table() -> dict[int, tuple[int, str | None]]:
     """One batch ps for every process: pid -> (ppid, C-locale UTC lstart)."""
+    import subprocess
+
     env = dict(os.environ)
     env.update({"LC_ALL": "C", "LANG": "C", "TZ": "UTC"})
     try:
@@ -208,13 +330,48 @@ def _read_scope_active_local() -> bool:
         return False
 
 
+def _proc_comm(pid: int) -> str | None:
+    """Executable name for ancestry identity; no shell-out on Linux/macOS."""
+    info = None
+    if sys.platform == "darwin":
+        info = _darwin_proc_info(pid)
+    if info is not None:
+        return info[1] or None
+    comm = Path(f"/proc/{int(pid)}/comm")
+    try:
+        text = comm.read_text(encoding="utf-8", errors="replace").strip()
+        if text:
+            return text
+    except OSError:
+        pass
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            ["ps", "-p", str(int(pid)), "-o", "comm="],
+            capture_output=True,
+            text=True,
+            timeout=1,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (proc.stdout or "").strip() or None
+
+
 def _proc_ppid(pid: int) -> int:
+    info = None
+    if sys.platform == "darwin":
+        info = _darwin_proc_info(pid)
+    if info is not None:
+        return info[0]
     fields = _proc_stat_fields(pid)
     if fields is not None:
         try:
             return int(fields[1])
         except (IndexError, ValueError):
             return 0
+    import subprocess
+
     try:
         proc = subprocess.run(
             ["ps", "-p", str(int(pid)), "-o", "ppid="],
@@ -229,6 +386,12 @@ def _proc_ppid(pid: int) -> int:
 
 def _proc_lstart(pid: int) -> str | None:
     """``ps -o lstart=`` under LC_ALL=C TZ=UTC: the same text in any harness."""
+    if sys.platform == "darwin":
+        info = _darwin_proc_info(pid)
+        if info is not None:
+            return _lstart_utc(info[2])
+    import subprocess
+
     env = dict(os.environ)
     env.update({"LC_ALL": "C", "LANG": "C", "TZ": "UTC"})
     try:
@@ -259,10 +422,6 @@ def _proc_starttime(pid: int) -> str | None:
     return _proc_lstart(pid)
 
 
-_LSTART_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-
 def parse_lstart(text: Any, *, utc: bool) -> int | None:
     """Epoch of a C-locale ``Thu Oct  8 11:28:27 2026``; None for other locales.
 
@@ -272,6 +431,8 @@ def parse_lstart(text: Any, *, utc: bool) -> int | None:
     if len(parts) != 5 or parts[1] not in _LSTART_MONTHS:
         return None
     try:
+        from datetime import datetime, timezone
+
         hh, mm, ss = (int(x) for x in parts[3].split(":"))
         fields = (int(parts[4]), _LSTART_MONTHS.index(parts[1]) + 1, int(parts[2]), hh, mm, ss)
         if utc:
@@ -294,6 +455,10 @@ def _boot_epoch() -> int | None:
 
 def proc_start_epoch(pid: int) -> int | None:
     """Process start as a UTC epoch second. TZ/locale-free on every host."""
+    if sys.platform == "darwin":
+        info = _darwin_proc_info(pid)
+        if info is not None:
+            return int(info[2])
     fields = _proc_stat_fields(pid)
     boot = _boot_epoch()
     if fields is not None and boot is not None:
@@ -307,6 +472,7 @@ def proc_start_epoch(pid: int) -> int | None:
 @lru_cache(maxsize=1)
 def host_id() -> str:
     """Stable id of this machine's pid namespace. A pid means nothing elsewhere."""
+    import hashlib
     import socket
 
     seed = socket.gethostname()
@@ -325,6 +491,8 @@ def proc_pcpu(pid: int) -> str | None:
         return None
     if pid_n <= 1:
         return None
+    import subprocess
+
     try:
         proc = subprocess.run(
             ["ps", "-p", str(pid_n), "-o", "pcpu="],

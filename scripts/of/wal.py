@@ -8,7 +8,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import stat
 import sys
 import threading
@@ -16,7 +15,6 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
 
 from of.errors import die
 from of.events import (
@@ -107,10 +105,17 @@ def _read_cache() -> dict[str, Any]:
 
 
 def clear_read_cache() -> None:
-    """Drop every cached WAL snapshot / read-path memo after a write."""
+    """Drop cached WAL snapshots/memos after a write; keep immutable blob hashes.
+
+    Verified generation blobs are immutable and self-validated by their stat
+    signature on every lookup, so a live-file write need not re-hash them.
+    """
     cache = _READ_CACHE.get()
     if cache is not None:
-        cache.clear()
+        for key in list(cache):
+            if isinstance(key, tuple) and key and key[0] == "bytes":
+                continue
+            cache.pop(key, None)
 
 
 def begin_read_command() -> Any:
@@ -321,26 +326,38 @@ def _wal_snapshot_rel(rel: str) -> bool:
 
 def _wal_live_snapshot_rels(root: Path) -> set[str]:
     home = field_home(root)
-    out: set[str] = set()
     if not home.is_dir():
-        return out
-    for dirpath, dirnames, filenames in os.walk(home, followlinks=False):
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if name not in {WAL_DIRNAME, "work", "learnings"}
-        ]
-        base = Path(dirpath)
-        for name in filenames:
-            path = base / name
-            if path.is_symlink():
-                continue
+        return set()
+    cache_key = ("wal_live_rels", str(root), str(home))
+    if read_scope_active():
+        cached = read_cache_get(cache_key)
+        if cached is not None:
+            return set(cached)
+    out: set[str] = set()
+    skip_dirs = {WAL_DIRNAME, "work", "learnings"}
+
+    def scan(base: Path, prefix: str) -> None:
+        try:
+            entries = list(os.scandir(base))
+        except OSError:
+            return
+        for entry in entries:
+            name = entry.name
+            rel = prefix + name
             try:
-                rel = path.relative_to(home).as_posix()
-            except ValueError:
+                if entry.is_dir(follow_symlinks=False):
+                    if prefix == "" and name in skip_dirs:
+                        continue
+                    scan(Path(entry.path), rel + "/")
+                elif entry.is_file(follow_symlinks=False):
+                    if _wal_snapshot_rel(rel):
+                        out.add(rel)
+            except OSError:
                 continue
-            if _wal_snapshot_rel(rel):
-                out.add(rel)
+
+    scan(home, "")
+    if read_scope_active():
+        read_cache_set(cache_key, frozenset(out))
     return out
 
 
@@ -418,6 +435,45 @@ def field_inflight_bytes(path: Path) -> bytes | None:
     return None
 
 
+def _fast_view_rel(home_raw: Path, home: Path, path: Path) -> str | None:
+    """Field-relative path without resolving the deep absolute prefix again."""
+    try:
+        if path.is_absolute() and home_raw.is_absolute():
+            rel_path = path.relative_to(home_raw)
+            parts = rel_path.parts
+            if parts and ".." not in parts and "." not in parts:
+                cur = home_raw
+                ok = True
+                done: list[str] = []
+                home_s = str(home_raw)
+                for idx, part in enumerate(parts):
+                    leaf = idx == len(parts) - 1
+                    dir_key = ("view_dir_safe", home_s, "/".join(done + [part])) if not leaf else None
+                    if dir_key is not None and read_cache_get(dir_key, False):
+                        cur = cur / part
+                        done.append(part)
+                        continue
+                    cur = cur / part
+                    try:
+                        info = os.lstat(cur)
+                    except FileNotFoundError:
+                        break
+                    except OSError:
+                        ok = False
+                        break
+                    if stat.S_ISLNK(info.st_mode):
+                        ok = False
+                        break
+                    if dir_key is not None and stat.S_ISDIR(info.st_mode):
+                        read_cache_set(dir_key, True)
+                    done.append(part)
+                if ok:
+                    return rel_path.as_posix()
+        return path.resolve().relative_to(home).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
 def _field_view_bytes(path: Path) -> tuple[bool, bytes | None]:
     """(known, payload). In-flight WAL, then CURRENT generation files.
 
@@ -436,10 +492,7 @@ def _field_view_bytes(path: Path) -> tuple[bool, bytes | None]:
         if rel_entry is not None:
             rel = rel_entry
         else:
-            try:
-                rel = path.resolve().relative_to(home).as_posix()
-            except (OSError, ValueError):
-                rel = None
+            rel = _fast_view_rel(home_raw, home, path)
             read_cache_set(rel_key, rel)
         if rel is None:
             return False, None
@@ -521,6 +574,16 @@ def _gen_parent_safe(gen_dir: Path, rel: str) -> bool:
     return ok
 
 
+def _sig_from_stat(st: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_ctime_ns,
+        stat.S_IFMT(st.st_mode),
+    )
+
+
 def _verified_bytes(gen_dir: Path, rel: str, digest: str) -> bytes | None:
     path = gen_dir / rel
     sig = _stat_sig(path)
@@ -541,13 +604,30 @@ def _verified_bytes(gen_dir: Path, rel: str, digest: str) -> bytes | None:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 read_cache_pop(cache_key)
                 return None
-            parts: list[bytes] = []
-            while True:
-                chunk = os.read(fd, 1 << 20)
-                if not chunk:
-                    break
-                parts.append(chunk)
-            raw = b"".join(parts)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                read_cache_pop(cache_key)
+                return None
+            size = int(st.st_size)
+            if size >= 0:
+                raw = os.read(fd, size) if size else b""
+                if len(raw) != size:
+                    parts = [raw]
+                    while True:
+                        chunk = os.read(fd, 1 << 20)
+                        if not chunk:
+                            break
+                        parts.append(chunk)
+                    raw = b"".join(parts)
+            else:
+                parts = []
+                while True:
+                    chunk = os.read(fd, 1 << 20)
+                    if not chunk:
+                        break
+                    parts.append(chunk)
+                raw = b"".join(parts)
+            after = _sig_from_stat(os.fstat(fd))
         finally:
             os.close(fd)
     except OSError:
@@ -555,16 +635,30 @@ def _verified_bytes(gen_dir: Path, rel: str, digest: str) -> bytes | None:
         return None
     blob = raw if hashlib.sha256(raw).hexdigest() == digest else None
     # Capture the signature after reading; a concurrent change makes it stale.
-    after = _stat_sig(path)
     read_cache_set(cache_key, (digest, after if after == sig else None, blob))
     return blob
 
 
 def _manifest_complete(gen_dir: Path, man: dict[str, Any]) -> bool:
-    return all(
+    cache_key = None
+    if read_scope_active():
+        cache_key = (
+            "manifest_complete",
+            str(gen_dir),
+            str(man.get("hmac_sha256") or ""),
+            str(man.get("manifest_sha256") or ""),
+            _seq(man),
+            len(man.get("files") or ()),
+        )
+        if read_cache_get(cache_key, False):
+            return True
+    ok = all(
         _verified_bytes(gen_dir, rel, digest) is not None
         for rel, digest in man["files"].items()
     )
+    if ok and cache_key is not None:
+        read_cache_set(cache_key, True)
+    return ok
 
 
 def _prechain_unsigned_ok(
@@ -946,10 +1040,11 @@ def _materialize_generation(
     first_write = True
     for rel in files:
         live = home / str(rel)
+        live_s = str(live)
         if retaining and rel not in _WAL_SNAPSHOT_NAMES and _symlink_component(home, live):
             continue
         try:
-            live_exists = live.is_file() and not live.is_symlink()
+            live_exists = stat.S_ISREG(os.lstat(live_s).st_mode)
         except OSError:
             live_exists = False
         if not overwrite and live_exists:
@@ -960,10 +1055,25 @@ def _materialize_generation(
         if blob is None:
             die(f"cannot materialize unverified {rel} from {gen_dir.name}", kind="wal-broken")
         if overwrite:
-            try:
-                same = live_exists and live.read_bytes() == blob
-            except OSError:
-                same = False
+            same = False
+            if live_exists:
+                try:
+                    fd = os.open(
+                        live_s,
+                        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+                    )
+                    try:
+                        chunks: list[bytes] = []
+                        while True:
+                            chunk = os.read(fd, 1 << 20)
+                            if not chunk:
+                                break
+                            chunks.append(chunk)
+                        same = b"".join(chunks) == blob
+                    finally:
+                        os.close(fd)
+                except OSError:
+                    same = False
             if keep_live_spec and live_exists and not same and rel == "SPEC.md":
                 continue
             should_write = not same
@@ -992,6 +1102,7 @@ def _materialize_generation(
 
 def _quarantine(root: Path, src: Path, label: str) -> Path | None:
     """Move src under wal/orphans/ (never delete evidence). Returns the dest."""
+    import shutil
     orphans = wal_home(root) / WAL_ORPHANS
     if src.is_symlink() or src.parent.resolve() != wal_home(root).resolve():
         warn_oserror("wal_quarantine", OSError(f"refusing to quarantine {src} outside wal/"))
@@ -1014,6 +1125,11 @@ def wal_drift(root: Path) -> list[str]:
     Missing CURRENT files, live tombstoned files and live snapshot files
     CURRENT does not list all count. [] when there is no intact CURRENT.
     """
+    cache_key = ("wal_drift", str(root), str(field_home(root)))
+    if read_scope_active():
+        cached = read_cache_get(cache_key, _CACHE_SENTINEL)
+        if cached is not _CACHE_SENTINEL:
+            return list(cached)
     current = _load_wal_current(root)
     if not current:
         return []
@@ -1034,7 +1150,16 @@ def wal_drift(root: Path) -> list[str]:
             out.add(rel)
             continue
         try:
-            raw = live.read_bytes()
+            fd = os.open(
+                str(live),
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+            )
+            try:
+                raw = os.read(fd, int(info.st_size)) if info.st_size else b""
+                if len(raw) != int(info.st_size):
+                    raw = live.read_bytes()
+            finally:
+                os.close(fd)
         except OSError:
             out.add(rel)
             continue
@@ -1049,7 +1174,10 @@ def wal_drift(root: Path) -> list[str]:
         if stat.S_ISLNK(info.st_mode) or stat.S_ISREG(info.st_mode):
             out.add(str(rel))
     out.update(_wal_live_snapshot_rels(root) - set(files))
-    return sorted(out)
+    result = sorted(out)
+    if read_scope_active():
+        read_cache_set(cache_key, tuple(result))
+    return result
 
 _REPAIRED: list[str] = []
 
@@ -1144,24 +1272,28 @@ def _reader_view(root: Path) -> None:
     """Reader under the lock. A broken CURRENT is never replaced by live."""
     _adopt_misplaced_wal(root)
     if _reader_guard(root):
-        _materialize_current_only(root)
+        _materialize_current_only(root, verified=True)
 
 
-def _materialize_current_only(root: Path, *, overwrite: bool = False) -> None:
+def _materialize_current_only(
+    root: Path, *, overwrite: bool = False, verified: bool = False
+) -> None:
     """Copy the already-selected CURRENT generation onto live.
 
     Readers pass overwrite=False: fill missing, leave tampers as a signal,
     unless MATERIALIZED != CURRENT (crash after the flip), then finish the
     copy. Writers pass overwrite=True: live snapshot files CURRENT does not
     list are quarantined (tamper, never inherited) and the rest is restored
-    so inherit does not republish a mixed live cache.
+    so inherit does not republish a mixed live cache. A writer immediately
+    after recover_field_wal passes verified=True: recovery just verified the
+    whole head, and every blob read below is still SHA-256 checked.
     """
     current = _load_wal_current(root)
     if not current:
         return
     gid = str(current.get("generation") or "")
     gen_dir = wal_home(root) / gid
-    man = _head_manifest(root, current)
+    man = _authenticated_manifest(root, current) if verified else _head_manifest(root, current)
     if man is None:
         return
     if not overwrite:
@@ -1177,6 +1309,7 @@ def _materialize_current_only(root: Path, *, overwrite: bool = False) -> None:
 
 
 def _quarantine_live_extras(root: Path, gid: str, man: dict[str, Any]) -> None:
+    import shutil
     files = set(str(rel) for rel in (man.get("files") or {})) | {"SPEC.md"}
     extras = sorted(_wal_live_snapshot_rels(root) - files)
     if not extras:
@@ -1212,6 +1345,7 @@ def restore_live(root: Path) -> list[str]:
     unlisted snapshot files are quarantined, SPEC.md is restored too.
     Returns the restored rels ([] = live already matched).
     """
+    import shutil
     current = _load_wal_current(root)
     gid = str((current or {}).get("generation") or "")
     man = _head_manifest(root, current) if current and gid else None
@@ -1350,6 +1484,7 @@ def _adopt_misplaced_wal(root: Path) -> None:
     generation there. Once fields/ exists, move each piece to the home whose
     CURRENT or ORDER id names it (rename, never copy or delete).
     """
+    import shutil
     legacy_wal = of_dir(root) / WAL_DIRNAME
     if not legacy_wal.is_dir() or legacy_wal.is_symlink():
         return
@@ -1429,6 +1564,7 @@ def _uncommitted_or_manifest(root: Path, child: Path) -> dict[str, Any] | None:
     No MANIFEST.json is a crashed stage (MANIFEST is written last): drop it.
     A MANIFEST that is unreadable or not complete is evidence: quarantine.
     """
+    import shutil
     path = child / "MANIFEST.json"
     if not path.exists() and not path.is_symlink():
         shutil.rmtree(child, ignore_errors=True)
@@ -1701,6 +1837,7 @@ class _WalGeneration:
         return True
 
     def abort(self) -> None:
+        import shutil
         if self._manifest_written or self.stage_dir is None:
             return
         shutil.rmtree(self.stage_dir, ignore_errors=True)
@@ -1816,6 +1953,7 @@ class _WalGeneration:
 
     def _prune(self, current: dict[str, Any]) -> None:
         """Keep CURRENT and its parent; orphans stay for the leader."""
+        import shutil
         home = wal_home(self.root)
         keep = {str(current.get("generation") or ""), WAL_ORPHANS}
         man = _read_json_object(home / str(current.get("generation") or "") / "MANIFEST.json")

@@ -51,6 +51,7 @@ _PATH = os.pathsep.join(dict.fromkeys(
 _SANDBOX: Path | None = None
 _LOCK = threading.Lock()
 _INPROCESS_LOCK = threading.RLock()
+_ENV_LOCK = threading.RLock()
 _DEPTH = threading.local()
 _SHIM_ATTR = "_of_inprocess_shim"
 _ORIGINAL_RUN = getattr(subprocess.run, "_of_original_run", subprocess.run)
@@ -101,10 +102,11 @@ def module_env(mod: str, tmpdir: Path | str | None = None) -> dict[str, str]:
     files, learnings and the spawn registry into a per-module directory so
     parallel modules cannot share locks, caches or child ancestry state.
     """
-    env = {
-        k: v for k, v in os.environ.items()
-        if not k.startswith(_STRIP_PREFIXES) and not k.startswith("OF_TEST_")
-    }
+    with _ENV_LOCK:
+        env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith(_STRIP_PREFIXES) and not k.startswith("OF_TEST_")
+        }
     env["OF_NO_UPDATE_CHECK"] = "1"
     env["OF_NO_GC_AUTO"] = "1"
     if tmpdir is None:
@@ -166,7 +168,11 @@ def sandbox() -> Path:
 
 def hermetic_env(env: dict[str, str] | None = None) -> dict[str, str]:
     box = sandbox()
-    full = {k: v for k, v in os.environ.items() if not k.startswith(_STRIP_PREFIXES)}
+    with _ENV_LOCK:
+        full = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith(_STRIP_PREFIXES)
+        }
     full.update({
         "PATH": _PATH,
         "HOME": str(box / "home"),
@@ -182,10 +188,11 @@ def hermetic_env(env: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def inprocess_enabled() -> bool:
-    return (
-        os.environ.get(INPROCESS_ENV) == "1"
-        and os.environ.get(REAL_ENV) != "1"
-    )
+    with _ENV_LOCK:
+        return (
+            os.environ.get(INPROCESS_ENV) == "1"
+            and os.environ.get(REAL_ENV) != "1"
+        )
 
 
 def _reset_kernel_state() -> None:
@@ -342,7 +349,8 @@ def inprocess_run(
         _reset_kernel_state()
         lock_token = _save_lock_state()
         saved_contextvars = _reset_contextvars()
-        saved_env = dict(os.environ)
+        with _ENV_LOCK:
+            saved_env = dict(os.environ)
         saved_cwd = os.getcwd()
         saved_argv = list(sys.argv)
         saved_stdin = sys.stdin
@@ -355,8 +363,9 @@ def inprocess_run(
         depth = getattr(_DEPTH, "value", 0)
         try:
             target_env = saved_env if env is None else {str(k): str(v) for k, v in env.items()}
-            os.environ.clear()
-            os.environ.update(target_env)
+            with _ENV_LOCK:
+                os.environ.clear()
+                os.environ.update(target_env)
             if "TZ" in target_env and hasattr(time, "tzset"):
                 time.tzset()
             if cwd is not None:
@@ -393,8 +402,9 @@ def inprocess_run(
             sys.stderr = saved_stderr
             sys.stdin = saved_stdin
             os.chdir(saved_cwd)
-            os.environ.clear()
-            os.environ.update(saved_env)
+            with _ENV_LOCK:
+                os.environ.clear()
+                os.environ.update(saved_env)
             if "TZ" in saved_env and hasattr(time, "tzset"):
                 time.tzset()
             tempfile.tempdir = saved_tmpdir
@@ -475,7 +485,8 @@ def _intercept(popenargs, kwargs):
         return _NOT_INTERCEPTED
     target_env = kwargs.get("env")
     if target_env is None:
-        target_env = os.environ
+        with _ENV_LOCK:
+            target_env = dict(os.environ)
     if target_env.get(REAL_ENV) == "1":
         return _NOT_INTERCEPTED
     if target_env.get("OF_CHILD") or target_env.get("OF_HANDOFF_CHILD"):
@@ -549,19 +560,20 @@ def run_of(cwd: Path, *args: str, env: dict[str, str] | None = None,
            timeout: float | None = 60,
            real_subprocess: bool = False) -> subprocess.CompletedProcess[str]:
     """Run `of <args>` in `cwd`; `env` overlays the hermetic base."""
-    full = hermetic_env(env)
     argv = [sys.executable, str(OF_PY), *args]
-    if (
-        not real_subprocess
-        and inprocess_enabled()
-        and full.get(REAL_ENV) != "1"
-        and not full.get("OF_CHILD")
-        and not full.get("OF_HANDOFF_CHILD")
-        and _command_verb(argv) not in _REAL_COMMANDS
-    ):
-        return inprocess_run(
-            argv, cwd=cwd, env=full, text=True, input=None,
-        )
+    with _INPROCESS_LOCK:
+        full = hermetic_env(env)
+        if (
+            not real_subprocess
+            and inprocess_enabled()
+            and full.get(REAL_ENV) != "1"
+            and not full.get("OF_CHILD")
+            and not full.get("OF_HANDOFF_CHILD")
+            and _command_verb(argv) not in _REAL_COMMANDS
+        ):
+            return inprocess_run(
+                argv, cwd=cwd, env=full, text=True, input=None, _locked=True,
+            )
     return subprocess.run(
         argv, cwd=str(cwd), capture_output=True,
         text=True, env=full, timeout=timeout,

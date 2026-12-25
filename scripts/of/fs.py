@@ -6,10 +6,8 @@ import json
 import os
 import stat
 import sys
-import tempfile
 import time
 from pathlib import Path
-from typing import Any
 
 from of.errors import die
 
@@ -21,12 +19,18 @@ except ImportError:  # Windows has no fcntl
 
 def require_nonsymlink_kernel_root(root: Path) -> None:
     """Reject a symlinked project or field root before any artifact write."""
+    scoped = _read_scope_active()
+    cache_key = ("root_nonsymlink", str(root))
+    if scoped and _read_cache_get(cache_key, False):
+        return
     project = Path(root)
     if project.is_symlink():
         die(f"unsafe project root {project}: kernel artifact root is a symlink")
     field = project / ".orderfield"
     if field.is_symlink():
         die(f"unsafe field root {field}: kernel artifact root is a symlink")
+    if scoped:
+        _read_cache_set(cache_key, True)
 
 
 def _field_base_for(path: Path) -> Path | None:
@@ -188,6 +192,7 @@ def _write_atomic_fallback(
     sync: Any,
     skip_dir_fsync: bool,
 ) -> None:
+    import tempfile
     if base is not None:
         verify_no_symlink_under(base, path)
     else:
@@ -314,6 +319,7 @@ def write_field_bytes(base: Path, target: Path, payload: bytes) -> Path:
     missing dirs through the pinned descriptor; the write and rename stay in
     that directory inode, closing the check/write TOCTOU (#460).
     """
+    import tempfile
     if _DIR_FD_OPEN and _DIR_FD_REPLACE:
         return _write_atomic_dirfd(
             base, target, payload, sync=_no_sync, skip_dir_fsync=True
@@ -609,28 +615,76 @@ def safe_relative_path(
         project = root.resolve()
         if scoped:
             _read_cache_set(("root_resolved", str(root)), project)
+    project_s = str(project)
+    parts = rel.parts
     if reject_symlinks:
         require_nonsymlink_kernel_root(root)
         candidate = project
-        for part in rel.parts:
+        missing = False
+        done: list[str] = []
+        for idx, part in enumerate(parts):
+            leaf = idx == len(parts) - 1
+            dir_key = ("dir_safe", project_s, "/".join(done + [part])) if scoped else None
+            if not leaf and dir_key is not None and _read_cache_get(dir_key, False):
+                candidate = candidate / part
+                done.append(part)
+                continue
             candidate = candidate / part
             try:
                 info = os.lstat(candidate)
             except FileNotFoundError:
+                missing = True
                 break
             if stat.S_ISLNK(info.st_mode):
                 die(
                     f"unsafe {label} {text!r}: kernel artifact path contains "
                     f"symlink component {candidate.relative_to(project)}"
                 )
-        if must_exist and not os.path.exists(project / rel):
+            if not leaf and dir_key is not None and stat.S_ISDIR(info.st_mode):
+                _read_cache_set(dir_key, True)
+            done.append(part)
+        if must_exist and missing:
             die(f"missing {label} at {text}")
         resolved = project / rel
     else:
+        candidate = project / rel
+        cur = project
+        missing = False
+        symlink = False
+        done = []
         try:
-            resolved = (project / rel).resolve(strict=must_exist)
-        except FileNotFoundError:
-            die(f"missing {label} at {text}")
+            for idx, part in enumerate(parts):
+                leaf = idx == len(parts) - 1
+                dir_key = ("dir_safe", project_s, "/".join(done + [part])) if scoped else None
+                if not leaf and dir_key is not None and _read_cache_get(dir_key, False):
+                    cur = cur / part
+                    done.append(part)
+                    continue
+                cur = cur / part
+                try:
+                    info = os.lstat(cur)
+                except FileNotFoundError:
+                    missing = True
+                    break
+                if stat.S_ISLNK(info.st_mode):
+                    symlink = True
+                    break
+                if not leaf and dir_key is not None and stat.S_ISDIR(info.st_mode):
+                    _read_cache_set(dir_key, True)
+                done.append(part)
+            if symlink:
+                resolved = candidate.resolve(strict=must_exist)
+            elif missing:
+                if must_exist:
+                    die(f"missing {label} at {text}")
+                resolved = candidate
+            else:
+                resolved = candidate
+        except OSError:
+            try:
+                resolved = candidate.resolve(strict=must_exist)
+            except FileNotFoundError:
+                die(f"missing {label} at {text}")
     try:
         resolved.relative_to(project)
     except ValueError:

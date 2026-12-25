@@ -2,13 +2,9 @@
 from __future__ import annotations
 
 import errno
-import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
-
-from of.redact import redact_text
 
 WARNING_MESSAGE_MAX_CHARS = 400
 _JSON_EVENTS = False
@@ -26,11 +22,15 @@ def json_events_enabled() -> bool:
 def emit_event(event: str, **fields: Any) -> None:
     if not json_events_enabled():
         return
+    import json
+
     payload = {"event": event, **fields}
     print(json.dumps(payload, sort_keys=True), file=sys.stderr, flush=True)
 
 
 def bounded_warning_message(text: str) -> str:
+    from of.redact import redact_text
+
     message = " ".join(str(text).split())
     home = str(Path.home())
     if home and home != "/":

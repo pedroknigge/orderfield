@@ -4,11 +4,9 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import time
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
 
 from of.field import (
     ActiveField,
@@ -33,10 +31,9 @@ from of.field import (
     utc_now,
     using_field_home,
 )
-from of.learn import learning_kind
-from of.receipt import EvidenceReceipt
-from of.wal import FieldWal, dump_json, field_generation
+from of.wal import FieldWal, dump_json, field_generation, read_cache_get, read_cache_set, read_scope_active
 
+_CACHE_MISSING = object()
 RETENTION_DAYS = 30
 RETENTION_SECONDS = RETENTION_DAYS * 24 * 3600
 # Non-risky ephemeral (logs/spawns/prompts/ingest/spec-log/archives/
@@ -94,29 +91,39 @@ def format_bytes(n: int) -> str:
 def directory_bytes(path: Path) -> int:
     if path.is_symlink() or not path.exists():
         return 0
+    key = None
+    if read_scope_active():
+        key = ("directory_bytes", str(path))
+        cached = read_cache_get(key, _CACHE_MISSING)
+        if cached is not _CACHE_MISSING:
+            return int(cached)
     if path.is_file():
         try:
-            return int(path.stat().st_size)
+            total = int(path.stat().st_size)
         except OSError:
-            return 0
-    total = 0
-    try:
-        for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
-            dirnames[:] = [
-                d
-                for d in dirnames
-                if not os.path.islink(os.path.join(dirpath, d))
-            ]
-            for name in filenames:
-                fp = os.path.join(dirpath, name)
-                try:
-                    if os.path.islink(fp):
-                        continue
-                    total += os.path.getsize(fp)
-                except OSError:
-                    continue
-    except OSError:
+            total = 0
+        if key is not None:
+            read_cache_set(key, total)
         return total
+    def sum_dir(cur: str) -> int:
+        subtotal = 0
+        try:
+            with os.scandir(cur) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            subtotal += sum_dir(entry.path)
+                        elif not entry.is_symlink():
+                            subtotal += int(entry.stat(follow_symlinks=False).st_size)
+                    except OSError:
+                        continue
+        except OSError:
+            return subtotal
+        return subtotal
+
+    total = sum_dir(str(path))
+    if key is not None:
+        read_cache_set(key, total)
     return total
 
 
@@ -149,6 +156,7 @@ def residual_still_useful(
 
 
 def learning_applicable(item: dict[str, Any], order: dict[str, Any]) -> tuple[bool, str]:
+    from of.learn import learning_kind
     from of.regime import closed_phases
     if learning_kind(item) == "protocol":
         return True, "protocol"
@@ -659,6 +667,7 @@ class EvidenceStore:
         ``valid_done`` = parsed, no ``.invalid.txt`` sibling, ``status=done``:
         collect already gated its receipts, so they are accepted evidence.
         """
+        from of.receipt import EvidenceReceipt
         waves = home / "waves"
         if not waves.is_dir() or waves.is_symlink():
             return []
@@ -693,6 +702,7 @@ class EvidenceStore:
     @staticmethod
     def _receipt_files(root: Path, home: Path, rel: str) -> set[Path]:
         """A receipt, its source, and the scratch inputs its command ran (#363)."""
+        from of.receipt import EvidenceReceipt
         project = root.resolve()
         receipt = (project / rel).resolve()
         loaded = EvidenceReceipt.load_receipt(receipt) or {}
@@ -831,6 +841,7 @@ class ReceiptInputs:
         residual cites, whose input was hashed. ``of close`` refuses it. A
         pre-#363 command path is named, not blocking: nothing could keep it.
         """
+        from of.receipt import EvidenceReceipt
         from of.spec import load_requirements
 
         gates: dict[str, bool] = {}
@@ -1470,6 +1481,7 @@ def plan_field_retention(
 
 
 def _safe_unlink(path: Path) -> None:
+    import shutil
     if path.is_symlink() or not path.exists():
         return
     if path.is_dir():
@@ -1737,6 +1749,7 @@ class ClosedFieldArchive:
         *,
         dry_run: bool = False,
     ) -> str:
+        import shutil
         fid = require_field_id(field_id)
         match: tuple[str, Path, dict[str, Any]] | None = None
         for hid, home, order in list_field_homes(root):

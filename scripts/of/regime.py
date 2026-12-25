@@ -7,9 +7,17 @@ import re
 import shlex
 import shutil
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from of.timeutil import sha256_text
+from of.constants import (
+    WAVE_BLOCK_DRIFT,
+    WAVE_BLOCK_IN_FLIGHT,
+    WAVE_BLOCK_NO_BLOCKED_REV,
+    WAVE_BLOCK_NOT_INTEGRATED,
+    WAVE_BLOCK_REV_NOT_BUMPED,
+    WAVE_BLOCK_REVIEW,
+)
 from of.field import (
     PHASES,
     _read_json_object,
@@ -3555,12 +3563,12 @@ class WaveBlock:
     """Why next-wave refuses, as codes: `next` maps them to its action, so
     the read side and the mutator share one predicate and cannot loop."""
 
-    IN_FLIGHT = "in_flight"
-    NOT_INTEGRATED = "not_integrated"
-    DRIFT = "report_drift"
-    NO_BLOCKED_REV = "no_blocked_rev"
-    REV_NOT_BUMPED = "rev_not_bumped"
-    REVIEW = "review_pack"
+    IN_FLIGHT = WAVE_BLOCK_IN_FLIGHT
+    NOT_INTEGRATED = WAVE_BLOCK_NOT_INTEGRATED
+    DRIFT = WAVE_BLOCK_DRIFT
+    NO_BLOCKED_REV = WAVE_BLOCK_NO_BLOCKED_REV
+    REV_NOT_BUMPED = WAVE_BLOCK_REV_NOT_BUMPED
+    REVIEW = WAVE_BLOCK_REVIEW
 
 
 def wave_transition_blockers(

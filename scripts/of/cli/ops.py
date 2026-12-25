@@ -5,42 +5,14 @@ status/resume/doctor owner. Public CLI and `import of` names unchanged.
 """
 from __future__ import annotations
 
-import argparse
 import contextlib
 import json
 import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
 
-from of_adapters import (
-    DEFAULT_TRUST_PROFILE,
-    WriteFloor,
-    HARNESS_PROMISES,
-    KERNEL_VERIFIES,
-    TRUST_ENV,
-    TRUST_PROFILES,
-    AdapterDetect,
-    AdapterHints,
-    OperatorAction,
-    HostMcp,
-    SpawnAdapterMissing,
-    detect_adapters,
-    pick_adapter,
-    session_harness,
-)
 
-from of.doctor import DoctorSkew
-from of.learn import (
-    forget_learning,
-    format_list_continuation,
-    list_learnings,
-    page_listed,
-    promote_learning,
-    resume_learnings,
-    save_learning,
-)
 from of.roster import bind_active_field, print_field_roster
 from of.retain import (
     AuditPressure,
@@ -53,6 +25,15 @@ from of.retain import (
     print_retention_plan,
     record_keep_field,
     write_gc_stamp,
+)
+from of.constants import (
+    PACKET_REV_STALE_ACTION,
+    WAVE_BLOCK_DRIFT,
+    WAVE_BLOCK_IN_FLIGHT,
+    WAVE_BLOCK_NO_BLOCKED_REV,
+    WAVE_BLOCK_NOT_INTEGRATED,
+    WAVE_BLOCK_REV_NOT_BUMPED,
+    WAVE_BLOCK_REVIEW,
 )
 from of.field import (
     CHECKPOINT_MAX_CHARS,
@@ -125,57 +106,9 @@ from of.field import (
     worktree_path_inside_project,
     writable_status,
 )
-from of.migrations import (
-    apply_field_migrations,
-    plan_field_migrations,
-    print_migration_catalog,
-    print_migration_plan,
-)
 
-from of.spec import (
-    is_active_requirement,
-    load_requirements,
-    requirement_close_ok,
-    requirement_counts,
-    spec_bytes_hash,
-)
 
-from of.pack import (
-    PacketRevStale,
-    canonical_packet_rel,
-    canonical_residual_rel,
-    complete_stale_wave_recoverable,
-    completed_children,
-    in_flight_children,
-    load_packet,
-    owned_path_presence,
-    packed_children,
-    packet_owns_paths,
-    packet_residual_file,
-    require_child_id,
-    scratch_nonempty,
-    stale_packet_ids,
-    truncate_slice,
-    try_load_packet_residual,
-    validate_packet,
-    validate_residual,
-)
 
-from of.regime import (
-    IntegrationDigest,
-    WaveBlock,
-    PlanCoverage,
-    existing_integration_report,
-    partial_apply_recovery_allowed,
-    wave_transition_blockers,
-    PlanDocSync,
-    PlanIngress,
-    closed_phases,
-    done_when_closed,
-    done_when_for,
-    mission_done_when,
-    phase_done_when,
-)
 
 
 def print_learnings(
@@ -185,6 +118,7 @@ def print_learnings(
     show_all: bool = True,
     cursor: str = "",
 ) -> dict[str, Any]:
+    from of.learn import format_list_continuation, page_listed
     rows: list[tuple[str, dict[str, Any]]] = []
     for kind in ("protocol", "field"):
         for item in grouped.get(kind) or []:
@@ -244,6 +178,7 @@ def _print_check_rows(rows: list[dict[str, Any]]) -> None:
 
 
 def cmd_learn(args: argparse.Namespace) -> None:
+    from of.learn import forget_learning, list_learnings, promote_learning, save_learning
     root = find_root()
     has_order = order_path(root).is_file()
     order = load_order(root) if has_order else None
@@ -437,32 +372,192 @@ def unarchived_closed_fields(root: Path) -> list[str]:
 
 
 DOCTOR_ADAPTER_PROBE_TIMEOUT_S = 0.25
+_VERSION_CACHE_TTL_S = 86400.0
+_NEGATIVE_CACHE_TTL_S = 600.0
 
 
-def _doctor_adapter_version(bin_path: str) -> str:
-    """Bounded best-effort adapter --version for doctor's local path."""
-    import subprocess
+def _adapter_version_cache_path() -> Path:
+    return Path.home() / ".cache" / "orderfield" / "adapter-versions.json"
 
+
+def _adapter_probe_key(bin_path: str):
+    try:
+        info = os.stat(bin_path)
+    except OSError:
+        return None
+    return f"{bin_path}|{info.st_mtime_ns}|{info.st_ctime_ns}|{info.st_size}"
+
+
+def _load_adapter_version_cache() -> dict:
+    path = _adapter_version_cache_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    items = data.get("items") if isinstance(data, dict) else None
+    return items if isinstance(items, dict) else {}
+
+
+def _cache_lookup(items: dict, key: str | None):
+    if key is None:
+        return None
+    raw = items.get(key)
+    value = at = None
+    if isinstance(raw, dict):
+        value, at = raw.get("value"), raw.get("at")
+    elif isinstance(raw, str):
+        value = raw
+    if not isinstance(value, str) or not value:
+        return None
+    ttl = _NEGATIVE_CACHE_TTL_S if value == "-" else _VERSION_CACHE_TTL_S
+    if at is not None:
+        try:
+            if time.time() - float(at) > ttl:
+                return None
+        except (TypeError, ValueError):
+            return None
+    return value
+
+
+def _save_adapter_versions(updates: dict) -> None:
+    if not updates:
+        return
+    path = _adapter_version_cache_path()
+    items = _load_adapter_version_cache()
+    now = time.time()
+    for key, value in updates.items():
+        items[key] = {"value": value, "at": now}
+    if len(items) > 64:
+        items = dict(list(items.items())[-64:])
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"v": 1, "items": items}), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        return
+
+
+def _probe_line(text: str):
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    line = raw.splitlines()[0].strip()
+    if not line or "unknown" in line.lower():
+        return None
     from of.redact import redact_text
 
-    for flag in ("--version", "-v"):
+    return redact_text(line)[:80]
+
+
+def _start_adapter_probes(detected: dict) -> dict:
+    """Start best-effort --version probes concurrently (no thread pool)."""
+    import subprocess
+
+    cache = _load_adapter_version_cache()
+    state = {
+        "pending": {},
+        "results": {},
+        "updates": {},
+        "deadline": time.monotonic() + DOCTOR_ADAPTER_PROBE_TIMEOUT_S,
+    }
+    for name, bin_path in detected.items():
+        if not bin_path:
+            state["results"][name] = "-"
+            continue
+        if not os.path.isabs(str(bin_path)):
+            import shutil
+
+            bin_path = shutil.which(str(bin_path)) or str(bin_path)
+        key = _adapter_probe_key(bin_path)
+        cached = _cache_lookup(cache, key)
+        if cached is not None:
+            state["results"][name] = cached
+            continue
         try:
-            proc = subprocess.run(
-                [bin_path, flag],
-                capture_output=True,
+            proc = subprocess.Popen(
+                [bin_path, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
                 text=True,
-                timeout=DOCTOR_ADAPTER_PROBE_TIMEOUT_S,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except OSError:
+            state["results"][name] = "-"
+            state["updates"][key] = "-"
             continue
-        text = (proc.stdout or proc.stderr or "").strip()
-        if not text:
+        state["pending"][name] = (proc, key, bin_path)
+    return state
+
+
+def _finish_adapter_probes(state: dict) -> dict:
+    import subprocess
+
+    pending = state["pending"]
+    deadline = state["deadline"]
+    results = state["results"]
+    updates = state["updates"]
+    leftovers = []
+    for name, (proc, key, bin_path) in pending.items():
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            out, err = proc.communicate(timeout=remaining)
+            value = _probe_line(out or err)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.communicate(timeout=0.1)
+            except Exception:
+                pass
+            results[name] = "-"
+            if key:
+                updates[key] = "-"
             continue
-        line = text.splitlines()[0].strip()
-        if not line or "unknown" in line.lower():
-            continue
-        return redact_text(line)[:80]
-    return "-"
+        except OSError:
+            value = None
+        if value is not None:
+            results[name] = value
+            if key:
+                updates[key] = value
+        else:
+            leftovers.append((name, key, bin_path))
+    if leftovers:
+        deadline2 = time.monotonic() + DOCTOR_ADAPTER_PROBE_TIMEOUT_S
+        procs = {}
+        for name, key, bin_path in leftovers:
+            try:
+                procs[name] = (
+                    subprocess.Popen(
+                        [bin_path, "-v"],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        stdin=subprocess.DEVNULL,
+                        text=True,
+                    ),
+                    key,
+                )
+            except OSError:
+                results[name] = "-"
+        for name, (proc, key) in procs.items():
+            try:
+                out, err = proc.communicate(
+                    timeout=max(0.0, deadline2 - time.monotonic())
+                )
+                value = _probe_line(out or err)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.communicate(timeout=0.1)
+                except Exception:
+                    pass
+                value = None
+            except OSError:
+                value = None
+            results[name] = value if value is not None else "-"
+            if key:
+                updates[key] = results[name]
+    _save_adapter_versions(updates)
+    return results
 
 
 def _read_scoped(fn: Any) -> Any:
@@ -485,8 +580,9 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     """Local prereqs. PATH presence is not auth, credentials, session authority, or readiness."""
     # Doctor-only weight stays off the every-invocation import path
     # (repo_metrics pulls asyncio; model_catalog pulls its sheet).
-    import contextvars
-    from concurrent.futures import ThreadPoolExecutor
+    from of.regime import PlanCoverage, PlanDocSync, PlanIngress
+    from of.doctor import DoctorSkew
+    from of_adapters import AdapterDetect, AdapterHints, DEFAULT_TRUST_PROFILE, HARNESS_PROMISES, HostMcp, KERNEL_VERIFIES, OperatorAction, SpawnAdapterMissing, TRUST_ENV, TRUST_PROFILES, WriteFloor, detect_adapters, pick_adapter, session_harness
 
     from of.host_ram import AgentBand, HostRam
     from of.model_catalog import ModelCatalog
@@ -525,33 +621,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
 
     homes = list_field_homes(root)
     detected = detect_adapters()
-    pool = ThreadPoolExecutor(
-        max_workers=max(4, sum(1 for p in detected.values() if p) + 4)
-    )
-
-    def _bg(fn: Any, *call_args: Any) -> Any:
-        # Pool threads do not inherit the bound field_home contextvar.
-        ctx = contextvars.copy_context()
-        return pool.submit(ctx.run, fn, *call_args)
-
-    f_field = _bg(DoctorSkew.field, root)
-    f_open = _bg(DoctorSkew.open_siblings, root)
-    f_audit = (
-        _bg(AuditPressure.doctor_lines, root)
-        if has_order or homes
-        else None
-    )
-    f_docs = _bg(PlanDocSync.doctor_lines, root) if has_order else None
-    f_cover = _bg(PlanCoverage.doctor_lines, root) if has_order else None
-    f_fid = _bg(PlanIngress.doctor_lines, root) if has_order else None
-    f_wt = _bg(DoctorSkew.worktrees, root) if has_order else None
-    f_ob = _bg(DoctorSkew.over_budget, root) if has_order else None
-    f_probes = {
-        name: _bg(_doctor_adapter_version, found)
-        for name, found in detected.items()
-        if found
-    }
-    f_session = _bg(session_harness)
+    probe_state = _start_adapter_probes(detected)
 
     print("field")
     drift: list[str] = []
@@ -584,39 +654,39 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     else:
         print("  path          -  missing (of init --mission '...')")
         print("  scratch       -  missing")
-    skew_lines, field_skew = f_field.result()
+    skew_lines, field_skew = DoctorSkew.field(root)
     for line in skew_lines:
         print(line)
     if field_skew:
         failed = True
-    _, open_warn = f_open.result()
+    _, open_warn = DoctorSkew.open_siblings(root)
     for fid in unarchived_closed_fields(root):
         print(
             f"  unarchived    {fid}  closed, not archived  "
             f"next: of gc --archive-field {fid}"
         )
     audit_warn = False
-    if f_audit is not None:
-        audit_lines, audit_warn = f_audit.result()
+    if has_order or homes:
+        audit_lines, audit_warn = AuditPressure.doctor_lines(root)
         for line in audit_lines:
             print(line)
     docs_warn = False
     cover_warn = False
     fid_warn = False
-    if f_docs is not None and f_cover is not None and f_fid is not None:
-        docs_lines, docs_warn = f_docs.result()
+    if has_order:
+        docs_lines, docs_warn = PlanDocSync.doctor_lines(root)
         for line in docs_lines:
             print(line)
-        cover_lines, cover_warn = f_cover.result()
+        cover_lines, cover_warn = PlanCoverage.doctor_lines(root)
         for line in cover_lines:
             print(line)
-        fid_lines, fid_warn = f_fid.result()
+        fid_lines, fid_warn = PlanIngress.doctor_lines(root)
         for line in fid_lines:
             print(line)
-    wt_lines, wt_warn = f_wt.result() if f_wt is not None else ([], False)
+    wt_lines, wt_warn = DoctorSkew.worktrees(root) if has_order else ([], False)
     for line in wt_lines:
         print(line)
-    ob_lines, ob_warn = f_ob.result() if f_ob is not None else ([], False)
+    ob_lines, ob_warn = DoctorSkew.over_budget(root) if has_order else ([], False)
     for line in ob_lines:
         print(line)
 
@@ -645,15 +715,16 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     if lock["status"] in {"not-writable"}:
         failed = True
 
-    session = f_session.result()
+    session = session_harness()
     picked = pick_adapter(None, None, session)
+    versions = _finish_adapter_probes(probe_state)
     print("adapters  (PATH is not auth, credentials, or session authority; not readiness)")
     for row in AdapterDetect.inventory(detected, picked):
         found = detected.get(str(row["name"]))
         if found:
             print(
                 AdapterDetect.doctor_line(
-                    row, version=f_probes[str(row["name"])].result()
+                    row, version=versions.get(str(row["name"]), "-")
                 )
             )
         else:
@@ -698,7 +769,6 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     print("headroom")
     print("  read of models --headroom --json before fan-out "
           "(smallest-window margin, earliest reset; sin dato never blocks)")
-    pool.shutdown(wait=True)
     if online:
         from of.repo_metrics import repo_report
 
@@ -776,6 +846,7 @@ def _refuse_unmigrated_drift(root: Path, actions: list[dict]) -> None:
 
 def cmd_migrate(args: argparse.Namespace) -> None:
     """Versioned artifact rewrite. Does not invent telemetry or rename SLAVE.md."""
+    from of.migrations import apply_field_migrations, plan_field_migrations, print_migration_catalog, print_migration_plan
     refuse_child_forge("of migrate")
     if getattr(args, "list", False):
         print_migration_catalog()
@@ -840,6 +911,7 @@ def cmd_worktree(args: argparse.Namespace) -> None:
 
 
 def cmd_worktree_add(args: argparse.Namespace) -> None:
+    from of.pack import require_child_id
     root = find_root()
     if git_repo_root(root) is None:
         die("of worktree requires a git repository; it is not a process manager")
@@ -922,6 +994,7 @@ def _land_kept(dest: Path, child_id: str, why: str) -> None:
 
 
 def cmd_worktree_land(args: argparse.Namespace) -> None:
+    from of.pack import require_child_id
     root = find_root()
     if git_repo_root(root) is None:
         die("of worktree requires a git repository; it is not a process manager")
@@ -1019,6 +1092,7 @@ def _worktree_unlanded(dest: Path, recorded: dict) -> bool:
 
 
 def cmd_worktree_remove(args: argparse.Namespace) -> None:
+    from of.pack import require_child_id
     root = find_root()
     child_id = require_child_id(args.child_id)
     records = load_worktrees(root)
@@ -1087,6 +1161,7 @@ def cmd_worktree_remove(args: argparse.Namespace) -> None:
 
 
 def cmd_worktree_list(args: argparse.Namespace) -> None:
+    from of.learn import format_list_continuation, page_listed
     root = find_root()
     records = load_worktrees(root)
     trees = records.get("trees") or {}
@@ -1280,6 +1355,7 @@ class InFlightSignal:
 
     @staticmethod
     def child_row(root: Path, pkt: dict[str, Any], verdict: str) -> dict[str, Any]:
+        from of.pack import scratch_nonempty
         cid = str(pkt.get("child_id") or "?")
         row: dict[str, Any] = {
             "child_id": cid,
@@ -1416,6 +1492,7 @@ class ObservationPack:
         *,
         key_width: int = 8,
     ) -> list[str]:
+        from of.pack import packet_residual_file
         try:
             path = packet_residual_file(root, packet)
         except SystemExit:
@@ -1504,8 +1581,39 @@ class DriveAfterIntegrate:
         order: dict[str, Any],
         state: dict[str, Any],
         wave: int,
+        packets: list[dict[str, Any]] | None = None,
     ) -> str:
         """Compose wave-end review with idle settle. Lazy import."""
+        consent = str(order.get("evaluator_consent") or "").strip().lower()
+        review_children = True
+        if packets is not None:
+            review_children = any(
+                str(p.get("role") or "") in ("adversary", "verifier")
+                for p in packets
+            )
+        may_due = False
+        if action in ("collect", "integrate", "pack"):
+            if consent == "yes":
+                may_due = True
+            elif consent != "no":
+                try:
+                    from of.spec import ContractSurface
+
+                    may_due = bool(ContractSurface.mission_large(root))
+                except Exception:
+                    may_due = True
+        may_block = False
+        if action == "next-wave" and consent not in ("yes", "no") and not order.get(
+            "spec_closed"
+        ):
+            try:
+                from of.spec import ContractSurface
+
+                may_block = bool(ContractSurface.mission_large(root))
+            except Exception:
+                may_block = True
+        if not review_children and not may_due and not may_block:
+            return action
         from of.cli.spec_cmd import EvaluatorPacket
 
         return EvaluatorPacket.gate_action(action, root, order, state, int(wave))
@@ -1594,6 +1702,7 @@ class ActivityReport:
 
     @staticmethod
     def contract(root: Path, flying: list[dict[str, Any]]) -> dict[str, int]:
+        from of.spec import is_active_requirement, load_requirements, requirement_close_ok, requirement_counts
         data = load_requirements(root)
         counts = requirement_counts(data)
         items = [
@@ -1958,6 +2067,7 @@ class StatusReport:
         Not a budget, score, or ledger. Omit rows when the harness reported
         no usage; never invent tokens or a model.
         """
+        from of.pack import try_load_packet_residual
         rows: list[dict[str, Any]] = []
         for pkt in packets:
             if not isinstance(pkt, dict):
@@ -1994,6 +2104,8 @@ class StatusReport:
         now: float | None = None,
         silence_after: float | None = None,
     ) -> dict[str, Any]:
+        from of.regime import done_when_closed
+        from of.spec import load_requirements, requirement_counts, spec_bytes_hash
         from of.field import ActiveField
         from of.host_ram import AgentBand
 
@@ -2050,6 +2162,7 @@ class StatusReport:
         now: float | None = None,
         silence_after: float | None = None,
     ) -> dict[str, Any]:
+        from of.pack import in_flight_children, packed_children
         order = load_order(root)
         state = load_state(root)
         wave = int(state.get("wave") or 1)
@@ -2257,6 +2370,7 @@ class HandoffReport:
         wave: int,
         verdict: str,
     ) -> dict[str, Any]:
+        from of.pack import canonical_packet_rel, canonical_residual_rel, scratch_nonempty, truncate_slice
         cid = str(pkt.get("child_id") or "?")
         residual_path = str(
             pkt.get("residual_path") or canonical_residual_rel(wave, cid)
@@ -2326,6 +2440,7 @@ class HandoffReport:
         now: float | None = None,
         silence_after: float | None = None,
     ) -> dict[str, Any]:
+        from of.pack import completed_children, in_flight_children, packed_children
         order = load_order(root)
         state = load_state(root)
         wave = int(state.get("wave") or 1)
@@ -2502,6 +2617,11 @@ class HandoffReport:
 
 @_read_scoped
 def cmd_status(args: argparse.Namespace) -> None:
+    from of.pack import completed_children, in_flight_children, packed_children
+    from of.regime import closed_phases, done_when_closed, done_when_for, mission_done_when, phase_done_when
+    from of.spec import load_requirements, requirement_counts, spec_bytes_hash
+    from of.learn import list_learnings
+    from of_adapters import AdapterHints, detect_adapters, session_harness
     machine = bool(getattr(args, "status_json", False))
     silence_after = ActivityReport.silence_after(getattr(args, "silence_after", None))
     root = find_root()
@@ -2681,6 +2801,7 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 
 def cmd_detect(args: argparse.Namespace) -> None:
+    from of_adapters import AdapterDetect, detect_adapters, pick_adapter, session_harness
     detected = detect_adapters()
     session = session_harness()
     picked = pick_adapter(None, session=session)
@@ -2691,6 +2812,7 @@ def cmd_detect(args: argparse.Namespace) -> None:
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
+    from of.pack import validate_packet, validate_residual
     path = Path(args.file)
     if getattr(args, "packet", None):
         validate_against_packet(Path(args.packet), path)
@@ -2729,6 +2851,7 @@ def validate_against_packet(packet_path: Path, residual: Path) -> None:
     CloseEvidence, OwnedWrite, receipts, ScopeWrite). A child self-checks
     here before exit; exit 2 + the same reasons collect would print.
     """
+    from of.pack import load_packet
     root = find_root()
     packet = load_packet(packet_path)
     if not residual.is_file():
@@ -2782,7 +2905,7 @@ class ProtocolCompiler:
             "escalate_up blocked spawn: patch ORDER (of patch --constraints/--done-when/--phase) "
             "so rev > spawn_blocked_at_rev, then run of next-wave"
         ),
-        PacketRevStale.ACTION: (
+        PACKET_REV_STALE_ACTION: (
             "packets are stale against ORDER.rev; clear each via targets[*].argv "
             "(of unpack --force --child-id <id>)"
         ),
@@ -2871,7 +2994,7 @@ class NextPlan:
         "pack": "no_packets",
         "closed": "close_verified",
         "integrate --recompute": "report_digest_drift",
-        PacketRevStale.ACTION: "packet_rev_stale",
+        PACKET_REV_STALE_ACTION: "packet_rev_stale",
         EscalateUnblock.ACTION: "escalate_up",
         "handoff": ChildState.EXPIRED,
     }
@@ -2898,12 +3021,12 @@ class NextPlan:
 
     # The refusal `of next-wave` would print, mapped to the verb that clears it.
     WAVE_BLOCK_ACTION = (
-        (WaveBlock.IN_FLIGHT, PacketRevStale.ACTION),
-        (WaveBlock.NOT_INTEGRATED, CollectReady.ACTION),
-        (WaveBlock.DRIFT, "integrate --recompute"),
-        (WaveBlock.REV_NOT_BUMPED, EscalateUnblock.ACTION),
-        (WaveBlock.NO_BLOCKED_REV, EscalateUnblock.ACTION),
-        (WaveBlock.REVIEW, "hold"),
+        (WAVE_BLOCK_IN_FLIGHT, PACKET_REV_STALE_ACTION),
+        (WAVE_BLOCK_NOT_INTEGRATED, CollectReady.ACTION),
+        (WAVE_BLOCK_DRIFT, "integrate --recompute"),
+        (WAVE_BLOCK_REV_NOT_BUMPED, EscalateUnblock.ACTION),
+        (WAVE_BLOCK_NO_BLOCKED_REV, EscalateUnblock.ACTION),
+        (WAVE_BLOCK_REVIEW, "hold"),
     )
 
     @staticmethod
@@ -2914,11 +3037,12 @@ class NextPlan:
         mutator still counts (e.g. never spawned before escalate_up blocked
         spawn): unpack --force is the only verb that clears them.
         """
+        from of.regime import wave_transition_blockers
         codes = {code for code, _msg in wave_transition_blockers(root, order, state)}
         for code, action in NextPlan.WAVE_BLOCK_ACTION:
             if code in codes:
-                if code == WaveBlock.DRIFT and NextPlan.recompute_refused(root, order, state):
-                    return PacketRevStale.ACTION
+                if code == WAVE_BLOCK_DRIFT and NextPlan.recompute_refused(root, order, state):
+                    return PACKET_REV_STALE_ACTION
                 return action
         return "next-wave"
 
@@ -2926,6 +3050,8 @@ class NextPlan:
     def recompute_refused(root: Path, order: dict[str, Any], state: dict[str, Any]) -> bool:
         """`of integrate --recompute` would die on stale packets (same test as
         cmd_integrate): they can never land, so unpack is the way out."""
+        from of.pack import complete_stale_wave_recoverable, packed_children, stale_packet_ids
+        from of.regime import existing_integration_report, partial_apply_recovery_allowed
         wave = int(state.get("wave") or 1)
         packets = packed_children(root, wave)
         if not stale_packet_ids(packets, order):
@@ -2981,7 +3107,7 @@ class NextPlan:
         homes: list[Any] | None = None,
         now: float | None = None,
     ) -> dict[str, Any]:
-        from of.cli.spec_cmd import CloseProof, EvaluatorPacket
+        from of.pack import PacketRevStale, packed_children, stale_packet_ids
         from of.field import FIELD_ID_RE, FieldWal, field_is_open
 
         clock = now if now is not None else time.time()
@@ -2993,8 +3119,13 @@ class NextPlan:
         fid = str(order.get("id") or "")
         fa = ["--field", fid] if open_n > 1 and FIELD_ID_RE.match(fid) else []
         drift = FieldWal.drift(root)
-        problems = CloseProof.verify(root) if order.get("spec_closed") else []
-        closed = bool(order.get("spec_closed")) and problems in ([], [CloseProof.LEGACY])
+        problems = []
+        closed = False
+        if order.get("spec_closed"):
+            from of.cli.spec_cmd import CloseProof
+
+            problems = CloseProof.verify(root)
+            closed = problems in ([], [CloseProof.LEGACY])
         rows = [] if closed else [ChildState.of(root, p, now=clock) for p in packets]
         by_id = {str(p.get("child_id") or "?"): p for p in packets}
         waiting = [r for r in rows if r["state"] not in ChildState.SETTLED_OK]
@@ -3006,12 +3137,18 @@ class NextPlan:
             action = NextPlan.CLOSE_UNPROVEN
         else:
             integrated = field_is_file(wave_dir(wave, root) / "report.json")
+            if integrated:
+                from of.regime import IntegrationDigest
+
+                covering = IntegrationDigest.covers(root, state)
+            else:
+                covering = True
             action = next_legal_action(
                 state,
                 flying,
                 packets,
                 integrated=integrated,
-                covering=(not integrated) or IntegrationDigest.covers(root, state),
+                covering=covering,
                 stale=bool(packets)
                 and len(stale_packet_ids(packets, order)) == len(packets),
                 children_stale=ChildState.EXPIRED in states,
@@ -3024,7 +3161,7 @@ class NextPlan:
             )
             if action == "next-wave":
                 action = NextPlan.wave_gate(root, order, state)
-            action = DriveAfterIntegrate.gate(action, root, order, state, wave)
+            action = DriveAfterIntegrate.gate(action, root, order, state, wave, packets)
         reason = NextPlan.WAVE_REASON.get(action, action.replace(" ", "_"))
         lines: list[str] | None = None
         if action == NextPlan.RESTORE:
@@ -3061,24 +3198,45 @@ class NextPlan:
                 lines = EscalateUnblock.next_lines(root, state, flying)
             elif ChildState.OVER in states:
                 reason, lines = ChildState.OVER, LiveQuietStuck.next_lines()
-            elif EvaluatorPacket.refused(root, state, wave):
-                reason = "evaluator_refused"
-            elif EvaluatorPacket.review_due_hold(root, order, state):
-                reason = "review_pack"
-                lines = ["HOLD", EvaluatorPacket.SPEAK_HOLD]
             else:
-                reason = "in_flight"
-                for code, why in NextPlan.HOLD_WAIT:
-                    if code in states:
-                        reason = code
-                        lines = ["HOLD", f"{NextPlan.HOLD_GENERIC}; {why}"]
-                        break
-                if lines is None and ChildState.QUOTA in states:
-                    reason = ChildState.QUOTA
-                    lines = QuotaExhausted.next_lines()
+                consent = str(order.get("evaluator_consent") or "").strip().lower()
+                has_review = any(
+                    str(p.get("role") or "") in ("adversary", "verifier")
+                    for p in packets
+                )
+                may_hold = False
+                if consent not in ("yes", "no"):
+                    try:
+                        from of.spec import ContractSurface
+
+                        may_hold = bool(ContractSurface.mission_large(root))
+                    except Exception:
+                        may_hold = True
+                if has_review or may_hold:
+                    from of.cli.spec_cmd import EvaluatorPacket
+
+                    if EvaluatorPacket.refused(root, state, wave):
+                        reason = "evaluator_refused"
+                    elif EvaluatorPacket.review_due_hold(root, order, state):
+                        reason = "review_pack"
+                        lines = ["HOLD", EvaluatorPacket.SPEAK_HOLD]
+                    else:
+                        reason = None
+                else:
+                    reason = None
+                if reason is None:
+                    reason = "in_flight"
+                    for code, why in NextPlan.HOLD_WAIT:
+                        if code in states:
+                            reason = code
+                            lines = ["HOLD", f"{NextPlan.HOLD_GENERIC}; {why}"]
+                            break
+                    if lines is None and ChildState.QUOTA in states:
+                        reason = ChildState.QUOTA
+                        lines = QuotaExhausted.next_lines()
         if lines is None:
             lines = resume_next_lines(action, root=root, flying=flying, state=state)
-        if action == PacketRevStale.ACTION:
+        if action == PACKET_REV_STALE_ACTION:
             # No waiting row: the stale packets that keep recompute refused.
             stale = set(stale_packet_ids(packets, order))
             targets = [
@@ -3159,6 +3317,7 @@ def resume_next_lines(
     flying: list[Any] | None = None,
     state: dict[str, Any] | None = None,
 ) -> list[str]:
+    from of.pack import PacketRevStale
     if (
         action == DeadStartedOnly.ACTION
         and root is not None
@@ -3177,20 +3336,44 @@ def resume_next_lines(
     ):
         return LiveQuietStuck.next_lines()
     if root is not None:
-        from of.cli.spec_cmd import EvaluatorPacket
-
         st = state if state is not None else load_state(root)
         live = WaveRoster.live_wave(st)
-        if action == "hold" and EvaluatorPacket.refused(root, st, live):
-            return ["HOLD", EvaluatorPacket.HOLD_DETAIL]
-        if action == "hold" and EvaluatorPacket.review_due_hold(
-            root, load_order(root), st
-        ):
-            return ["HOLD", EvaluatorPacket.SPEAK_HOLD]
-        if action == "pack":
+        if action in ("hold", "pack"):
             order = load_order(root)
-            if EvaluatorPacket.due(root, order, st, live):
-                return ["PACK", EvaluatorPacket.pack_line(root, order, st, live)]
+            consent = str(order.get("evaluator_consent") or "").strip().lower()
+            has_review = False
+            if action == "hold":
+                try:
+                    pkts = packed_children(root, live)
+                    has_review = any(
+                        str(p.get("role") or "") in ("adversary", "verifier")
+                        for p in pkts
+                    )
+                except Exception:
+                    has_review = True
+            may_review = False
+            if action == "pack" and consent == "yes":
+                may_review = True
+            elif consent not in ("yes", "no"):
+                try:
+                    from of.spec import ContractSurface
+
+                    may_review = bool(ContractSurface.mission_large(root))
+                except Exception:
+                    may_review = True
+            if has_review or may_review:
+                from of.cli.spec_cmd import EvaluatorPacket
+
+                if action == "hold" and EvaluatorPacket.refused(root, st, live):
+                    return ["HOLD", EvaluatorPacket.HOLD_DETAIL]
+                if action == "hold" and EvaluatorPacket.review_due_hold(
+                    root, order, st
+                ):
+                    return ["HOLD", EvaluatorPacket.SPEAK_HOLD]
+                if action == "pack" and EvaluatorPacket.due(
+                    root, order, st, live
+                ):
+                    return ["PACK", EvaluatorPacket.pack_line(root, order, st, live)]
         if action in ("next-wave", "pack") and not (
             action == "next-wave"
             and str(st.get("last_regime") or "") == "escalate_up"
@@ -3212,7 +3395,7 @@ def resume_next_lines(
             "HANDOFF",
             "stale children this wave; of handoff / of spawn on the same packet; do not unpack by default",
         ),
-        PacketRevStale.ACTION: (
+        PACKET_REV_STALE_ACTION: (
             PacketRevStale.LABEL,
             PacketRevStale.DETAIL,
         ),
@@ -3240,6 +3423,7 @@ def resume_next_lines(
 
 
 def print_resume_child_owns(root: Path, packet: dict[str, Any]) -> None:
+    from of.pack import owned_path_presence, packet_owns_paths
     owned = packet.get("owns_requirements") or []
     if owned:
         print("    owns_requirements")
@@ -3258,6 +3442,7 @@ def print_resume_completed(
     completed: list[dict[str, Any]],
     rows: dict[str, dict[str, Any]] | None = None,
 ) -> None:
+    from of.pack import try_load_packet_residual
     if not completed:
         return
     print("completed")
@@ -3284,6 +3469,7 @@ def print_resume_completed(
 
 def parked_reason(root: Path, packet: dict[str, Any]) -> str:
     """Why an in-flight child is parked (Eve-style resumable agent handle)."""
+    from of.pack import scratch_nonempty
     if scratch_nonempty(root, packet):
         return "scratch_active"
     if not SpawnRecord.present(root, packet):
@@ -3309,6 +3495,7 @@ def print_resume_in_flight(
     verdicts: dict[str, str] | None = None,
     rows: dict[str, dict[str, Any]] | None = None,
 ) -> None:
+    from of.pack import scratch_nonempty, truncate_slice
     if not flying:
         return
     print("in_flight")
@@ -3665,6 +3852,8 @@ def _resume_compact_text(
 
 @_read_scoped
 def cmd_resume(args: argparse.Namespace) -> None:
+    from of.pack import completed_children, packed_children
+    from of.learn import resume_learnings
     silence_after = ActivityReport.silence_after(getattr(args, "silence_after", None))
     root = find_root()
     from of.field import (
@@ -3934,6 +4123,7 @@ def pulse_once(
     Child verdicts use spawn metadata and scratch activity only; no repo walk.
     A closed field is terminal: leftover scratch is not ALIVE.
     """
+    from of.pack import load_packet, packet_json_files, truncate_slice
     print(
         f"ORDER {order['id']}  phase={order['phase']}  wave={wave}  "
         f"regime={state.get('last_regime') or '-'}"
@@ -3947,7 +4137,7 @@ def pulse_once(
     pdir = wave_dir(wave, root) / "packets"
     flying: list[tuple[Path, dict[str, Any]]] = []
     if pdir.is_dir():
-        for f in sorted(pdir.glob("*.json")):
+        for f in packet_json_files(pdir):
             pkt = load_packet(f)
             if SpawnRecord.flying(root, pkt):
                 flying.append((f, pkt))
@@ -4042,12 +4232,13 @@ def pulse_once(
 
 
 def _pulse_has_flying(root: Path, order: dict[str, Any], wave: int) -> bool:
+    from of.pack import load_packet, packet_json_files
     if order.get("spec_closed"):
         return False
     pdir = wave_dir(wave, root) / "packets"
     if not pdir.is_dir():
         return False
-    for f in sorted(pdir.glob("*.json")):
+    for f in packet_json_files(pdir):
         if SpawnRecord.flying(root, load_packet(f)):
             return True
     return False
@@ -4135,6 +4326,7 @@ def cmd_pulse(args: argparse.Namespace) -> None:
 
 
 def cmd_checkpoint(args: argparse.Namespace) -> None:
+    from of.pack import in_flight_children
     refuse_child_forge("of checkpoint")
     root = find_root()
     load_order(root)

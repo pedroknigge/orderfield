@@ -6,7 +6,6 @@ import inspect
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 from of.field import (
     PHASES,
@@ -366,17 +365,21 @@ class LearnChecks:
     @staticmethod
     def _script(message: str, payload: dict[str, Any], history: dict) -> str:
         # These functions also run in a consumer repo without Orderfield installed.
+        from of.jsonutil import _json_sig, _wal_call
+
         readers = "\n".join(inspect.getsource(fn) for fn in (
-            _read_json_object, _texts, _payload, _phase_target, _occurrence_identity, _residual_claims,
-            _check_homes, _canonical, _key, matching_observations, _previous_failure, _landed_failure,
+            _wal_call, _json_sig, _read_json_object, _texts, _payload, _phase_target,
+            _occurrence_identity, _residual_claims, _check_homes, _canonical, _key,
+            matching_observations, _previous_failure, _landed_failure,
             _phase_completions_path, _check_failed,
         ))
         return (
             "#!/usr/bin/env python3\n"
             f"HISTORY = {json.dumps(history, sort_keys=True)}\n"
             f"PHASES = {PHASES!r}\n"
-            "import hashlib\nimport json\nimport re\nimport sys\nfrom pathlib import Path\n"
+            "import hashlib\nimport json\nimport os\nimport re\nimport sys\nfrom pathlib import Path\n"
             "from typing import Any\n\n"
+            "_MISSING = object()\n\n"
             f"CLAIM = {payload!r}\nMESSAGE = {message!r}\n\n"
             f"{readers}\n"
             "if __name__ == '__main__':\n"

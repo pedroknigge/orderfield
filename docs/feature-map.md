@@ -64,3 +64,4 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Blind A/B token-diet bench | `of spec` | `tests/test_token_tools.py` |
 | Grok session cut guard | `of resume` | `tests/test_token_tools.py` |
 | Writing standard linter | `of status` | `tests/test_writing_standard.py` |
+| First-principles acceleration (1.13.2) | `of status` | `tests/test_cli_parser.py`; `tests/test_kernel_cli.py`; `tests/test_hotpath_cuts.py`; `tests/test_field_wal.py` |

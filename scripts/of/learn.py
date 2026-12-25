@@ -8,7 +8,6 @@ import sys
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
 
 from of.timeutil import sha256_text
 from of.field import (
