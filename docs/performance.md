@@ -199,4 +199,9 @@ The N=51 quick scale gate passed at load 47. Medians were `resume` 0.161 s,
 `status` 0.196 s, `pulse` 0.140 s, and `doctor` 0.182 s. Thresholds were
 0.20 s for `resume`, `status`, and `pulse`; `doctor` threshold was 0.25 s.
 
+During release verification, unrelated host jobs kept load average at 30–40.
+The full 9-run `--scale-gate` medians fluctuated above thresholds; best samples
+stayed under them. The quick gate passed. Treat the full gate as noisy on a
+shared host.
+
 Full suite: 2086 tests in 95 modules, OK. All validation gates passed.

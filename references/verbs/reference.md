@@ -35,7 +35,7 @@ In-repo lab proof is re-runnable (`of eval --strict --kernel`). External dogfood
 
 - `of spawn --json` / `OF_JSON=1` emits bounded, redacted `spawn_progress` stderr events during wait, before the final `spawn` event. `OF_NOTIFY_CMD` is an opt-in hook (`shlex.split`, no shell, 5s timeout) receiving one bounded, redacted JSON event on stdin. It runs after spawn settle, successful collect, or successful close. Failures warn `notify_failed` without changing exit. It is skipped under `OF_CHILD` / `OF_HANDOFF_CHILD`.
 - WAL unchanged parent blobs hardlink (`os.link`) after a regular non-symlink file check and a matching manifest digest; write + fsync fallback. Chain, HMAC, recovery, materialize, prune unchanged; inode-sharing limits in `docs/audit/invariants.md`.
-- `python3 scripts/run_tests.py --fast` runs the curated 8-module smoke tier (~55 tests, ~3s; default/full unchanged). `scripts/bench_of.py` is the stdlib before/after harness (`--json`, `--quick`, `--label`, `--repo`, `--with-repo`, `--with-fast-tier`). `scripts/of_dashboard.py --root . --out dashboard.html` renders read-only single-file HTML from `of fields --json` + `of status --json` (inline CSS, no JS, escaped values).
+- `python3 scripts/run_tests.py --fast` runs the curated 8-module smoke tier (~55 tests, ~3s; default/full unchanged). `scripts/bench_of.py` is the stdlib before/after harness (`--json`, `--quick`, `--runs N`, `--packs N`, `--scale-gate [--quick]`, `--label`, `--repo`, `--with-repo`, `--with-fast-tier`). `scripts/of_dashboard.py --root . --out dashboard.html` renders read-only single-file HTML from `of fields --json` + `of status --json` (inline CSS, no JS, escaped values).
 
 ### 0.9.1 mechanical contract flags
 

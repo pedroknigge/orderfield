@@ -155,11 +155,11 @@ Hosts load the short `SKILL.md` core (≤19,000 B target, ≤20,000 B cap). The 
 
 ## transient read cache
 
-One authenticated WAL snapshot (`CURRENT` + MANIFEST + verified bytes) cached for a single command invocation and invalidated on write/commit (0.11.0, SCL-001). `newest_mtime` uses filesystem stats without spawning `git ls-files`, and `packed_children`, verdicts, `load_packet`, and `require_packet_artifact_paths` read once per command. At 50 packed children `of resume` stays under 4 KB (`--json` keeps full detail). Proof: `tests/test_hotpath_cuts.py::HotPathCutTests`; `tests/test_read_path_total.py`.
+One authenticated WAL snapshot (`CURRENT` + MANIFEST + verified bytes) cached for a single command invocation and invalidated on write/commit (0.11.0, SCL-001). `newest_mtime` uses filesystem stats without spawning `git ls-files`, and `packed_children`, verdicts, `load_packet`, and `require_packet_artifact_paths` read once per command. At 50 packed children `of resume` stays under 4 KB (`--json` keeps full detail). 1.13.2 extends that command-scoped cache to resolved paths, directory checks, JSON objects, `wal_drift`, manifest checks, and immutable verified blob hashes. A write clears mutable entries; verified blob hashes remain keyed by stat signature. Proof: `tests/test_hotpath_cuts.py::HotPathCutTests`; `tests/test_read_path_total.py`; `tests/test_field_wal.py`.
 
 ## scale gate
 
-`python3 scripts/bench_of.py --scale-gate --json` (0.11.0, SCL-002): packs 50 children in a throwaway git field, times `of resume`, `of status`, `of doctor`, and `of pulse`, and exits 1 when a median exceeds 0.20 / 0.20 / 0.25 / 0.20 s. Stdlib only, outside the kernel; baseline and after numbers in `docs/plans/scale-100x/`. Proof: `tests/test_bench_scale.py`.
+`python3 scripts/bench_of.py --scale-gate --json` (0.11.0, SCL-002): packs 50 children in a throwaway git field, times `of resume`, `of status`, `of doctor`, and `of pulse`, and exits 1 when a median exceeds 0.20 / 0.20 / 0.25 / 0.20 s. Stdlib only, outside the kernel; baseline and after numbers in `docs/plans/scale-100x/`. `--quick` uses 2 runs and still packs 50 children. Proof: `tests/test_bench_scale.py`.
 
 ## case-folded owns-path collision
 

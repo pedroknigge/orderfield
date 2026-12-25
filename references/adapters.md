@@ -137,6 +137,9 @@ packet even without a field write. No write → spawn argv is unchanged.
 | qwen, generic | no-op |
 
 `of doctor` prints that table plus one advisory `catalog` pointer.
+Version probes use bounded `Popen` calls and a stat-keyed cache at
+`~/.cache/orderfield/adapter-versions.json` (24 h positive, 10 min
+negative). Delete that cache file to force fresh probes.
 This is argv translation like `OF_TRUST`, not a silent router and not
 a token budget. The living intelligence×cost sheet is
 [docs/model-catalog.md](../docs/model-catalog.md) (`ModelCatalog`).
