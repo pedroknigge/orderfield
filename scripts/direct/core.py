@@ -26,6 +26,7 @@ DIR = ".orderfield"
 OWN = (DIR, ".orderfield-loop", ".git", ".agents", ".claude", ".codex", ".grok", ".gemini", ".opencode")
 MARK = {"open": "[ ]", "ok": "[x]", "fail": "[!]", "note": "[n]", "gap": "[-]", "run": "[>]"}
 CHECK_TIMEOUT_S = 900
+LONG, FIRST = 60, 40  # above LONG requirements, a listing has only the FIRST open ones; the context of an agent is small
 PART = 10**6  # the id of part P of line N is N * PART + P
 SESSION = {"claude": ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"), "codex": ("CODEX_THREAD_ID", "CODEX_HOME"),
            "opencode": ("OPENCODE_SESSION_ID", "")}  # the id of the session, and the directory of its records
@@ -68,7 +69,7 @@ class Field:
             os.environ["OF_REQUEST"] = str(f.n)  # for the children and the reviewers
             return f
         if home:
-            raise Stop(f"{home} is a 1.x field; `of resume` continues it")
+            raise Stop(f"{home} is a 1.x field; `of start --migrate` moves it to this engine")
         raise Stop("no field here. next: of start <<'EOF' (the user's message, verbatim)", 3)
 
     @staticmethod
@@ -439,6 +440,7 @@ def tell_host(f: Field) -> None:
 def table(f: Field) -> None:
     """REQUIREMENTS.md: the same state for people. The log is the source; each command writes this file again."""
     code, now, _ = view(f)
+    left = f.excepts()
     word = {"open": "open", "ok": "proved", "fail": "FAILS", "note": "seen", "gap": "NOT DONE", "run": "in work"}
     out = ["# Requirements", "", "`of` writes this file. The words of the user are in ORDER.md.", ""]
     for i, text, leaf in f.rows():
@@ -448,7 +450,8 @@ def table(f: Field) -> None:
         e = now.get(i, {})
         how = f"`{e['cmd']}`" if e.get("cmd") else e.get("why", "")
         how += "".join(f" ({p})" for p in e.get("seen", {})) + (f" by {e['by']}" if e.get("by") else "")
-        out.append(f"- {label(i)} **{word[code[i]]}** {text}" + (f"\n  - evidence: {how}" if how else ""))
+        out.append(f"- {label(i)} **{word[code[i]]}** {text}" + (f"\n  - evidence: {how}" if how else "")
+                   + "".join(f"\n  - stays out: {w}" for w in left.get(i, [])))
     if facts := f.facts():
         out += ["", "# Decisions and findings", ""] + [f"- {e['text']}" + (f"  [from: {e['from']}]" if e["from"] else "") for e in facts]
     tmp = f.home / f"REQUIREMENTS.{os.getpid()}.tmp"
@@ -460,7 +463,14 @@ def show(f: Field) -> None:
     code, now, changed = view(f)
     table(f)
     left = f.excepts()
+    todo = [i for i, v in code.items() if v not in ("ok", "note")]
+    parts = [i for i in code if i >= PART]
+    hide = set(parts) - set([i for i in parts if i in todo][:FIRST]) if len(parts) > LONG else set()
     for i, text, leaf in f.rows():
+        if i in hide:
+            continue
+        if hide and i >= PART and len(text) > 240:
+            text = text[:240] + "…"
         extra = f"   <- changed by L{changed[i]}; the later line wins" if i in changed else ""
         if not leaf:
             print(f"    {label(i)} {text}{extra}")
@@ -469,7 +479,9 @@ def show(f: Field) -> None:
         if code[i] in ("note", "gap"):
             extra += f"   ({'NOT DONE: ' if code[i] == 'gap' else 'by hand: '}{now[i]['why']})"
         print(f"{'  ' if i >= PART else ''}{MARK[code[i]]} {label(i)} {text}{extra}")
-    todo = [i for i, v in code.items() if v not in ("ok", "note")]
+    if hide:
+        n = len(hide & set(todo))
+        print(f"  … not shown: {n} open, {len(hide) - n} with proof or a note. All are in {(f.home / 'REQUIREMENTS.md').relative_to(f.root)}")
     print(f"\n{len(code) - len(todo)}/{len(code)} lines have proof or a note")
     for c in f.children():
         if c["state"] == "running" or not c.get("review"):
@@ -525,9 +537,12 @@ def message() -> str:
 
 
 def start(o) -> None:
+    if o.migrate:
+        from direct.migrate import migrate
+        return migrate()
     home = Path.cwd() / DIR
     if old := [p for h in homes(Path.cwd()) for p in open_1x(h)]:
-        raise Stop(f"an open 1.x field is here: {old[0]}. `of resume` continues it; close it or move it away first")
+        raise Stop(f"an open 1.x field is here: {old[0]}. `of start --migrate` moves it to this engine")
     text = message()
     home.mkdir(exist_ok=True)
     f, sid = Field(home), session()[1]
@@ -774,6 +789,8 @@ def close(o) -> None:
     table(f)
     if bad:
         show(f)
+        if out := [i for i, why in f.excepts().items() if why and i in bad and code[i] == "open"]:
+            print(f"{spans(out)}: the exception is stored. The rest of the line still needs a proof: of prove {spans(out)} 'TEST COMMAND'")
         raise Stop(f"NOT CLOSED: {spans(set(bad))}. Only the user can drop a line (of amend).", 1)
     tell_host(f)
     print("CLOSED. Tell the user which lines have no executable proof:")
@@ -825,6 +842,7 @@ def parser() -> argparse.ArgumentParser:
 
     a = verb("start", start, "store the user's message from stdin; a closed request goes to .orderfield/done")
     a.add_argument("--loop", action="store_true", help="close only after new reviewers find no defect in each line")
+    a.add_argument("--migrate", action="store_true", help="continue the open 1.x field that is here in this engine; reads no message")
     a.add_argument("--new", action="store_true", help="a different request, while another session has one open here")
     a = verb("amend", amend, "add a later message from stdin; it wins over earlier lines")
     a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes; they open again")

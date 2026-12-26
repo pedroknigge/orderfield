@@ -17,7 +17,8 @@ Zero critical Contradicted after the pass. Remaining Partials are protocol hones
 **Intent:** audit → integrate (patch supporting docs)
 **Out:** root
 **Auditor:** documentation-manager
-**Code rev:** VERSION `1.15.2`
+**Code rev:** VERSION `1.15.3`
+- [x] 1.15.3: `of start --migrate` for an open 1.x field, a short listing for many requirements, exceptions in `of close` and `REQUIREMENTS.md` (`tests/test_direct_migrate.py`, `tests/test_direct_core.py`).
 - [x] 1.15.2: requirements with source and evidence, plans and the talk before the request, resume from the records of earlier sessions, requests at the same time, the loop (`tests/test_direct_need.py`, `tests/test_direct_loop.py`); no new C-ID (honesty cap)
 - [x] 1.15.1: proof for each step of a line, items that stay out, the model of the session for children, quota and memory limits (`tests/test_direct_core.py`, `tests/test_direct_team.py`); no new C-ID (honesty cap)
 - [x] 1.15.0: the direct engine: the request verbatim, proof for each line, children at the same time in five harnesses, engine selection from the field (C-199…C-202).

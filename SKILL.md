@@ -1,19 +1,19 @@
 ---
 name: orderfield
-description: "v1.15.2. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
+description: "v1.15.3. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
 license: MIT
 compatibility: "Requires Python 3.11+. Children need one of these CLIs: claude, codex, grok, agy, opencode. Stdlib only."
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/of.py" *)
 metadata:
-  version: "1.15.2"
+  version: "1.15.3"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
 # Orderfield
 
-`of` below means `python3 <directory of this file>/scripts/of.py`. Use the absolute path. Answer in the language of the user.
+`of` below means `python3 <directory of this file>/scripts/of.py`. Use the absolute path. Define a function in each shell command, because a command in a variable fails in zsh: `of() { python3 /ABSOLUTE/PATH/scripts/of.py "$@"; }`. Answer in the language of the user.
 
-If `.orderfield/ORDER.json` exists, the field is from 1.14 or earlier. Finish it with [references/kernel-1x.md](references/kernel-1x.md), not with this page.
+If `.orderfield/ORDER.json` exists, the field is from 1.14 or earlier. `of start --migrate` moves it to this engine: its requirements stay, and its records go to `.orderfield/1x/`. Then: `of resume`. If the user wants to keep the old engine: [references/kernel-1x.md](references/kernel-1x.md).
 
 1. **Start.** If `.orderfield/` exists: `of resume`. It prints the request, each requirement and its proof, the decisions, what the earlier sessions of all harnesses found, and the next step. Before you repeat an investigation, search the records that it names. If there is no field, or if the field is closed and this is a new request: `of start <<'EOF'` with the complete message of the user, verbatim. Never change its words or its line breaks. If `of` says that another session has a request here, continue that one with `of resume`, or use `of start --new` for a different request.
 2. **Requirements.** Do this before you build. A line that gives its details needs nothing more. A line that names only a result ("build the complete flat of this page, exact") hides many requirements. Read its sources. Store each thing that a person will check.
@@ -23,17 +23,17 @@ If `.orderfield/ORDER.json` exists, the field is from 1.14 or earlier. Finish it
    - The plan is in the talk before the request ("do it", "as we said"): `of start` stores that talk in `.orderfield/sources/chat.md`. Read it, and store each thing that the user asked or accepted with `--from chat`. A later answer of the user wins.
    - `of keep 'decision or finding' --from SOURCE` for each choice that the next agent or a child needs: scale, layout, names, order of the work, what did not work.
    - A wrong requirement: `of need --drop L1.4 'why'`. The user sees this at the end.
-3. **New words from the user.** Before you change code: `of amend --changes L5,L12 <<'EOF'` with the new message, verbatim. `--changes` names the earlier lines that it changes. They open again.
+3. **New words from the user.** Before you change code: `of amend --changes L5,L12 <<'EOF'` with the new message, verbatim. `--changes` names the earlier lines that it changes. They open again. A reply that accepts a proposal ("yes to all") adds work: store each accepted thing below that reply, `of need L5 --from chat 'REQUIREMENT' ...`. A reply that adds nothing ("go on") needs no `of amend`; if you stored it, `of note L5 'confirmation'`.
    - Only if one line has steps that wait for each other ("update all, and if all is good, push"): `of split L1 'update all' 'all is good' 'push'`. Prove each step (`L1.2`) before you do the next. Do not split a line that only has many details.
 4. **Authority.** The request wins over each other document in the repository. A later line wins over an earlier line.
 5. **Work.** Three or more independent parts with different files: use a swarm (rule 8). All other work: do it yourself.
-6. **Prove.** Compare each rule of a line with the code and with the test. Then: `of prove L5-L9 'TEST COMMAND'`. One command can prove many lines. Use `of note L1 'why'` only for context, or for a rule that no command can test. If only the eye can judge a requirement (an image, a design), look at the result and at the source together: `of note L1.2 'what you see, and what the source shows' --evidence render.png`. If they differ, repair it. If a line is not done: `of note --gap L7 'why'`. If a line is done but an item must stay out of it ("update all", and one package cannot): `of note --except L7 'item: why'`, one for each item.
+6. **Prove.** Compare each rule of a line with the code and with the test. Then: `of prove L5-L9 'TEST COMMAND'`. One command can prove many lines. Use `of note L1 'why'` only for a line of the user that is context, or that no command can test. A requirement from `of need` or `of plan` (`L1.2`) always needs `of prove`, or a note with `--evidence FILE`. Save a report or a comparison in a file, and give that file. Do not prove it with a command that tests something else. If only the eye can judge a requirement (an image, a design), look at the result and at the source together: `of note L1.2 'what you see, and what the source shows' --evidence render.png`. If they differ, repair it. If a line is not done: `of note --gap L7 'why'`. If a line is done but an item must stay out of it ("update all", and one package cannot): `of note --except L7 'item: why'`, one for each item.
 7. **Finish.** `of close` runs each proof again. Do not say that the work is complete before it prints CLOSED.
 8. **Swarm.** Children work at the same time, so eight parts take almost the time of one. Do not write the parts yourself first.
    - Write only the shared base (package files, common types, configuration). Skip this if there is none.
    - Start all children in one shell command, in the background if your harness can wake you when it ends:
      ```sh
-     of() { python3 /ABSOLUTE/PATH/scripts/of.py "$@"; }   # a command in a variable fails in zsh
+     of() { python3 /ABSOLUTE/PATH/scripts/of.py "$@"; }
      of run a L5 'Build a and its tests.' --files src/a.py,tests/test_a.py --check 'TEST COMMAND FOR a' &
      of run b L6 'Build b and its tests.' --files src/b.py,tests/test_b.py --check 'TEST COMMAND FOR b' &
      wait
