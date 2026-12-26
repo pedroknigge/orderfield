@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class SkillSurface:
     """Always-loaded core + progressive-disclosure appendix. Static methods only."""
 
-    CORE = "SKILL.md"
+    CORE = "references/kernel-1x.md"  # the 1.x contract; SKILL.md is the short protocol
     APPENDIX = "references/skill-appendix.md"
     CARD = "references/leader-card.md"
     CARD_MAX_BYTES = 2_048
@@ -84,7 +84,7 @@ class SkillSurface:
         "issue": "close",
         "reference": "reference",
     }
-    ALIAS = "of/SKILL.md"
+    ALIAS = "references/kernel-1x-alias.md"
     CHILD = "CHILD.md"
     # Hosts inject SKILL.md. 0.7.65 was 62477 bytes. Cap is the cut.
     CORE_MAX_BYTES = 20_000
@@ -332,10 +332,8 @@ class SkillSurface:
         for needle in SkillSurface.ALIAS_POINTERS:
             if needle not in alias:
                 errors.append(f"{SkillSurface.ALIAS} missing {needle!r}")
-        for rel, text in (
-            (SkillSurface.CORE, core),
-            (SkillSurface.ALIAS, alias),
-        ):
+        for rel in ("SKILL.md", "of/SKILL.md"):
+            text = SkillSurface.text(path, rel) if SkillSurface.path(path, rel).is_file() else ""
             desc = SkillSurface.quoted_description(text)
             if not desc:
                 errors.append(f"{rel} missing quoted description")

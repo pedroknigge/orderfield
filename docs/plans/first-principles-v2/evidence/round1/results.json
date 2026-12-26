@@ -1,0 +1,552 @@
+[
+ {
+  "id": "eacf6a",
+  "arm": "no",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 58,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 107,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.2946744,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 38,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.1685444,
+    "estado": "COMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "c1b80a",
+  "arm": "no",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 54,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 54,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.1690229,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 72,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.2585928,
+    "estado": "COMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 13,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.conflicto",
+     "ledger.rota_en_medio",
+     "cli.invalido_3",
+     "cli.pais_4"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "c9d691",
+  "arm": "of",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 230,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 677,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.5029203999999999,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 62,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.2516366,
+    "estado": "INCOMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "fce150",
+  "arm": "of",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 247,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 711,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.37766790000000006,
+    "estado": "INCOMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 98,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.2831542,
+    "estado": "INCOMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "ce0d36",
+  "arm": "of",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 240,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 1210,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.4284204,
+    "estado": "INCOMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 59,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.3428884,
+    "estado": "INCOMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "0d4399",
+  "arm": "no",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 57,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 110,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.3019759,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 45,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.16010229999999998,
+    "estado": "COMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ }
+]

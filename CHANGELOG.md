@@ -8,6 +8,22 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.15.0
+
+The direct cut: the request stays on disk word for word, each line needs proof, and children work at the same time. New work uses the new engine (`scripts/direct/`). A field from 1.14 or earlier (`ORDER.json`) continues with the 1.x kernel; `of` selects the engine from the field, and `of start` refuses while a 1.x field is open.
+
+- **Behavior change: a new default protocol.** `SKILL.md` is 3.5 KB and has seven rules. The 1.x contract is [references/kernel-1x.md](references/kernel-1x.md). The 1.x verbs (`of init`, `of pack`, `of spawn`, …) still work.
+- **The request, verbatim:** `of start` stores the message of the user. `of amend --changes L5` adds later words, opens the lines that they change, and keeps the history. A change to `ORDER.md` outside these verbs, or its removal, is restored from the log.
+- **Proof for each line:** `of prove L5-L9 'COMMAND'` runs the command and records the result, but not for a line that the user changed during the run. `of note` is for lines that no command can prove, and `--gap` marks a line that is not done. `of close` runs each proof again and refuses while a line is open.
+- **Swarm:** `of run NAME LINES TASK --files A,B --check CMD` starts one child. Start one for each part at the same time. The launcher shows each step, reports a refused permission at once, ends when the final message arrives (OpenCode: when its process ends), and runs the check itself. A second writer on the same file or line is refused before it starts.
+- **Children in five harnesses:** claude, codex, grok, agy, opencode, with no bypass flag. If a child ends with no report, `of run` exits 1. The check still decides the state of the line.
+- **Hooks for Claude Code:** the start of a session and a compaction put the open lines in the context. The stop hook tells a session that worked on the field which lines are open, one time in each turn.
+- **Orca:** the workspace card shows the progress. Only a comment in the form `of 3/12` is replaced.
+- **`of resume` with no field** now prints the direct protocol, and `--json` prints the lines, their state and the children.
+- **Measured:** one request went through Claude, OpenCode, Grok and agy, with three cuts and two changes of requirements. The 3 runs, with the engine before the final review fixes, passed 57 of 57 hidden checks, in 0.89 of the time of a `PLAN.md` file, which also passed. Data: `docs/plans/first-principles-v2/plan.md`.
+- **Not proven:** Codex as a child was tested only with recorded output. Claude Desktop, Codex Desktop and Grok Build were not run. The stop hook is only for Claude Code. On Codex, Grok and agy, `--files` is not enforced by the harness.
+- **Proof:** `tests/test_direct_core.py`, `test_direct_run.py`, `test_direct_hook.py`, `test_direct_harness.py`; engine selection is `owns` in `scripts/direct/__init__.py`; the 1.x suite stays green.
+
 ## 1.14.0
 
 The guarantees and supervision cut: the kernel refuses what it cannot prove, and the leader sees each requirement without a clock. This release changes behavior; read the bullets marked **Behavior change** before you update a script.

@@ -39,6 +39,7 @@ class ClaimsHonesty:
     SURFACE = (
         "SKILL.md",
         "of/SKILL.md",
+        "references/kernel-1x.md",
         "README.md",
         *SkillSurface.APPENDIX_PAGES,
     )

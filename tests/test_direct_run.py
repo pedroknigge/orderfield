@@ -1,0 +1,181 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+from tests.test_direct_core import OF, TRUE, Base
+
+FAKE = '''#!{py}
+import json, os, sys, time
+text = sys.stdin.read()
+open("prompt.txt", "w").write(text)
+say = lambda **k: print(json.dumps(k), flush=True)
+say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Write", "input": {{"file_path": "/x/a.py"}}}}]}})
+say(type="system", subtype="permission_denied", tool_name="Bash")
+print("not json", flush=True)
+mode = os.environ.get("FAKE", "")
+if mode in ("slow", "stubborn", "leave"):
+    import signal, subprocess
+    if mode == "stubborn": signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    k = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=mode == "slow")
+    open("kid", "w").write(str(k.pid))
+    say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Ready"}}]}})
+if mode in ("slow", "stubborn"): time.sleep(30)
+if mode == "die": sys.exit(3)
+open("a.py", "w").write("x = 1")
+say(type="result", is_error=mode == "error", result="all done", total_cost_usd=0.5, usage={{"input_tokens": 7, "output_tokens": 2}})
+time.sleep(30)
+'''
+
+INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
+
+
+@unittest.skipIf(os.name == "nt", "uses a POSIX script as a fake harness")
+class Run(Base):
+    def setUp(self):
+        super().setUp()
+        self.bin = self.d / "bin"
+        self.bin.mkdir()
+        fake = self.bin / "claude"
+        fake.write_text(FAKE.format(py=sys.executable))
+        fake.chmod(0o755)
+        self.of("start", text="general rule\nbuild a\nbuild b\n")
+
+    def child(self, *extra, name="a", lines="L2", files="a.py", check=TRUE, mode="", wait=True):
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith('ORCA')}, PATH=f"{self.bin}:/usr/bin:/bin", FAKE=mode, OF_HARNESS="claude")
+        p = subprocess.Popen([sys.executable, OF, "run", name, lines, "do it", "--files", files, "--check", check, *extra],
+                             cwd=self.d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not wait:
+            self.addCleanup(lambda: (p.poll() is None and p.terminate(), p.wait(), p.stdout.close()))
+            live = self.d / f".orderfield/live/{name}.json"
+            for _ in range(100):
+                if live.exists() and json.loads(live.read_text())["last"].startswith("Ready"):
+                    return p
+                time.sleep(.05)
+            self.fail("the child did not start")
+        out = p.communicate(timeout=25)[0]
+        return p.returncode, out
+
+    def test_ends_at_the_report_and_proves_the_lines(self):
+        t = time.time()
+        rc, out = self.child()
+        self.assertEqual(rc, 0, out)
+        self.assertLess(time.time() - t, 8)  # the fake stays alive for 30 s
+        for s in ("Write a.py", "PERMISSION DENIED: Bash", "all done", "check PASSED for L2"):
+            self.assertIn(s, out)
+        self.assertIn("[x] L2", self.of("resume"))
+        last = json.loads((self.d / ".orderfield/log.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((last["usd"], last["tok_in"]), (0.5, 7))
+
+    def test_prompt_has_the_order_and_marks_the_slice(self):
+        self.child()
+        text = (self.d / "prompt.txt").read_text()
+        self.assertIn(">> build a", text)
+        self.assertIn("   general rule", text)
+
+    def test_the_word_of_a_child_is_no_proof(self):
+        rc, out = self.child(check=f'"{sys.executable}" -c "raise SystemExit(1)"')
+        self.assertEqual(rc, 1)
+        self.assertIn("check FAILED", out)
+        self.assertIn("[!] L2", self.of("resume"))
+
+    def test_child_that_dies_or_errors_is_not_success(self):
+        for mode in ("die", "error"):
+            rc, out = self.child(mode=mode)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("FAILED", out)
+            self.assertIn("exit 3" if mode == "die" else "all done", out)
+
+    def test_second_writer_is_refused_and_a_disjoint_one_runs(self):
+        self.child(mode="slow", wait=False)
+        self.assertIn("collides", self.child(name="b", lines="L3", files="A.py")[1])
+        self.assertIn("owns L2", self.child(name="b", lines="L2", files="b.py")[1])
+        self.assertEqual(self.child(name="b", lines="L3", files="b.py")[0], 0)
+        self.assertIn("[>] L2", self.of("resume"))
+        self.assertRegex(self.of("watch", "--line"), r"of 1/3 \| a \d+s Ready")
+
+    def test_stop_ends_the_process_tree(self):
+        p = self.child(mode="slow", wait=False)
+        pid = json.loads((self.d / ".orderfield/live/a.json").read_text())["pid"]
+        self.of("stop", "a")
+        self.assertEqual(p.wait(timeout=10), 130)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_killed_launcher_leaves_a_visible_orphan(self):
+        p = self.child(mode="slow", wait=False)
+        p.send_signal(signal.SIGKILL)
+        p.wait()
+        self.assertIn("lost", self.of("resume"))
+        self.assertIn("still running", self.child()[1])
+        self.of("stop", "a")
+        self.assertEqual(self.child()[0], 0)
+
+    def test_quiet_child_is_stopped(self):
+        rc, out = self.child("--quiet-limit", "2", mode="slow")
+        self.assertEqual(rc, 1)
+        self.assertIn("HUNG", out)
+
+    def test_files_must_be_in_the_project(self):
+        for bad in ("../x", "/etc", ".orderfield/ORDER.md"):
+            self.assertEqual(self.child(files=bad)[0], 2)
+
+    def kid_is_gone(self):
+        kid = int((self.d / "kid").read_text())
+        for _ in range(50):
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(kid)], capture_output=True, text=True).stdout.strip()
+            if not state or state.startswith("Z"):
+                return True
+            time.sleep(.05)
+        return False
+
+    def test_no_process_stays(self):
+        self.assertEqual(self.child(mode="leave")[0], 0)
+        self.assertTrue(self.kid_is_gone())
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            p = self.child(mode="stubborn", wait=False)
+            p.send_signal(sig)
+            time.sleep(.3)
+            p.send_signal(signal.SIGTERM)  # the second signal must not stop the cleanup
+            self.assertEqual(p.wait(timeout=15), 130)
+            self.assertTrue(self.kid_is_gone(), sig)
+
+    def test_stop_does_not_kill_a_process_that_got_the_old_number(self):
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        live = self.d / ".orderfield/live"
+        live.mkdir()
+        (live / "a.json").write_text(json.dumps(dict(
+            name="a", state="running", launcher=other.pid, launcher_born="Mon Jan  1 00:00:00 2001", pid=other.pid,
+            born="Mon Jan  1 00:00:00 2001", t0=1, seen=1, lines=[2], files=["a.py"], last="")))
+        self.of("stop", "a")
+        self.assertIsNone(other.poll())
+        old = json.loads((live / "a.json").read_text())
+        (live / "a.json").write_text(json.dumps({**old, "state": "running", "launcher_born": "", "born": ""}))
+        self.of("stop", "a")
+        self.assertIsNone(other.poll())
+        self.assertEqual(self.child()[0], 0)
+
+    def test_overlap_with_spaces_and_the_whole_project(self):
+        self.child(mode="slow", wait=False)
+        for files in ("x.py, a.py", ".", "./a.py"):
+            self.assertIn("collides", self.child(name="b", lines="L3", files=files)[1])
+
+    def test_line_changed_while_the_child_works_stays_open(self):
+        p = self.child(mode="slow", wait=False)
+        self.of("amend", "--changes", "L2", text="a is different\n")
+        self.of("stop", "a")
+        p.wait(timeout=10)
+        self.assertIn("[ ] L2", self.of("resume"))
+        flag = f'"{sys.executable}" {OF} amend --changes L2 < /dev/null; echo more | "{sys.executable}" {OF} amend --changes L2'
+        rc, out = self.child(check=flag)
+        self.assertEqual(rc, 1)
+        self.assertIn("changed while a worked", out)
+        self.assertIn("[ ] L2", self.of("resume"))
+
+
+if __name__ == "__main__":
+    unittest.main()

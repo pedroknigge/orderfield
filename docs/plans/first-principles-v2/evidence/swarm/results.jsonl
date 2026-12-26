@@ -1,0 +1,12 @@
+{"arm": "k8", "rep": "1", "s": 30.1, "usd": 0.433, "tok_out": 24248, "tok_in": 242105, "rcs": [0, 0, 0, 0, 0, 0, 0, 0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k4", "rep": "1", "s": 39.8, "usd": 0.342, "tok_out": 20989, "tok_in": 130392, "rcs": [0, 0, 0, 0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k2", "rep": "1", "s": 54.8, "usd": 0.285, "tok_out": 18215, "tok_in": 109154, "rcs": [0, 0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k1", "rep": "1", "s": 87.0, "usd": 0.237, "tok_out": 15826, "tok_in": 44432, "rcs": [0], "ok": 60, "n": 60, "bad": []}
+{"arm": "solo", "rep": "1", "s": 137.5, "usd": 0.394, "tok_out": 25970, "tok_in": 153778, "rcs": [0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k8", "rep": "2", "s": 10.6, "usd": 0, "tok_out": 0, "tok_in": 0, "rcs": [1, 1, 1, 1, 1, 1, 1, 1], "ok": 27, "n": 60, "bad": ["duration.nore", "duration.all", "duration.hints", "duration.test", "roman.nore", "roman.all", "roman.hints", "roman.test", "csvline.test", "semver.nore", "semver.all", "semver.hints", "semver.test", "wrap.test", "lru.test", "interval.test", "globber.nore", "globber.all", "globber.hints", "globber.test", "dur1", "dur2", "dur3", "rom1", "rom2", "rom3", "sem1", "sem2", "sem3", "glb1", "glb2", "glb3", "glb4"]}
+{"arm": "k4", "rep": "2", "s": 43.0, "usd": 0.336, "tok_out": 20589, "tok_in": 129979, "rcs": [0, 0, 0, 0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k2", "rep": "2", "s": 59.3, "usd": 0.297, "tok_out": 19071, "tok_in": 112503, "rcs": [0, 0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k1", "rep": "2", "s": 93.4, "usd": 0.247, "tok_out": 16276, "tok_in": 71578, "rcs": [0], "ok": 60, "n": 60, "bad": []}
+{"arm": "solo", "rep": "2", "s": 152.0, "usd": 0.427, "tok_out": 28374, "tok_in": 163796, "rcs": [0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k8", "rep": "3", "s": 32.4, "usd": 0.37, "tok_out": 23768, "tok_in": 264162, "rcs": [0, 0, 0, 0, 0, 0, 0, 0], "ok": 60, "n": 60, "bad": []}
+{"arm": "k8", "rep": "4", "s": 28.5, "usd": 0.37, "tok_out": 24006, "tok_in": 241627, "rcs": [0, 0, 0, 0, 0, 0, 0, 0], "ok": 60, "n": 60, "bad": []}

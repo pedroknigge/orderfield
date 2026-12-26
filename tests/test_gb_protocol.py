@@ -16,11 +16,11 @@ sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
 from skill_surface import SkillSurface  # noqa: E402
 
-SKILL = ROOT / "SKILL.md"
+SKILL = ROOT / "references" / "kernel-1x.md"
 ROADMAP = ROOT / "docs" / "roadmap.md"
 LONG_MISSION = ROOT / "docs" / "long-mission.md"
 CLOSE_IS_PROOF = ROOT / "docs" / "close-is-proof.md"
-ALIAS = ROOT / "of" / "SKILL.md"
+ALIAS = ROOT / "references" / "kernel-1x-alias.md"
 REGIME = ROOT / "scripts" / "of" / "regime.py"
 VERSION = ROOT / "VERSION"
 
@@ -58,7 +58,7 @@ class StayOnRunSkill(unittest.TestCase):
         self.assertIn("pedroknigge/orderfield", skill)
         self.assertIn("You ask HITL, then `of issue --confirm`", skill)
         ver = VERSION.read_text(encoding="utf-8").strip()
-        front = skill.split("\n---", 1)[0]
+        front = (ROOT / "SKILL.md").read_text(encoding="utf-8").split("\n---", 1)[0]
         self.assertIn(f'version: "{ver}"', front)
 
 

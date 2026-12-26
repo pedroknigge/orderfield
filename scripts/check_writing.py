@@ -65,6 +65,7 @@ NORMATIVE_MARKDOWN = (
     "AGENTS.md",
     "SKILL.md",
     "of/SKILL.md",
+    "references/kernel-1x.md",
     "CHILD.md",
     "README.md",
     "references/skill-appendix.md",
@@ -75,7 +76,7 @@ NORMATIVE_MARKDOWN = (
     "docs/design/writing-standard.md",
 )
 NORMATIVE_GLOBS = ("references/verbs/*.md",)
-PYTHON_GLOBS = ("scripts/of/**/*.py", "scripts/of.py")
+PYTHON_GLOBS = ("scripts/of/**/*.py", "scripts/direct/*.py", "scripts/of.py")
 
 _AVOID_RES = tuple(
     (

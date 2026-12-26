@@ -18,8 +18,8 @@ import of.cli.issue_cmd as ops  # noqa: E402
 from skill_surface import SkillSurface  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
-SKILL = ROOT / "SKILL.md"
-ALIAS = ROOT / "of" / "SKILL.md"
+SKILL = ROOT / "references" / "kernel-1x.md"
+ALIAS = ROOT / "references" / "kernel-1x-alias.md"
 APPENDIX = ROOT / "references" / "skill-appendix.md"
 SLAVE = ROOT / "CHILD.md"
 AGENTS = ROOT / "AGENTS.md"
@@ -96,7 +96,7 @@ class HitlIssueFileSurface(unittest.TestCase):
         self.assertNotIn("`of issue` does not exist", skill)
         self.assertNotIn("of issue` does not exist", skill)
         self.assertNotIn("Do not invent `of issue`", skill)
-        front = SKILL.read_text(encoding="utf-8").split("\n---", 1)[0]
+        front = (ROOT / "SKILL.md").read_text(encoding="utf-8").split("\n---", 1)[0]
         ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertIn(f'version: "{ver}"', front)
 

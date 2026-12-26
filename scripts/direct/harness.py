@@ -1,0 +1,247 @@
+"""One class for each headless harness: argv, least privilege, and stream format.
+
+A child can edit its files and run its check. It gets no bypass flag.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+
+
+def load(line: str) -> dict:
+    try:
+        j = json.loads(line)
+    except ValueError:
+        return {}
+    return j if isinstance(j, dict) else {}
+
+
+def step(tool: str, data) -> str:
+    data = data if isinstance(data, dict) else {}
+    for key in ("file_path", "filePath", "path", "target_file", "TargetFile", "AbsolutePath", "command", "CommandLine", "cmd", "pattern", "query"):
+        if data.get(key):
+            v = data[key] if isinstance(data[key], str) else " ".join(map(str, data[key]))
+            v = " ".join(v.split()) if key.lower().startswith(("command", "cmd", "pattern", "query")) else os.path.basename(v)
+            return f"{tool} {v}"[:120]
+    return tool
+
+
+class Harness:
+    binary = ""
+    drop_env: tuple = ()
+    close_s = 3  # time to close after SIGTERM
+    model = effort = ""  # empty: the default of the user
+    effort_needs_model = False
+
+    def env(self, o, root) -> dict:
+        return {}
+
+    def argv(self, exe, o, root, text) -> list:
+        raise NotImplementedError
+
+    def feed(self, text) -> str:
+        return text
+
+    def read(self, line) -> dict:
+        """{step, denied, report, error, last, cost}: only the keys that the line gives."""
+        raise NotImplementedError
+
+    def tail(self, path: Path) -> str:
+        lines = [s for s in path.read_text(encoding="utf-8", errors="replace").splitlines() if s.strip()]
+        return "\n".join(s[:400] for s in lines[-5:])
+
+
+class Claude(Harness):
+    binary = "claude"
+    model, effort = "sonnet", "medium"  # a slice has a check, so it does not need the model of the leader
+    drop_env = ("CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SESSION_ID")
+
+    def argv(self, exe, o, root, text):
+        edit = ["Edit(./**)" if x == "." else f"Edit(./{x}{'/**' if (Path(root) / x).is_dir() or not Path(x).suffix else ''})" for x in o.files]
+        rules = {"permissions": {"allow": ["Read(./**)", *edit, f"Bash({o.command})"], "deny": ["Edit(./.orderfield/**)"]}}
+        a = [exe, "-p", "--restricted", "--tools", "Bash,Read,Edit,Write,Grep,Glob", "--strict-mcp-config", "--permission-mode", "dontAsk",
+             "--permission-prompts", "none", "--settings", json.dumps(rules), "--no-session-persistence",
+             "--output-format", "stream-json", "--verbose"]
+        return a + (["--model", o.model] if o.model else []) + (["--effort", o.effort] if o.effort else [])
+
+    def read(self, line):
+        j = load(line)
+        t = j.get("type")
+        if t == "assistant":
+            for x in j["message"].get("content") or []:
+                if x.get("type") == "tool_use":
+                    return {"step": step(x["name"], x.get("input"))}
+        elif t == "system" and j.get("subtype") == "permission_denied":
+            return {"denied": j.get("tool_name", "tool")}
+        elif t == "user":
+            for x in j["message"].get("content") or []:
+                if isinstance(x, dict) and x.get("is_error") and "denied by your permission" in str(x.get("content")):
+                    return {"denied": "a file outside its slice"}
+        elif t == "result":
+            u = j.get("usage") or {}
+            tokens = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            return {"report": str(j.get("result") or j.get("subtype")), "error": bool(j.get("is_error")), "last": True,
+                    "cost": {"usd": j.get("total_cost_usd"), "tok_in": tokens, "tok_out": u.get("output_tokens")}}
+        return {}
+
+
+class OpenCode(Harness):
+    binary = "opencode"
+    effort_needs_model = True
+    text = ""
+
+    def env(self, o, root):
+        def rule(action, resource, effect="allow"):
+            return {"action": action, "resource": resource, "effect": effect}
+        edit = [rule("edit", r) for x in o.files for r in ((x, x + "/*") if x != "." else ("*",))]
+        rules = [rule("*", "*", "deny"), rule("read", "*"), rule("glob", "*"), rule("grep", "*"), *edit,
+                 rule("edit", ".orderfield/*", "deny"), rule("external_directory", "*", "deny"), rule("shell", o.command)]
+        return {"OPENCODE_CONFIG_CONTENT": json.dumps(
+            {"agents": {"ofchild": {"mode": "primary", "description": "one slice", "permissions": rules}}})}
+
+    def argv(self, exe, o, root, text):
+        # Without --standalone the shared service ignores the rules above and allows all.
+        a = [exe, "run", "--standalone", "--format", "json", "--archived", "--agent", "ofchild"]
+        return a + (["--model", o.model + (f"#{o.effort}" if o.effort else "")] if o.model else [])
+
+    def read(self, line):
+        j = load(line)
+        t, part = j.get("type"), j.get("part") or {}
+        if t == "tool_use":
+            state = part.get("state") or {}
+            what = step(part.get("tool", "tool"), state.get("input"))
+            if "Permission denied" in str(state.get("error")):
+                return {"denied": what}
+            return {"step": what}
+        if t == "text":
+            self.text = part.get("text", "")
+        elif t == "step_finish":
+            u = part.get("tokens") or {}
+            for k, n in (("usd", part.get("cost")), ("tok_in", (u.get("input") or 0) + (u.get("cache") or {}).get("read", 0)),
+                         ("tok_out", u.get("output"))):
+                self.sum[k] = self.sum.get(k, 0) + (n or 0)
+            out = {"cost": dict(self.sum)}
+            if part.get("reason") == "stop":  # the process ends by itself, after its background jobs
+                out["report"] = self.text
+            return out
+        elif t == "error":
+            return {"report": str((j.get("error") or {}).get("message")), "error": True, "last": True}
+        return {}
+
+    def __init__(self):
+        self.sum: dict = {}
+
+
+class Codex(Harness):
+    """The sandbox limits writes to the project. Codex reads files through the shell, so commands stay open."""
+    binary = "codex"
+    text = ""
+
+    def argv(self, exe, o, root, text):
+        a = [exe, "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-C", str(root),
+             "-s", "workspace-write", "-c", 'approval_policy="never"']
+        return (a + (["-m", o.model] if o.model else [])
+                + (["-c", f"model_reasoning_effort={json.dumps(o.effort)}"] if o.effort else []) + ["-"])
+
+    def read(self, line):
+        j = load(line)
+        t, x = j.get("type"), j.get("item") or {}
+        kind = x.get("type")
+        if t == "turn.completed":
+            u = j.get("usage") or {}
+            return {"report": self.text, "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
+        if t == "turn.failed":
+            return {"report": str((j.get("error") or {}).get("message")), "error": True, "last": True}
+        if t == "item.completed" and kind == "agent_message":
+            self.text = x.get("text", "")
+        elif t == "item.completed" and x.get("status") == "declined":
+            return {"denied": step("Shell", x)}
+        elif t == "item.started" and kind == "command_execution":
+            c = x.get("command", "")
+            return {"step": step("Shell", {"command": c.split(" -lc ", 1)[-1].strip("'\"")})}
+        elif t == "item.started" and kind == "file_change":
+            return {"step": "Edit " + ", ".join(os.path.basename(c["path"]) for c in x.get("changes", []))[:100]}
+        return {}
+
+
+class Grok(Harness):
+    """A refused command ends the run with exit 0 and no result line, so only a result line is a report."""
+    binary = "grok"
+    close_s = 12
+
+    def env(self, o, root):  # without this, defaultMode "auto" of Claude Code wins over dontAsk
+        return {"GROK_AUTO_PERMISSION_MODE": "false"}
+
+    def argv(self, exe, o, root, text):
+        a = [exe, "-p", "-", "--cwd", str(root), "--output-format", "stream-json", "--permission-mode", "dontAsk",
+             "--no-subagents", "--no-memory", "--no-auto-update"]
+        for rule in ("Read", "Grep", "Edit", "Write", f"Bash({o.command})"):
+            a += ["--allow", rule]
+        return a + (["-m", o.model] if o.model else []) + (["--effort", o.effort] if o.effort else [])
+
+    def read(self, line):
+        j = load(line)
+        if j.get("type") == "result":
+            u = j.get("usage") or {}
+            return {"report": str(j.get("result") or ""), "error": bool(j.get("is_error")), "last": True, "cost": {
+                "tok_in": (u.get("inputTokens") or 0) + (u.get("cacheReadTokens") or 0), "tok_out": u.get("outputTokens")}}
+        if j.get("type") != "tool_call":
+            return {}
+        name, call = next(iter(j["tool_call"].items()), ("tool", {}))
+        call = call if isinstance(call, dict) else {}
+        args, name = call.get("args"), name.removesuffix("ToolCall")
+        if "arguments" in call:
+            name, args = call.get("name", name), load(call["arguments"])
+        refused = ((call.get("result") or {}).get("spawnError") or {}).get("error", "")
+        if "approve" in refused:
+            return {"denied": step(name, args)}
+        return {"step": step(name, args)} if j.get("subtype") == "started" else {}
+
+
+class Agy(Harness):
+    """A refused command ends the run with SUCCESS and an empty response, so an empty response is a failure."""
+    binary = "agy"
+
+    def argv(self, exe, o, root, text):
+        rules = {"toolPermission": "request-review", "permissions": {"allow": [f"command({o.command})"]}}
+        return ([exe, "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits",
+                 "--settings", json.dumps(rules)]
+                + (["--model", o.model] if o.model else []) + (["--effort", o.effort] if o.effort else []))
+
+    def feed(self, text):
+        return json.dumps({"event": "user", "message": {"content": text}}) + "\n"
+
+    def read(self, line):
+        j = load(line)
+        if j.get("event") == "result":
+            r = j["result"]
+            u = r.get("usage") or {}
+            text = r.get("response") or ""
+            return {"report": text or "The run ended with no report.", "error": r.get("status") != "SUCCESS" or not text,
+                    "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
+        x = j.get("step_update") or {}
+        if x.get("step_type") != "tool":
+            return {}
+        info = x.get("tool_info") or {}
+        what = step(x.get("tool_name", "tool"), info.get("parameters"))
+        if "permission" in str((info.get("error") or {}).get("message")):
+            return {"denied": what}
+        return {"step": what} if x.get("state") == "ACTIVE" else {}
+
+
+HARNESS: dict[str, Harness] = {"claude": Claude(), "codex": Codex(), "grok": Grok(), "agy": Agy(), "opencode": OpenCode()}
+
+
+def detect() -> str:
+    """The harness that runs this command, else the first one on PATH."""
+    if os.environ.get("OF_HARNESS"):
+        return os.environ["OF_HARNESS"]
+    if os.environ.get("CLAUDECODE"):
+        return "claude"
+    if os.environ.get("CODEX_THREAD_ID"):
+        return "codex"
+    if os.environ.get("OPENCODE"):
+        return "opencode"
+    return next((n for n, h in HARNESS.items() if shutil.which(h.binary)), "")

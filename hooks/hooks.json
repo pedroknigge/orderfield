@@ -1,0 +1,4 @@
+{"hooks": {
+  "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/of.py\" hook start", "timeout": 10}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/of.py\" hook stop", "timeout": 10}]}]
+}}

@@ -1,0 +1,15 @@
+Python 3 package `kit`, standard library only. Each module lives in kit/NAME.py and its unittest in tests/test_NAME.py.
+General rules for every module:
+- Do not import `re`.
+- Define `__all__` with exactly the public names of the module.
+- Every public function and method has complete type hints, including the return type.
+- Every ValueError message starts with the module name and a colon, for example "roman: ...".
+- Functions never modify their arguments.
+kit/duration.py: parse(text) turns "1d2h30m5s" into seconds. Units d h m s, each at most once, in descending order, no spaces, no signs; a unit without a number, or empty text, is a ValueError. format(seconds) gives the shortest form with the same units ("1h30m"); 0 gives "0s"; a negative number is a ValueError. A value in parse can exceed its unit: "90m" is 5400.
+kit/roman.py: to_roman(n) for 1 to 3999, otherwise ValueError; a bool is a ValueError. from_roman(text) accepts only the canonical form in upper case; "IIII", "IC", "iv" and "" are ValueErrors.
+kit/csvline.py: split(line, sep=",") returns the fields; a field in double quotes can hold the separator and "" for one quote; spaces are kept; an unclosed quote, or text after a closing quote, is a ValueError; an empty line gives [""]. join(fields, sep=",") is the inverse for every list with at least one field, and it quotes only the fields that need it.
+kit/semver.py: compare(a, b) returns -1, 0 or 1 with the SemVer 2.0.0 precedence, including pre-release identifiers; build metadata does not count. Leading zeros in numbers, a missing part, or an empty identifier are ValueErrors.
+kit/wrap.py: wrap(text, width) returns a list of lines, greedy, at most `width` characters each; a longer word is cut at `width`; one or more blank lines between paragraphs give exactly one "" in the result; no line has spaces at its ends; empty text gives []; width below 1 is a ValueError.
+kit/lru.py: class LRU(capacity, ttl, clock) with get(key, default=None), set(key, value) and len(). An entry expires when clock() - time of its last set >= ttl. get makes the entry the most recent but does not extend its life. When it is full, set removes expired entries first, and only then the least recent. len() does not count expired entries. A capacity below 1 or a ttl of 0 or less is a ValueError.
+kit/interval.py: merge(items) takes half-open (start, end) pairs in any order and returns sorted disjoint pairs; pairs that touch are joined; an empty pair (start == end) is dropped; start > end is a ValueError. subtract(items, holes) returns the merged items without the merged holes.
+kit/globber.py: match(pattern, path) tests the whole path, case-sensitive. * matches any characters except "/", ** matches any characters including "/", "a/**/b" also matches "a/b", ? matches one character except "/", [abc], [a-z] and [!a] match one character except "/"; an unclosed [ is a ValueError.

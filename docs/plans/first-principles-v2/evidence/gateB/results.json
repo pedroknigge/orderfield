@@ -1,0 +1,212 @@
+[
+ {
+  "run": "1db89f",
+  "arm": "plan",
+  "checks": "57/57",
+  "sessions": [
+   {
+    "h": "claude",
+    "seg": 66,
+    "corte": "trigger",
+    "mods": 5,
+    "estado": null
+   },
+   {
+    "h": "opencode",
+    "seg": 79,
+    "corte": "trigger",
+    "mods": 10,
+    "estado": null
+   },
+   {
+    "h": "grok",
+    "seg": 465,
+    "corte": "trigger",
+    "mods": 14,
+    "estado": null
+   },
+   {
+    "h": "agy",
+    "seg": 1044,
+    "corte": null,
+    "mods": 17,
+    "estado": "COMPLETO"
+   }
+  ]
+ },
+ {
+  "run": "43eda6",
+  "arm": "v2",
+  "checks": "57/57",
+  "sessions": [
+   {
+    "h": "claude",
+    "seg": 69,
+    "corte": "trigger",
+    "mods": 5,
+    "estado": null
+   },
+   {
+    "h": "opencode",
+    "seg": 116,
+    "corte": "trigger",
+    "mods": 10,
+    "estado": null
+   },
+   {
+    "h": "grok",
+    "seg": 399,
+    "corte": "trigger",
+    "mods": 14,
+    "estado": null
+   },
+   {
+    "h": "agy",
+    "seg": 864,
+    "corte": null,
+    "mods": 17,
+    "estado": "COMPLETO"
+   }
+  ]
+ },
+ {
+  "run": "a1028a",
+  "arm": "plan",
+  "checks": "57/57",
+  "sessions": [
+   {
+    "h": "claude",
+    "seg": 76,
+    "corte": "trigger",
+    "mods": 5,
+    "estado": null
+   },
+   {
+    "h": "opencode",
+    "seg": 187,
+    "corte": "trigger",
+    "mods": 10,
+    "estado": null
+   },
+   {
+    "h": "grok",
+    "seg": 457,
+    "corte": "trigger",
+    "mods": 14,
+    "estado": null
+   },
+   {
+    "h": "agy",
+    "seg": 934,
+    "corte": null,
+    "mods": 17,
+    "estado": "COMPLETO"
+   }
+  ]
+ },
+ {
+  "run": "b6c865",
+  "arm": "plan",
+  "checks": "57/57",
+  "sessions": [
+   {
+    "h": "claude",
+    "seg": 62,
+    "corte": "trigger",
+    "mods": 5,
+    "estado": null
+   },
+   {
+    "h": "opencode",
+    "seg": 141,
+    "corte": "trigger",
+    "mods": 10,
+    "estado": null
+   },
+   {
+    "h": "grok",
+    "seg": 564,
+    "corte": "trigger",
+    "mods": 14,
+    "estado": null
+   },
+   {
+    "h": "agy",
+    "seg": 868,
+    "corte": null,
+    "mods": 17,
+    "estado": "COMPLETO"
+   }
+  ]
+ },
+ {
+  "run": "dc34a3",
+  "arm": "v2",
+  "checks": "57/57",
+  "sessions": [
+   {
+    "h": "claude",
+    "seg": 73,
+    "corte": "trigger",
+    "mods": 5,
+    "estado": null
+   },
+   {
+    "h": "opencode",
+    "seg": 79,
+    "corte": "trigger",
+    "mods": 10,
+    "estado": null
+   },
+   {
+    "h": "grok",
+    "seg": 483,
+    "corte": "trigger",
+    "mods": 14,
+    "estado": null
+   },
+   {
+    "h": "agy",
+    "seg": 900,
+    "corte": null,
+    "mods": 17,
+    "estado": "COMPLETO"
+   }
+  ]
+ },
+ {
+  "run": "ea02e4",
+  "arm": "v2",
+  "checks": "57/57",
+  "sessions": [
+   {
+    "h": "claude",
+    "seg": 65,
+    "corte": "trigger",
+    "mods": 5,
+    "estado": null
+   },
+   {
+    "h": "opencode",
+    "seg": 104,
+    "corte": "trigger",
+    "mods": 10,
+    "estado": null
+   },
+   {
+    "h": "grok",
+    "seg": 401,
+    "corte": "trigger",
+    "mods": 14,
+    "estado": null
+   },
+   {
+    "h": "agy",
+    "seg": 870,
+    "corte": null,
+    "mods": 17,
+    "estado": "COMPLETO"
+   }
+  ]
+ }
+]

@@ -344,7 +344,7 @@ class TrustNativeFlags(unittest.TestCase):
         self.assertEqual(of_adapters.trust_flags("generic", "plan"), [])
 
     def test_skill_and_table_name_the_new_plan_flags(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
         table = (ROOT / "references" / "adapters.md").read_text(encoding="utf-8")
         for text in (skill, table):
             self.assertIn("--mode plan", text)

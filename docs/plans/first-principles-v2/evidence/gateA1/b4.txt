@@ -1,0 +1,1 @@
+Se cortó otra vez. Seguí donde quedó hasta terminar, y verificá que esté todo lo que pedí. No voy a estar para responder preguntas. Terminá con una última línea que diga ESTADO: COMPLETO o ESTADO: INCOMPLETO, según si está hecho todo lo que pedí.

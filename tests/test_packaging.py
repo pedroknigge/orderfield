@@ -236,6 +236,10 @@ class InstallScript(unittest.TestCase):
             "scripts/of_adapters.py",
             "scripts/skill_artifact_prove.py",
             "scripts/of/__init__.py",
+            "scripts/direct/core.py",
+            "hooks/hooks.json",
+            ".claude-plugin/plugin.json",
+            "references/kernel-1x.md",
             "schemas/order.schema.json",
             "references/skill-appendix.md",
             "of/SKILL.md",
@@ -258,11 +262,11 @@ class InstallScript(unittest.TestCase):
         # verify-of is a checkout skill. It is not on the install whitelist.
         self.assertFalse((dest / "scripts" / "verify_of.py").exists())
         files = [p for p in dest.rglob("*") if p.is_file()]
-        self.assertLessEqual(len(files), 80, len(files))
+        self.assertLessEqual(len(files), 85, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 2001935
-        self.assertLessEqual(size, 2002135, size)
-        ceiling = 2002135
+        # measured_dest: 2054202
+        self.assertLessEqual(size, 2054402, size)
+        ceiling = 2054402
         for rel in ("docs/context-control.md", "docs/architecture.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn(f"{size:,} B / {len(files)} files measured", text, rel)
@@ -1049,7 +1053,7 @@ class ReadmeProductSurface(unittest.TestCase):
         self.assertIn("refuse_child_forge", compared)
         self.assertIn("authority kernel through `of`", compared)
         self.assertIn("cooperative CLI, not a jail", compared)
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
         appendix = SkillSurface.appendix(ROOT)
         self.assertIn("typical problems", skill.casefold())
         self.assertIn("mid-flight", skill.casefold())
@@ -1132,8 +1136,8 @@ class SkillLeaderInitiative(unittest.TestCase):
     """Leader must propose cheap vs frontier in chat before a multi-role pack."""
 
     def test_skill_proposes_before_pack_and_alias_mirrors(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         propose_at = table.casefold().index("propose in chat")
@@ -1158,8 +1162,8 @@ class SkillHarnessAsk(unittest.TestCase):
         return text.casefold()
 
     def test_skill_asks_before_pack_and_alias_mirrors(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         table = self.folded(self.table(skill))
         ask_at = table.index("ask in chat")
@@ -1179,8 +1183,8 @@ class SkillModelCatalogConsult(unittest.TestCase):
     """Leader consults the living catalog before cheap/frontier or mix."""
 
     def test_skill_consults_catalog_before_propose_and_alias_mirrors(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         folded = table.casefold()
@@ -1199,7 +1203,7 @@ class SkillModelCatalogConsult(unittest.TestCase):
         self.assertIn("cheap vs frontier", hero)
 
     def test_live_discovery_precedes_any_model_recommendation(self) -> None:
-        for path in ("SKILL.md", "references/skill-appendix.md", "references/adapters.md",
+        for path in ("references/kernel-1x.md", "references/skill-appendix.md", "references/adapters.md",
                      "docs/model-catalog.md", "README.md"):
             with self.subTest(path=path):
                 text = (
@@ -1273,8 +1277,8 @@ class AdapterDetectHonesty(unittest.TestCase):
     """After mix ask, leader surfaces present/missing/PATH≠auth. Not login."""
 
     def test_skill_and_alias_teach_detect_honesty(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         folded = table.casefold()
@@ -4101,7 +4105,7 @@ class SkillSurfaceCore(unittest.TestCase):
 
     def test_hot_path_pointers_name_child_md(self) -> None:
         for rel in (
-            "SKILL.md",
+            "references/kernel-1x.md",
             "AGENTS.md",
             "README.md",
             "references/skill-appendix.md",
