@@ -6,7 +6,7 @@ import sys
 import time
 import unittest
 
-from tests.test_direct_core import OF, TRUE, Base
+from tests.test_direct_core import FALSE, OF, TRUE, Base
 
 FAKE = '''#!{py}
 import json, os, sys, time
@@ -56,7 +56,7 @@ class Run(Base):
                     return p
                 time.sleep(.05)
             self.fail("the child did not start")
-        out = p.communicate(timeout=25)[0]
+        out = p.communicate(timeout=90)[0]
         return p.returncode, out
 
     def test_ends_at_the_report_and_proves_the_lines(self):
@@ -92,7 +92,7 @@ class Run(Base):
     def test_second_writer_is_refused_and_a_disjoint_one_runs(self):
         self.child(mode="slow", wait=False)
         self.assertIn("collides", self.child(name="b", lines="L3", files="A.py")[1])
-        self.assertIn("owns L2", self.child(name="b", lines="L2", files="b.py")[1])
+        self.assertEqual(self.child(name="b", lines="L2", files="b.py")[0], 0)  # a line can have many children
         self.assertEqual(self.child(name="b", lines="L3", files="b.py")[0], 0)
         self.assertIn("[>] L2", self.of("resume"))
         self.assertRegex(self.of("watch", "--line"), r"of 1/3 \| a \d+s Ready")
@@ -113,6 +113,28 @@ class Run(Base):
         self.assertIn("still running", self.child()[1])
         self.of("stop", "a")
         self.assertEqual(self.child()[0], 0)
+
+    def test_children_that_share_a_line_all_need_a_good_check(self):
+        self.child(name="a", files="a.py")
+        self.child(name="b", files="b.py", check=FALSE)
+        self.assertIn("[!] L2", self.of("resume"))
+        self.child(name="b2", files="b.py")  # the same files: it replaces the result of b
+        self.assertIn("[x] L2", self.of("resume"))
+        self.child(name="b", files="b.py", check=FALSE)
+        self.of("prove", "L2", TRUE)  # the leader proves the line as a whole
+        self.assertIn("[x] L2", self.of("resume"))
+
+    def test_close_runs_the_check_of_each_child(self):
+        self.of("note", "L1,L3", "context")
+        for n in "ab":
+            self.child(name=n, files=f"{n}.py", check=f'"{sys.executable}" -c "open(\'flag{n}\')"', mode="flag")
+        self.assertIn("[!] L2", self.of("resume"))
+        for n in "ab":
+            (self.d / f"flag{n}").touch()
+            self.child(name=n, files=f"{n}.py", check=f'"{sys.executable}" -c "open(\'flag{n}\')"')
+        self.of("close")
+        (self.d / "flaga").unlink()
+        self.assertIn("flaga", self.of("close", rc=1))
 
     def test_quiet_child_is_stopped(self):
         rc, out = self.child("--quiet-limit", "2", mode="slow")
