@@ -520,6 +520,37 @@ def legacy_packet_hash_for(root: Path, packet: dict[str, Any]) -> str | None:
     return old_hash
 
 
+def resolve_result_ref(
+    root: Path, packet: Any, result_ref: Any, *, must_exist: bool
+) -> Path:
+    """``result_ref`` in the child's checkout, else in the field checkout.
+
+    ``.orderfield/`` paths always live in the field checkout: a recorded
+    worktree has none. The prompt gives such a child absolute field paths, so
+    an absolute path inside either tree is that path. Dies like
+    ``safe_relative_path``."""
+    base = ScopeWrite.checkout(root, packet) if isinstance(packet, dict) else root
+    rel = str(result_ref or "")
+    if Path(rel).is_absolute():
+        for tree in (base, root):
+            try:
+                rel = result_ref = Path(rel).resolve().relative_to(tree.resolve()).as_posix()
+                break
+            except (OSError, ValueError):
+                continue
+    if posix_owns_path(rel).startswith(".orderfield/") and not (root / rel).exists():
+        rel = result_ref = physical_field_rel(root, rel)
+    if (
+        base != root.resolve()
+        and rel
+        and not posix_owns_path(rel).startswith(".orderfield/")
+        and not Path(rel).is_absolute()
+        and (base / rel).exists()
+    ):
+        return safe_relative_path(base, result_ref, "done result_ref", must_exist=must_exist)
+    return safe_relative_path(root, result_ref, "done result_ref", must_exist=must_exist)
+
+
 def validate_residual_for_packet(
     res: Any,
     packet: dict[str, Any],
@@ -543,12 +574,7 @@ def validate_residual_for_packet(
     if res.get("status") == "done":
         result_ref = res.get("result_ref")
         try:
-            path = safe_relative_path(
-                root,
-                result_ref,
-                "done result_ref",
-                must_exist=True,
-            )
+            path = resolve_result_ref(root, packet, result_ref, must_exist=True)
             if not path.exists():
                 errs.append(f"done result_ref does not exist: {result_ref}")
         except SystemExit:
@@ -1723,14 +1749,14 @@ class CloseEvidence:
         return OwnedWrite.applies(res, packet)
 
     @staticmethod
-    def _resolve_result_file(res: Any, root: Path) -> Path | None:
+    def _resolve_result_file(
+        res: Any, root: Path, packet: Any = None
+    ) -> Path | None:
         result_ref = res.get("result_ref") if isinstance(res, dict) else None
         if not result_ref:
             return None
         try:
-            path = safe_relative_path(
-                root, result_ref, "done result_ref", must_exist=False
-            )
+            path = resolve_result_ref(root, packet, result_ref, must_exist=False)
         except SystemExit:
             return None
         return path if path.is_file() else None
@@ -1755,7 +1781,7 @@ class CloseEvidence:
             seen.add(key)
             out.append(path)
 
-        result_file = CloseEvidence._resolve_result_file(res, root)
+        result_file = CloseEvidence._resolve_result_file(res, root, packet)
         if result_file is not None:
             add(result_file)
         if isinstance(packet, dict):
@@ -1771,7 +1797,7 @@ class CloseEvidence:
         Implementer / owns-path: published ``result_ref`` or a changed
         owned product file. Never scratch when product is required.
         """
-        result_file = CloseEvidence._resolve_result_file(res, root)
+        result_file = CloseEvidence._resolve_result_file(res, root, packet)
         if not CloseEvidence.product_required(res, packet):
             return result_file
         candidates = CloseEvidence.proof_candidates(res, root, packet)
@@ -1882,9 +1908,7 @@ class CloseEvidence:
         result_path: Path | None = None
         if result_ref:
             try:
-                path = safe_relative_path(
-                    root, result_ref, "done result_ref", must_exist=False
-                )
+                path = resolve_result_ref(root, packet, result_ref, must_exist=False)
                 if path.is_file():
                     result_path = path
                 elif path.exists():
@@ -2038,26 +2062,12 @@ class OwnedWrite:
 
     @staticmethod
     def bases(root: Path, packet: dict[str, Any]) -> list[Path]:
-        out: list[Path] = []
-        seen: set[Path] = set()
-        child = str(packet.get("child_id") or "")
-        recorded = (load_worktrees(root).get("trees") or {}).get(child)
-        if isinstance(recorded, dict) and recorded.get("path"):
-            tree = Path(str(recorded["path"]))
-            try:
-                resolved = tree.resolve()
-            except OSError:
-                resolved = tree
-            if tree.exists() and resolved not in seen:
-                out.append(tree)
-                seen.add(resolved)
-        try:
-            root_resolved = root.resolve()
-        except OSError:
-            root_resolved = root
-        if root_resolved not in seen:
-            out.append(root)
-        return out
+        """The one checkout this child writes: ``ScopeWrite.checkout``.
+
+        A product write in the field checkout is not the work of a child
+        that has a recorded worktree."""
+        tree = ScopeWrite.checkout(root, packet)
+        return [root if tree == root.resolve() else tree]
 
     @staticmethod
     def targets(root: Path, packet: dict[str, Any]) -> list[Path]:
@@ -2978,6 +2988,14 @@ class ScopeWrite:
         ScopeWrite._save(root, packet, doc)
 
     @staticmethod
+    def drift(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[str]:
+        """Dirty paths that changed between two snapshots of one checkout."""
+        if not before or not after:
+            return []
+        old, new = before.get("dirty") or {}, after.get("dirty") or {}
+        return sorted(p for p in {*old, *new} if old.get(p) != new.get(p))
+
+    @staticmethod
     def _keep_unreadable(root: Path, packet: dict[str, Any], doc: Any) -> bool:
         """Unreadable re-spawn over a prior baseline: mark it, keep the rest."""
         if not isinstance(doc, dict) or not isinstance(doc.get("before"), dict):
@@ -3542,9 +3560,7 @@ def verifier_done_errors(
     result_ref = res.get("result_ref")
     if result_ref:
         try:
-            path = safe_relative_path(
-                root, result_ref, "done result_ref", must_exist=True
-            )
+            path = resolve_result_ref(root, packet, result_ref, must_exist=True)
             if path.is_file() and path.stat().st_size == 0:
                 errs.append("verifier done result_ref is empty")
         except SystemExit:
@@ -4053,7 +4069,7 @@ def slave_contract(
 
 
 def compact_packet_for_prompt(
-    packet: dict[str, Any], root: Path | None = None
+    packet: dict[str, Any], root: Path | None = None, *, absolute: bool = False
 ) -> dict[str, Any]:
     """Prompt ORDER view is compact; canonical disk packet stays full.
 
@@ -4068,18 +4084,27 @@ def compact_packet_for_prompt(
         }
     if root is None:
         return view
+
+    def shown(rel: Any) -> str:
+        text = physical_field_rel(root, str(rel))
+        return str(root.resolve() / text) if absolute else text
+
     scope = packet.get("review_scope")
     if isinstance(scope, dict) and scope.get("published"):
         view["review_scope"] = {
-            **scope, "published": list(ReviewScope.publication_paths(root, scope).values())
+            **scope,
+            "published": [
+                str(root.resolve() / path) if absolute else path
+                for path in ReviewScope.publication_paths(root, scope).values()
+            ],
         }
     for key in ("residual_path", "scratch_dir", "spec_ref"):
         if view.get(key):
-            view[key] = physical_field_rel(root, str(view[key]))
+            view[key] = shown(view[key])
     nested = view.get("order")
     if isinstance(nested, dict) and nested.get("spec_ref"):
         nested = dict(nested)
-        nested["spec_ref"] = physical_field_rel(root, str(nested["spec_ref"]))
+        nested["spec_ref"] = shown(nested["spec_ref"])
         view["order"] = nested
     return view
 
@@ -4107,15 +4132,32 @@ def render_prompt(
     packet: dict[str, Any],
     inline: bool = False,
     root: Path | None = None,
-    contract_abs: bool = False,
 ) -> str:
-    body = slave_contract(inline=inline, root=root, absolute=contract_abs)
+    # A recorded worktree has no .orderfield/: every field path is absolute.
+    checkout = ScopeWrite.checkout(root, packet) if root is not None else None
+    away = checkout is not None and checkout != root.resolve()
+    body = slave_contract(inline=inline, root=root, absolute=away)
+    if away:
+        body += (
+            "\n## Your checkout\n\n"
+            f"Work only in this git worktree: `{checkout}`\n"
+            "Product paths in this packet are relative to it. Read, edit and "
+            f"run product files there, never in `{root.resolve()}`: the gates "
+            "judge the worktree only. Field paths (`.orderfield/`) below are "
+            "absolute. `result_ref` may be such a path, or a product path "
+            "relative to the worktree.\n"
+        )
+
+    def shown(rel: Any) -> str:
+        text = physical_field_rel(root, str(rel)) if root is not None else str(rel)
+        return str(root.resolve() / text) if away and text else text
+
     role = str(packet.get("role") or "")
     contract = ROLE_CONTRACTS.get(role)
     if contract:
         body += f"\n## Role contract — {role}\n\n{contract}\n"
     body += "\n" + PROMPT_NO_PERSONA + "\n"
-    view = compact_packet_for_prompt(packet, root=root)
+    view = compact_packet_for_prompt(packet, root=root, absolute=away)
     scope = view.get("review_scope")
     if isinstance(scope, dict) and role in ReviewScope.REVIEW_ROLES:
         body += ReviewScope.prompt_block(role, scope)
@@ -4134,19 +4176,9 @@ def render_prompt(
     spec_ref = packet.get("spec_ref") or (packet.get("order") or {}).get("spec_ref")
     # Paths a child must open resolve to the physical field home (sibling
     # fields live under .orderfield/fields/<id>/); the packet JSON stays canonical.
-    spec_ref_physical = (
-        physical_field_rel(root, str(spec_ref)) if (root is not None and spec_ref) else spec_ref
-    )
-    residual_physical = (
-        physical_field_rel(root, str(packet["residual_path"]))
-        if root is not None
-        else packet["residual_path"]
-    )
-    scratch_physical = (
-        physical_field_rel(root, str(packet.get("scratch_dir") or ""))
-        if root is not None
-        else packet.get("scratch_dir") or ""
-    )
+    spec_ref_physical = shown(spec_ref) if spec_ref else spec_ref
+    residual_physical = shown(packet["residual_path"])
+    scratch_physical = shown(packet.get("scratch_dir") or "")
     if spec_ref:
         owned = packet.get("owns_requirements") or []
         paths = packet.get("owns_paths") or []
@@ -4198,11 +4230,7 @@ def render_prompt(
                 "VERIFIED_INTERNAL does not close a contract-surface requirement. "
                 "The loop is not resolved until of contrast exits 0.\n"
             )
-    order_rel = (
-        physical_field_rel(root, ".orderfield/ORDER.json")
-        if root is not None
-        else ".orderfield/ORDER.json"
-    )
+    order_rel = shown(".orderfield/ORDER.json")
     text = (
         body
         + "\n\n---\n\n# Slaving packet\n\n```json\n"
@@ -4230,9 +4258,7 @@ def render_prompt(
         wave = packet.get("wave")
         child = str(packet.get("child_id") or "")
         if isinstance(wave, int) and CHILD_ID_RE.fullmatch(child):
-            template = canonical_template_rel(wave, child)
-            if root is not None:
-                template = physical_field_rel(root, template)
+            template = shown(canonical_template_rel(wave, child))
             text += (
                 f"Start from `{template}` (identity prefilled): copy it to the "
                 "residual path and fill status, result_ref, residual, metrics.\n"

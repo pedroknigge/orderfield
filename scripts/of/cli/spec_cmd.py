@@ -67,6 +67,7 @@ from of.spec import (
     discard_disposable_ingest,
     extract_requirements_from_spec,
     failure_hold,
+    is_active_requirement,
     find_requirement,
     load_requirements,
     load_user_json,
@@ -84,6 +85,7 @@ from of.spec import (
     OutsideVerifier,
     requirement_source_cite,
     requirement_surface,
+    ContractSurface,
     RequirementSurface,
     save_requirements,
     snapshot_spec,
@@ -159,9 +161,9 @@ def _stamp_checkout(
         )
         owners.append(owned)
     if len(set(owners)) == 1 and len(owners[0]) == 1:
-        from of.field import proof_checkout
+        from of.field import stamp_checkout
 
-        return proof_checkout(root, owners[0][0])
+        return stamp_checkout(root, owners[0][0])
     return root
 
 
@@ -359,6 +361,8 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
                 )
                 if raw.get("surface") in {"contract", "internal"}:
                     incoming_item["surface"] = raw["surface"]
+                if ContractSurface.cannot_hide(incoming_item):
+                    incoming_item["surface"] = "contract"
                 incoming_item["surface"] = requirement_surface(incoming_item)
                 if "pair" in raw:
                     incoming_item["pair"] = bool(raw["pair"])
@@ -404,6 +408,12 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             }
         )
         surface_arg = str(getattr(args, "surface", None) or "").strip().lower()
+        if surface_arg == "internal" and ContractSurface.cannot_hide(added):
+            why = RequirementSurface.CANNOT_HIDE.format(
+                id=rid, cause=ContractSurface.hide_cause(added)
+            )
+            print(f"of: note — {why}; recorded as contract", file=sys.stderr)
+            surface_arg = "contract"
         if surface_arg in {"contract", "internal"}:
             added["surface"] = surface_arg
         added["surface"] = requirement_surface(added)
@@ -546,7 +556,8 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
             item = find_requirement(data, require_req_id(raw))
             if item is None:
                 continue
-            why = OutsideVerifier.reason(root, item, proof=cite)
+            why = None if takeover else OutsideVerifier.cite_refusal(root, item, cite)
+            why = why or OutsideVerifier.reason(root, item, proof=cite)
             if why:
                 denied.append(why)
         if denied:
@@ -581,6 +592,14 @@ def _cmd_spec_locked(args: argparse.Namespace, root: Path) -> None:
         item["status"] = "verified_contract"
         item["proof_cite"] = cite
         item["proof_sha"] = proof_sha
+        tree = stamp_checkout or root
+        product = OutsideVerifier.product_state(root, item, tree)
+        away = "" if tree == root else str((item.get("owned_by") or [""])[0])
+        for key, value in (("proof_product", product), ("proof_worktree", away)):
+            if value:
+                item[key] = value
+            else:
+                item.pop(key, None)
         if both_sides:
             item["pair_checked"] = True
         changed = True
@@ -2442,6 +2461,138 @@ class CloseChecklist:
         )
 
 
+class CloseRecheck:
+    """Prove again, at close, that the product in the field checkout works.
+
+    A stamp proves the product at the time of the stamp. A later write can
+    break it. ``of close`` runs each distinct proof command again, in the
+    field checkout. A cited file cannot run again: close compares the files
+    its children own with the ones it proved. Work that is still in a child
+    worktree is not in the product.
+    """
+
+    BROKEN = (
+        "{ids} proof command {cmd!r} exits {code} now; {line} "
+        "fix the product, then of spec --verified-contract ID --run <cmd>. "
+        "Close runs a proof command again: one that works only once must first "
+        "remove its own output"
+    )
+    UNLANDED = (
+        "{child} has unlanded work in its worktree {path}. "
+        "Run of worktree land --child-id {child}, "
+        "or of worktree remove --child-id {child} --force to discard it"
+    )
+    MOVED = (
+        "{id} product files changed after its cited proof {cite}; run the surface "
+        "again, then of spec --verified-contract {id} --run <cmd> (or a new --cite)"
+    )
+
+    @staticmethod
+    def unlanded(root: Path) -> list[str]:
+        from of.field import load_worktrees, proof_checkout, worktree_unlanded
+
+        trees = load_worktrees(root)["trees"]
+        problems = []
+        for child in sorted({c["child_id"] for c in OutsideVerifier._children(root)}):
+            recorded = trees.get(child)
+            tree = proof_checkout(root, child)
+            if (
+                isinstance(recorded, dict)
+                and tree != root.resolve()
+                and tree.is_dir()
+                and worktree_unlanded(tree, recorded)
+            ):
+                problems.append(CloseRecheck.UNLANDED.format(child=child, path=tree))
+        return problems
+
+    @staticmethod
+    def command(root: Path, cite: str) -> tuple[str, int]:
+        """``(command, timeout)`` of a leader-signed receipt; empty otherwise."""
+        from of.receipt import EvidenceReceipt, KernelVerify
+
+        path = CloseProof.cite_file(root, cite)
+        receipt = EvidenceReceipt.load_receipt(path) if path is not None else None
+        if receipt is None or KernelVerify.signed_input_rows(root, receipt) is None:
+            return "", 0
+        limit = receipt.get("timeout_s")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            limit = KernelVerify.DEFAULT_TIMEOUT_S
+        return str(receipt.get("command") or "").strip(), limit
+
+    @staticmethod
+    def run(
+        root: Path, order: dict[str, Any]
+    ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+        """``(runs, ids that nothing could check, refusals)``."""
+        from of.receipt import KernelVerify
+        from of.regime import DoneWhenEvidence, done_when_for
+
+        commands: dict[str, dict[str, Any]] = {}
+        unchecked: list[str] = []
+        problems = CloseRecheck.unlanded(root)
+        if problems:
+            return [], [], problems
+        for item in load_requirements(root).get("requirements") or []:
+            if not is_active_requirement(item) or item.get("status") != "verified_contract":
+                continue
+            rid = str(item.get("id") or "")
+            cite = str(item.get("proof_cite") or "")
+            command, limit = CloseRecheck.command(root, cite)
+            proved = item.get("proof_product")
+            proved = proved if isinstance(proved, dict) else None
+            moved = proved is not None and (
+                OutsideVerifier.product_state(root, item, root, proved) != proved
+            )
+            if command:
+                row = commands.setdefault(command, {"ids": [], "limit": limit, "moved": []})
+                row["ids"].append(rid)
+                row["limit"] = max(row["limit"], limit)
+                row["moved"] += [rid] if moved else []
+                continue
+            if proved is None:
+                unchecked.append(rid)
+            elif moved:
+                problems.append(CloseRecheck.MOVED.format(id=rid, cite=cite))
+        # done_when runs its own commands right after this; do not run them twice.
+        gate = {DoneWhenEvidence.classify(str(c))[0] for c in done_when_for(order)}
+        scratch = field_home(root) / "work" / "scratch" / "_leader_verify"
+        runs: list[dict[str, Any]] = []
+        for command, row in commands.items():
+            if command in gate:
+                continue
+            print(f"recheck     {','.join(row['ids'])}  {command}", flush=True)
+            receipt, rel, code = KernelVerify.execute(
+                root,
+                scratch,
+                command,
+                command_id=f"close-{sha256_text(command)[:12]}",
+                timeout_s=row["limit"],
+            )
+            runs.append(
+                {
+                    "command": command,
+                    "exit": code,
+                    "requirements": row["ids"],
+                    # Changed since the stamp; the command passed again.
+                    "product_changed": row["moved"],
+                    "source_sha256": str(receipt.get("source_hash") or ""),
+                }
+            )
+            if code != 0:
+                source = root / str(receipt.get("source_path") or "")
+                try:
+                    said = source.read_text("utf-8", "replace").strip().splitlines()
+                except OSError:
+                    said = []
+                problems.append(
+                    CloseRecheck.BROKEN.format(
+                        ids=",".join(row["ids"]), cmd=command, code=code,
+                        line=f"{said[-1][:160]} [{rel}];" if said else f"[{rel}];",
+                    )
+                )
+        return runs, unchecked, problems
+
+
 class CloseProof:
     """Durable close artifact. Written in the same WAL generation as ORDER.
 
@@ -2758,15 +2909,18 @@ class CloseProof:
                 row["kind"] = "file"
         order = load_order(root)
         done_rows: list[dict[str, Any]] = []
+        recheck: list[dict[str, Any]] = []
+        unchecked: list[str] = []
         if problems:
             problems.extend(DoneWhenEvidence.gaps(order))
         else:
             contrast = ContrastReport.human(ContrastReport.document(root, order))
+            recheck, unchecked, problems = CloseRecheck.run(root, order)
             done_rows, gaps = DoneWhenEvidence.bind(
                 root, order, contrast_output=contrast
             )
             problems.extend(gaps)
-            if gaps:
+            if problems:
                 done_rows = []
         bundle = {
             "git": CloseProof.git_binding(root),
@@ -2775,6 +2929,7 @@ class CloseProof:
             "requirements": requirements,
             "review": ReviewWitness.document(root),
             "done_when": done_rows,
+            "recheck": {"runs": recheck, "not_run": unchecked},
         }
         return bundle, sources, problems
 
@@ -3157,6 +3312,12 @@ def cmd_close(args: argparse.Namespace) -> None:
         f"{label}      spec_hash={str(order.get('spec_hash') or '')[:12]}…  "
         f"rev={order['rev']}  proof={CloseProof.FILENAME}"
     )
+    if bundle["recheck"]["not_run"]:
+        print(
+            "of: note — cited proof, no command to run again: "
+            + ", ".join(bundle["recheck"]["not_run"]),
+            file=sys.stderr,
+        )
     review = bundle.get("review") if isinstance(bundle.get("review"), dict) else {}
     print(ReviewWitness.line(review))
     if sources:

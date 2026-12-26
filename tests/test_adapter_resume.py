@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from _harness import write_stub  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
 DONE = ROOT / "assets" / "fixtures" / "residual.done.json"
@@ -122,8 +124,8 @@ class AdapterResumeGate(unittest.TestCase):
         codex = self.argv("codex", residual)
         # codex resume is a subcommand: `codex exec resume <id> ...`
         self.assertEqual(
-            codex[codex.index("exec"): codex.index("exec") + 3],
-            ["exec", "resume", "sess_abc"],
+            codex[codex.index("exec"): codex.index("exec") + 4],
+            ["exec", "--approve-for-me", "resume", "sess_abc"],
         )
         self.assertLess(codex.index("resume"), codex.index("PROMPT"))
         grok = self.argv("grok", residual)
@@ -170,14 +172,13 @@ class AdapterResumeGate(unittest.TestCase):
         os.environ["OF_TRUST"] = "auto-edit"
         argv = self.argv("codex", residual)
         self.assertEqual(
-            argv[argv.index("exec"): argv.index("exec") + 3],
-            ["exec", "resume", "sess_abc"],
+            argv[argv.index("exec"): argv.index("exec") + 4],
+            ["exec", "--approve-for-me", "resume", "sess_abc"],
         )
-        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
-        self.assertIn("--approve-for-me", argv)
         os.environ["OF_TRUST"] = "plan"
         argv = self.argv("codex", residual)
         self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
+        self.assertLess(argv.index("--sandbox"), argv.index("resume"))
         self.assertNotIn("--approve-for-me", argv)
         os.environ["OF_TRUST"] = "conservative"
         argv = self.argv("codex", residual)
@@ -291,9 +292,7 @@ class AdapterResumeSpawn(unittest.TestCase):
         return residual
 
     def _install(self, name: str, body: str) -> None:
-        fake = self.bindir / name
-        fake.write_text("#!/usr/bin/env python3\n" + textwrap.dedent(body).lstrip("\n"), encoding="utf-8")
-        fake.chmod(0o755)
+        write_stub(self.bindir / name, textwrap.dedent(body).lstrip("\n"))
 
     def _spawn(self, adapter: str, binary: str) -> subprocess.CompletedProcess[str]:
         return run_of(
@@ -417,7 +416,7 @@ class AdapterResumeSpawn(unittest.TestCase):
             self.packet_rel,
             extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         meta = json.loads(spawn_meta.read_text(encoding="utf-8"))
         self.assertEqual(meta["outcome"], "nonzero_exit")
         self.assertEqual(meta["exit"], 1)
@@ -449,7 +448,7 @@ class AdapterResumeSpawn(unittest.TestCase):
             self.packet_rel,
             extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         meta = json.loads(
             (self.tmp / ".orderfield/waves/001/spawns/r1.json").read_text(
                 encoding="utf-8"
@@ -473,8 +472,6 @@ class AdapterResumeSpawn(unittest.TestCase):
             "explorer",
             "--child-id",
             "r2",
-            "--seconds",
-            "5",
         )
         self.assertEqual(packed.returncode, 0, packed.stderr)
         packet_rel = ".orderfield/waves/001/packets/r2.json"
@@ -494,6 +491,8 @@ class AdapterResumeSpawn(unittest.TestCase):
             "grok",
             "--packet",
             packet_rel,
+            "--timeout",
+            "5",
             extra_env={"PATH": f"{self.bindir}:{os.environ.get('PATH', '/usr/bin')}"},
         )
         self.assertNotEqual(spawned.returncode, 0, spawned.stderr)

@@ -960,6 +960,40 @@ WAIT_ALLOW = (
         "(at least 5 seconds) between disk reads while a child is in flight. Idle "
         "returns without sleeping. The ticks are the wait/watch contracts, not retries.",
     ),
+    WaitAllow(
+        "scripts/of/cli/progress_cmd.py",
+        "_follow",
+        1,
+        0,
+        "of progress --follow waits for a record on disk to change. The stdlib has no "
+        "portable file watch, so it compares a fingerprint on each POLL_S tick and ends "
+        "on the state it reads, never on a count of ticks.",
+    ),
+    WaitAllow(
+        "scripts/of/cli/progress_cmd.py",
+        "cmd_stop",
+        1,
+        0,
+        "of stop waits for the of spawn in another process to settle the record. That "
+        "process is not a child, so there is no wait call; after SETTLE_S of stop "
+        "settles the record itself under the field lock.",
+    ),
+    WaitAllow(
+        "scripts/of/cli/wave.py",
+        "run_child",
+        0,
+        1,
+        "proc.wait(timeout) is the event wait on the child exit. TimeoutExpired is the "
+        "one-second tick that reads the signs of life, not a failed step that runs again.",
+    ),
+    WaitAllow(
+        "scripts/of/supervise.py",
+        "end",
+        2,
+        0,
+        "of stop ends a process that another of spawn started, so it cannot wait() on it. "
+        "It polls the recorded pid until it is gone or the SIGTERM / SIGKILL grace ends.",
+    ),
 )
 
 

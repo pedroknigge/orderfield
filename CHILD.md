@@ -46,7 +46,7 @@ If the leader is also working in the same git repo:
 - Use your own `git worktree` (or equivalent). Do not work in the leader's dirty tree.
 - Do not symlink the leader's `node_modules` (or other toolchain) into the worktree — that measures the leader's pre-refactor deps, not the field.
 - Install inside the worktree (`pnpm install --frozen-lockfile` or this repo's equivalent).
-- Remove the worktree when the slice closes. The leader (not you) stops and releases Orca workers started for the slice, then closes leftover Host panes (`orca worktree rm` / `terminal close --tab`). `worker-stop` does not delete this worktree or Host rows — you still remove the of-worktree.
+- Do not remove this worktree: collect reads your work there. Only the leader runs `of worktree land`, then `of worktree remove`. The leader also stops and releases Orca workers started for the slice, then closes leftover Host panes (`orca worktree rm` / `terminal close --tab`).
 
 If **all** children need this, it belongs in `ORDER.constraints` (`of patch --constraints-add`), not pasted into every `--slice`. The Orca leader still `worker-stop`s then `worker-release`s dispatches it started; that is not your residual.
 
@@ -58,7 +58,7 @@ Append one line to `.orderfield/work/scratch/<child_id>/PULSE` when you start, a
 2026-08-30T17:23:00Z reading src/domain, mapping invariants
 ```
 
-Format: UTC timestamp, one space, ten words or fewer — not a diary. `of spawn` may append harness stream-json lines to the same file. `of status` / `of resume` / `of pulse` print the last 1–3 lines under `running` while your residual is MISSING. The leading UTC stamp is a content heartbeat: while it is younger than `budget.seconds`, `next` keeps an `of handoff` claim live past its lease. Scratch and shared-repo product mtime are activity evidence for `of pulse` display only — not process health or per-child write attribution; `next` never reads mtime. After spawn `ended_at`, leftover `PULSE` is not ALIVE (`done_without_residual` if the residual is still missing). A long stretch with no heartbeat can look stale from outside.
+Format: UTC timestamp, one space, ten words or fewer — not a diary. `of spawn` may append harness stream-json lines to the same file. `of status` / `of resume` / `of pulse` print the last 1–3 lines under `running` while your residual is MISSING. The leading UTC stamp is a content heartbeat: while it is younger than the 30-minute lease, `next` keeps an `of handoff` claim live. A spawned child that gives no sign (output, scratch write, CPU) for 30 minutes is stopped as hung. Scratch and shared-repo product mtime are activity evidence for `of pulse` display only — not process health or per-child write attribution; `next` never reads mtime. After spawn `ended_at`, leftover `PULSE` is not ALIVE (`done_without_residual` if the residual is still missing). A long stretch with no heartbeat can look stale from outside.
 
 ## You may
 
@@ -80,6 +80,7 @@ Product comments are short and factual, not the field diary. Same capability, le
 - Return a thinking diary as the result. Do not paste a chat transcript into `residual.evidence` or `proposed_patch.notes`. Structured evidence (counts, paths, shas) may exceed 4000 chars; stay under 40 lines.
 - Roleplay a persona or expert costume. explorer, implementer, adversary, synthesizer, and verifier are ownership and review partitions, not specialist hats.
 - Treat workspace as a lock, or invent `of claim` / file leases (`of handoff` writes the claim, not you).
+- Kill by name (`pkill`, `killall`, `kill $(pgrep …)`). A name pattern also matches the leader, the siblings, and other sessions. Stop only a process you started, by its pid.
 - Post a GitHub issue (`of issue --confirm`, `of issue` without `--dry-run`, `gh issue create`, GitHub MCP, or any API). A child never posts.
 
 ## Auto-report (HITL)

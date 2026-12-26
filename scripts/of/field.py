@@ -134,6 +134,7 @@ from of.constants import (  # noqa: F401 — re-exported kernel names
     MUTATING_COMMANDS,
     MUTATING_COMMANDS_ORDER,
     PHASES,
+    PULSE_QUIET_SECONDS,
     PULSE_STALE_MINUTES,
     ROLES,
 )
@@ -174,7 +175,6 @@ ROLE_CONTRACTS = {
 CHECKPOINT_MAX_CHARS = 2000
 CHECKPOINT_MAX_LINES = 24
 LIST_DEFAULT_LIMIT = 32  # of learn --list / of worktree list / of fields; --all prints the rest
-PULSE_QUIET_SECONDS = 300
 # Draft 2020-12 keywords validate_schema enforces. Public schemas may
 # also carry annotations. A keyword outside both sets is dual-truth.
 LEARNING_SOURCE_LEADER = "leader"
@@ -219,6 +219,8 @@ FIELD_BIND_COMMANDS = {
     "resume",
     "status",
     "pulse",
+    "progress",
+    "stop",
     "checkpoint",
     "pack",
     "unpack",
@@ -1256,6 +1258,44 @@ def worktree_path_inside_project(root: Path, path: Path) -> bool:
         return False
 
 
+WORKTREE_CLUTTER = frozenset({
+    "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".coverage", ".DS_Store",
+})
+
+
+def is_clutter(rel: str) -> bool:
+    """A file that a run leaves behind, not a product file."""
+    return bool(WORKTREE_CLUTTER & set(Path(rel).parts))
+
+
+def worktree_unlanded(dest: Path, recorded: dict[str, Any]) -> bool:
+    """The worktree holds work that the field checkout does not have.
+
+    ``head`` moves with each land, so the next wave in the same worktree
+    counts again. A record of an older kernel did not move it: its ``landed``
+    stands."""
+    if recorded.get("landed") and not recorded.get("landed_head"):
+        return False
+    status = run_git(dest, "status", "--porcelain", "-z", "--untracked-files=all").stdout or ""
+    if any(row[3:] and not is_clutter(row[3:]) for row in status.split("\0")):
+        return True
+    base = str(recorded.get("head") or "")
+    head = (run_git(dest, "rev-parse", "HEAD").stdout or "").strip()
+    if not base or base == "-" or not head:
+        return False
+    return bool((run_git(dest, "rev-list", f"{base}..{head}").stdout or "").strip())
+
+
+def stamp_checkout(root: Path, child_id: str) -> Path:
+    """Tree that a proof of this child's work runs in: its worktree until the
+    work is landed, the field checkout after that."""
+    tree = proof_checkout(root, child_id)
+    recorded = load_worktrees(root)["trees"].get(child_id)
+    if isinstance(recorded, dict) and tree.is_dir() and worktree_unlanded(tree, recorded):
+        return tree
+    return root
+
+
 def proof_checkout(root: Path, child_id: str) -> Path:
     """Linked worktree recorded for this child, else the field checkout.
 
@@ -1764,7 +1804,11 @@ class SpawnRecord:
         if not SpawnRecord.unsettled(root, packet):
             return False
         meta = SpawnRecord.load(root, packet)
-        if SpawnRecord.liveness(meta) != SpawnRecord.DEAD or SpawnRecord.launching(meta):
+        if (
+            SpawnRecord.liveness(meta) != SpawnRecord.DEAD
+            or SpawnRecord.launching(meta)
+            or SpawnRecord.attended(meta)
+        ):
             return False
         return ResidualClass.of(root, packet)[0] == ResidualClass.VALID
 
@@ -1825,7 +1869,8 @@ class SpawnRecord:
     ) -> tuple[str, bool]:
         """Harness exit 0 without a valid residual is not a healthy ok flight.
 
-        A present file that fails the gate is ``residual_invalid`` (next
+        ``timed_out``: the kernel ended the wait (an explicit --timeout, or
+        silence past the hang window). A present file that fails the gate is ``residual_invalid`` (next
         REPAIR), not ``done_without_residual`` (nothing landed).
 
         The one quota door: a failed run (nonzero exit or packet-budget
@@ -1868,8 +1913,9 @@ class SpawnRecord:
 
         return packet_residual_missing(root, packet)
 
-    OVER_BUDGET = "over_budget"
-    UNBOUNDED = "unbounded"
+    STUCK = "stuck"
+    # Also the outcome of a child that of spawn stopped for silence.
+    HUNG = "hung"
     DEAD_WITHOUT_METADATA = "dead-without-metadata"
 
     @staticmethod
@@ -1988,16 +2034,47 @@ class SpawnRecord:
 
     @staticmethod
     def launching(meta: dict[str, Any] | None, now: float | None = None) -> bool:
-        """Pid-less started record younger than LAUNCH_GRACE_S.
+        """The ``of spawn`` that claimed the record has not stamped a pid yet.
 
-        claim_started releases field.lock before run_child stamps the pid,
-        so a prior valid residual next to it is not an orphan yet.
+        claim_started releases field.lock before run_child stamps the pid.
+        A slow harness probe can take a minute, so the launcher's own process
+        answers (``attended``); a record without one gets LAUNCH_GRACE_S.
         """
         if not isinstance(meta, dict) or SpawnRecord.pid_of(meta) is not None:
             return False
+        if "launcher" in meta:
+            return SpawnRecord.attended(meta)
         started = parse_utc(meta.get("started_at"))
         clock = now if now is not None else time.time()
         return started is not None and clock < started + SpawnRecord.LAUNCH_GRACE_S
+
+    @staticmethod
+    def attended(meta: dict[str, Any] | None) -> bool:
+        """An open record whose ``of spawn`` still runs: starting the child,
+        waiting for it, or settling it. Its verdict is not final yet."""
+        if not isinstance(meta, dict) or SpawnRecord.settled(meta) or meta.get("dry_run"):
+            return False
+        launcher = meta.get("launcher")
+        if not isinstance(launcher, dict):
+            return False
+        pid = SpawnRecord.pid_of(launcher)
+        if pid is None or pid == os.getpid():
+            return False  # this command is the reader now, not the watcher
+        return SpawnRecord.liveness(launcher) != SpawnRecord.DEAD
+
+    @staticmethod
+    def hang_window(meta: dict[str, Any] | None) -> int:
+        """Seconds of silence that mean hung for this spawn. 0 = never."""
+        chosen = meta.get("hang_s") if isinstance(meta, dict) else None
+        if isinstance(chosen, int) and not isinstance(chosen, bool) and chosen >= 0:
+            return chosen
+        return int(PULSE_STALE_MINUTES * 60)
+
+    @staticmethod
+    def launcher() -> dict[str, Any]:
+        """Identity of this ``of spawn`` process, for ``launching``."""
+        pid = os.getpid()
+        return {"pid": pid, "start_epoch": proc_start_epoch(pid), "host_id": host_id()}
 
     @staticmethod
     def registry_live_pid(child_id: str) -> int | None:
@@ -2093,7 +2170,7 @@ class SpawnRecord:
                                 cid, prior, path, live
                             )
                         )
-                    if not force:
+                    if not force or SpawnRecord.attended(prior):
                         die(SpawnRecord.in_flight_message(cid, prior, path))
                     overridden = prior
             dump_bytes(path, json_payload_bytes(meta))
@@ -2121,50 +2198,63 @@ class SpawnRecord:
         )
 
     @staticmethod
-    def over_budget(
+    def silence(
+        meta: dict[str, Any] | None, now: float, beat: float | None = None
+    ) -> float | None:
+        """Seconds since the newest recorded sign of life of an open spawn.
+
+        Signs come from the record (``activity.last_sign_at``, written by the
+        ``of spawn`` that watches the child) and the child's PULSE heartbeat.
+        """
+        if not isinstance(meta, dict):
+            return None
+        activity = meta.get("activity")
+        signs = [
+            parse_utc(meta.get("started_at")),
+            parse_utc((activity if isinstance(activity, dict) else {}).get("last_sign_at")),
+            beat,
+        ]
+        known = [sign for sign in signs if sign is not None]
+        return max(0.0, now - max(known)) if known else None
+
+    @staticmethod
+    def stuck(
         meta: dict[str, Any] | None,
-        packet: dict[str, Any],
         *,
         now: float | None = None,
         age_s: float | None = None,
     ) -> dict[str, Any] | None:
-        """Open spawn past started_at + budget.seconds, or live + idle
-        past pulse-stale. Signal, not a kill."""
+        """Open spawn that will not report: hung, or its process is gone.
+
+        ``hung``: live pid, no sign of life for the hang window. Elapsed
+        time alone is never a reason. ``age_s`` is a fresher sign the caller
+        measured (scratch mtime). Signal, not a kill."""
         if SpawnRecord.settled(meta) or not isinstance(meta, dict):
             return None
-        if meta.get("dry_run"):
-            return None
         started = parse_utc(meta.get("started_at"))
-        if started is None:
+        if meta.get("dry_run") or started is None:
             return None
-        try:
-            budget_s = int((packet.get("budget") or {}).get("seconds") or 0)
-        except (TypeError, ValueError):
-            budget_s = 0
         clock = now if now is not None else time.time()
-        budget_hit = budget_s > 0 and clock >= started + budget_s
         live = SpawnRecord.live_pid(meta)
-        # #256: live + activity past pulse-stale is idle-forever, even
-        # inside a large budget.seconds. Dead+old stays budget-only
-        # (DeadStartedOnly / STALE). Signal, not a kill.
-        idle_forever = (
-            live is not None
-            and age_s is not None
-            and float(age_s) >= PULSE_STALE_MINUTES * 60
-        )
-        if not budget_hit and not idle_forever:
+        quiet = SpawnRecord.silence(meta, clock) or 0.0
+        if age_s is not None:
+            quiet = min(quiet, float(age_s))
+        if live is not None:
+            window = SpawnRecord.hang_window(meta)
+            if not window or quiet < window:
+                return None
+            kind = SpawnRecord.HUNG
+        elif SpawnRecord.attended(meta) or SpawnRecord.launching(meta, clock) or (
+            SpawnRecord.liveness(meta) != SpawnRecord.DEAD
+        ):
             return None
-        recorded = SpawnRecord.pid_of(meta)
-        kind = (
-            SpawnRecord.UNBOUNDED
-            if live is not None
-            else SpawnRecord.DEAD_WITHOUT_METADATA
-        )
+        else:
+            kind = SpawnRecord.DEAD_WITHOUT_METADATA
         return {
-            "child_id": str(meta.get("child_id") or packet.get("child_id") or "?"),
+            "child_id": str(meta.get("child_id") or "?"),
             "kind": kind,
-            "pid": live if live is not None else recorded,
-            "budget_s": budget_s,
+            "pid": live if live is not None else SpawnRecord.pid_of(meta),
+            "silent_s": int(quiet),
             "age_s": int(clock - started),
         }
 
@@ -2198,19 +2288,22 @@ class DeadStartedOnly:
 
 
 class LiveQuietStuck:
-    """live pid past started_at + budget.seconds + no residual. HOLD names HITL.
+    """live pid, no sign of life for the hang window, no residual.
 
     Complementary to #245 (QUIET not STALE while live) and DeadStartedOnly
-    (pid gone). Read-path guidance. Does not kill. Does not stamp outcome.
-    Machine next stays HOLD (do not invent PACK / HANDOFF). The clock is
-    the packet budget against the recorded started_at, never scratch mtime.
+    (pid gone). Read-path guidance. Does not stop the child. Does not stamp
+    outcome. Machine next stays HOLD; the target is ``of stop``. The clock
+    is the last recorded sign (``SpawnRecord.silence``), never the packet
+    budget and never scratch mtime. Usual cause: the ``of spawn`` that
+    watched this child was killed, so nobody stops it.
     """
 
     ACTION = "hold"
     LABEL = "HOLD"
     DETAIL = (
-        "live pid QUIET past stale; ask HITL to stop the hung process "
-        "then of spawn --force-spawn or switch adapter; do not claim done"
+        "live pid with no sign of life past the hang window. of stop "
+        "--child-id ID ends only that child. Then of spawn the same packet "
+        "or switch adapter; do not claim done"
     )
 
     @staticmethod
@@ -2222,7 +2315,7 @@ class LiveQuietStuck:
     ) -> bool:
         return any(
             isinstance(pkt, dict)
-            and ChildState.of(root, pkt, now=now)["state"] == ChildState.OVER
+            and ChildState.of(root, pkt, now=now)["state"] == ChildState.HUNG
             for pkt in flying
         )
 
@@ -2370,7 +2463,7 @@ class ChildState:
     No mtime anywhere: liveness is the spawn record (pid + start_epoch +
     host_id); a lease is a claim's lease_expires, extended while the
     child's PULSE content heartbeat (a leading UTC stamp) is younger than
-    budget.seconds. Scratch work with no claim and no spawn record never
+    the hang window. Scratch work with no claim and no spawn record never
     expires by clock (packed_at is not a lease): HOLD, a human or
     --force-spawn --reason decides. Scratch mtime stays a displayed hint.
     """
@@ -2379,7 +2472,7 @@ class ChildState:
     ORPHAN = SpawnRecord.ORPHAN_SETTLED
     INVALID = "invalid_residual"
     RUNNING = "live_spawn"
-    OVER = "live_over_budget"
+    HUNG = "live_hung"
     UNKNOWN = "liveness_unknown"
     CLAIMED = "claimed"
     EXPIRED = "lease_expired"
@@ -2389,15 +2482,8 @@ class ChildState:
     UNCLAIMED = "scratch_unclaimed"
     PACKED = "packed"
     SETTLED_OK = frozenset({LANDED, ORPHAN})
-    DEFAULT_LEASE_S = 600  # BudgetSeconds.PACK_DEFAULT
-
-    @staticmethod
-    def lease_seconds(packet: dict[str, Any]) -> int:
-        budget = packet.get("budget") if isinstance(packet.get("budget"), dict) else {}
-        seconds = budget.get("seconds")
-        if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0:
-            return seconds
-        return ChildState.DEFAULT_LEASE_S
+    # Silence, not elapsed time: the same window that calls a spawn hung.
+    LEASE_S = int(PULSE_STALE_MINUTES * 60)
 
     @staticmethod
     def heartbeat(root: Path, packet: dict[str, Any]) -> float | None:
@@ -2448,7 +2534,7 @@ class ChildState:
             # unreadable expiry is live: fail closed (ChildClaim.live)
             lease = "expired" if expires is not None and expires <= clock else "live"
             beat = ChildState.heartbeat(root, packet) if lease == "expired" else None
-            if beat is not None and clock < beat + ChildState.lease_seconds(packet):
+            if beat is not None and clock < beat + ChildState.LEASE_S:
                 lease = "live"  # the claimant is still writing its heartbeat
         try:
             scratch = scratch_nonempty(root, packet)
@@ -2458,21 +2544,29 @@ class ChildState:
             scratch = False
             unclaimed_scratch = False
         if live == SpawnRecord.ALIVE:
-            started = parse_utc((meta or {}).get("started_at"))
-            over = (
-                residual != ResidualClass.VALID
-                and started is not None
-                and clock >= started + ChildState.lease_seconds(packet)
+            silent = SpawnRecord.silence(
+                meta, clock, ChildState.heartbeat(root, packet)
             )
-            state = ChildState.OVER if over else ChildState.RUNNING
+            window = SpawnRecord.hang_window(meta)
+            hung = (
+                residual != ResidualClass.VALID
+                and silent is not None
+                and 0 < window <= silent
+            )
+            state = ChildState.HUNG if hung else ChildState.RUNNING
         elif live == SpawnRecord.UNKNOWN:
             state = ChildState.UNKNOWN
         elif (
             spawn == "started"
-            and residual != ResidualClass.MISSING
-            and SpawnRecord.launching(meta, clock)
+            and (
+                SpawnRecord.attended(meta)
+                or (residual != ResidualClass.MISSING
+                    and SpawnRecord.launching(meta, clock))
+            )
         ):
-            state = ChildState.RUNNING  # it will rewrite the prior residual
+            # Starting (it will rewrite a prior residual), or its process
+            # ended and of spawn is still judging the result.
+            state = ChildState.RUNNING
         elif residual == ResidualClass.VALID:
             state = ChildState.ORPHAN if spawn == "started" else ChildState.LANDED
         elif (
@@ -2878,6 +2972,11 @@ def _pulse_signals(root: Path, packet: dict[str, Any]) -> tuple[float, ...]:
     started = SpawnRecord.started_ts(root, packet)
     if started is not None:
         signals.append(started)
+    activity = (SpawnRecord.load(root, packet) or {}).get("activity")
+    if isinstance(activity, dict):
+        sign = parse_utc(activity.get("last_sign_at"))
+        if sign is not None:
+            signals.append(sign)
     scratch_rel = packet.get("scratch_dir")
     if scratch_rel:
         from of.pack import _cached_physical_field_rel

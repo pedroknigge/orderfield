@@ -22,6 +22,8 @@ import of  # noqa: E402
 import of_adapters  # noqa: E402
 from of import field  # noqa: E402
 from of import cli  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from _harness import write_stub  # noqa: E402
 
 R = field.REDACTED
 
@@ -138,7 +140,7 @@ class SiblingFieldChildBinding(unittest.TestCase):
         dump.chmod(0o755)
         sp = run_of(tmp, "spawn", "--adapter", "generic", "--packet", pk.stdout.splitlines()[0].strip(),
                     env={"OF_FIELD": fid, "OF_AGENT": str(dump)})
-        self.assertEqual(sp.returncode, 0, sp.stderr)
+        self.assertEqual(sp.returncode, 1, sp.stderr)
         env_text = (tmp / "env.txt").read_text()
         self.assertIn(f"OF_FIELD={fid}", env_text)
         self.assertIn("OF_CHILD=c", env_text)
@@ -215,7 +217,7 @@ class ApprovedDesignFixes(unittest.TestCase):
         self.assertIn("Wait for it.", r.stderr)
         self.assertNotIn("override a dead one", r.stderr)
         r2 = run_of(self.tmp, "spawn", "--adapter", "generic", "--packet", pkt, "--force-spawn", env={"OF_AGENT": str(agent)})
-        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(r2.returncode, 1, r2.stderr)
         self.assertEqual(
             json.loads((spawns / "c.json").read_text())["outcome"],
             "done_without_residual",
@@ -225,12 +227,12 @@ class ApprovedDesignFixes(unittest.TestCase):
     def test_timeout_kills_the_whole_process_group(self) -> None:
         # 5 s leaves room for shell startup under a loaded parallel runner;
         # 2 s raced the pidfile write and the test saw no grandchild.
-        pkt = self._pack("t", seconds="5")
+        pkt = self._pack("t")
         pidfile = self.tmp / "grandchild.pid"
         agent = self.tmp / "slow.sh"
-        agent.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {pidfile}\nwait\n")
-        agent.chmod(0o755)
-        r = run_of(self.tmp, "spawn", "--adapter", "generic", "--packet", pkt, env={"OF_AGENT": str(agent)})
+        write_stub(agent, f"#!/bin/sh\nsleep 60 &\necho $! > {pidfile}\nwait\n")
+        r = run_of(self.tmp, "spawn", "--adapter", "generic", "--packet", pkt, "--timeout", "5",
+                   env={"OF_AGENT": str(agent)})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("timeout", r.stderr)
         pid = int(pidfile.read_text().strip())
@@ -278,7 +280,7 @@ class ApprovedDesignFixes(unittest.TestCase):
         pkt = self._pack("e", seconds="5")
         agent = self.tmp / "env.sh"; agent.write_text("#!/bin/sh\nenv > env.txt\n"); agent.chmod(0o755)
         r = run_of(self.tmp, "spawn", "--adapter", "generic", "--packet", pkt, env={"OF_AGENT": str(agent), "OF_TRUST": "yolo", "OF_DEBUG": "1"})
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, 1, r.stderr)
         env_text = (self.tmp / "env.txt").read_text()
         self.assertNotIn("OF_TRUST=", env_text)
         self.assertNotIn("OF_DEBUG=", env_text)
@@ -396,7 +398,7 @@ class NestedFieldSpawnPulse(unittest.TestCase):
             self.tmp, "spawn", "--adapter", "generic", "--packet", rel,
             env={"OF_FIELD": self.fid, "OF_AGENT": f"{sys.executable} {agent}"},
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         self.assertTrue(
             (self.home / "waves" / "001" / "residuals" / "s1.json").is_file(),
             spawned.stdout,
@@ -463,7 +465,7 @@ class NestedFieldSpawnPulse(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 out, _ = proc.communicate()
-        self.assertEqual(proc.returncode, 0, out + "".join(lines))
+        self.assertEqual(proc.returncode, 1, out + "".join(lines))
         self.assertIn("tool Read", "".join(lines))
         reader.join(timeout=2)
 
@@ -486,7 +488,7 @@ class NestedFieldSpawnPulse(unittest.TestCase):
             self.tmp, "--json", "spawn", "--adapter", "generic", "--packet", rel,
             env={"OF_FIELD": self.fid, "OF_AGENT": f"{sys.executable} {agent}"},
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         parsed = [
             json.loads(line)
             for line in spawned.stderr.splitlines()

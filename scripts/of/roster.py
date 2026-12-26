@@ -453,7 +453,7 @@ def bind_active_field(
     if len(open_homes) == 1:
         fid, home, _order = open_homes[0]
         return _activate_field_home(root, home, cmd, fid, "unique-open", view=view)
-    if cmd in {"resume", "status", "pulse", "fields", "gc", "retain"}:
+    if cmd in {"resume", "status", "pulse", "progress", "fields", "gc", "retain"}:
         return None
     if cmd == "learn" and not open_homes:
         return None

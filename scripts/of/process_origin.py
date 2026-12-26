@@ -330,6 +330,15 @@ def _read_scope_active_local() -> bool:
         return False
 
 
+def foreign_process(pid: int) -> bool:
+    """macOS: libproc reads this process but not ``pid``, so another user owns it."""
+    return (
+        sys.platform == "darwin"
+        and _darwin_proc_info(pid) is None
+        and _darwin_proc_info(os.getpid()) is not None
+    )
+
+
 def _proc_comm(pid: int) -> str | None:
     """Executable name for ancestry identity; no shell-out on Linux/macOS."""
     info = None

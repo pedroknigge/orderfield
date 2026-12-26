@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from of.model_discovery import discover  # noqa: E402
 from unittest.mock import patch  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from _harness import write_stub  # noqa: E402
 
 FIXTURE = r'''
 import json, os, signal, subprocess, sys, time
@@ -110,9 +112,7 @@ class LiveModelDiscovery(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         for name in ('codex', 'claude', 'grok', 'agent', 'cursor-agent', 'agy', 'opencode'):
-            file = self.root / name
-            file.write_text(f'#!{sys.executable}\n' + FIXTURE)
-            file.chmod(0o755)
+            write_stub(self.root / name, FIXTURE)
         self.env = {**os.environ, 'PATH': str(self.root), 'FIXTURE_HOME': str(self.root),
                     'OF_NO_UPDATE_CHECK': '1'}
 
@@ -360,9 +360,7 @@ class UsageHeadroom(unittest.TestCase):
         ]), ["agy", "codex", "grok"])
 
     def _install(self, name):
-        file = self.root / name
-        file.write_text(f'#!{sys.executable}\n' + FIXTURE)
-        file.chmod(0o755)
+        write_stub(self.root / name, FIXTURE)
 
     def test_orca_short_circuit_uses_smallest_window(self):
         self._install('orca')

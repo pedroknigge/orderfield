@@ -344,16 +344,16 @@ class DoctorSkew:
             "This is not field FAIL, not a process manager, or a host poll.",
         ], True
 
-    OVER_NOTE = (
-        "over-budget open spawn is advisory "
-        "(not a supervisor; kernel does not kill)"
+    STUCK_NOTE = (
+        "advisory: of doctor is not a supervisor. of stop --child-id ID ends a "
+        "hung child; of spawn --force-spawn re-runs one whose pid is gone"
     )
 
     @staticmethod
-    def over_budget(
+    def stuck(
         root: Path, *, now: float | None = None
     ) -> tuple[list[str], bool]:
-        """Open spawn past budget.seconds, or live + idle past pulse-stale.
+        """Open spawn with no sign of life, or with its process gone.
         Advisory; not FAIL."""
         try:
             _wave, packets = DoctorSkew.wave_packets(field_home(root))
@@ -362,9 +362,8 @@ class DoctorSkew:
         lines: list[str] = []
         clock = now if now is not None else time.time()
         for pkt in packets:
-            row = SpawnRecord.over_budget(
+            row = SpawnRecord.stuck(
                 SpawnRecord.load(root, pkt),
-                pkt,
                 now=clock,
                 age_s=child_pulse_age(root, pkt, clock),
             )
@@ -374,13 +373,13 @@ class DoctorSkew:
             pid_s = "none" if pid is None else str(pid)
             age = fmt_age(float(row.get("age_s") or 0))
             lines.append(
-                f"  spawn         {row['child_id']}  {SpawnRecord.OVER_BUDGET}  "
+                f"  spawn         {row['child_id']}  {SpawnRecord.STUCK}  "
                 f"{row['kind']}  pid={pid_s}  started {age} ago "
-                f"budget={row['budget_s']}s"
+                f"silent {fmt_age(float(row['silent_s']))}"
             )
         if not lines:
             return [], False
-        lines.append(f"  note          {DoctorSkew.OVER_NOTE}")
+        lines.append(f"  note          {DoctorSkew.STUCK_NOTE}")
         return lines, True
 
     @staticmethod
@@ -402,7 +401,13 @@ class DoctorSkew:
             ]
         if not ids:
             return False
+        from of.field import load_worktrees, proof_checkout, worktree_unlanded
+
+        trees = load_worktrees(root)["trees"]
         for cid in ids:
+            tree = proof_checkout(root, cid)
+            if tree != root.resolve() and worktree_unlanded(tree, trees[cid]):
+                print(f"next         of worktree land --child-id {cid}")
             print(f"next         of worktree remove --child-id {cid}")
         print(
             "note         leftover of-worktree after settle. "

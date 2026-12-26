@@ -253,7 +253,7 @@ class SpawnResidualExtract(unittest.TestCase):
                 "OF_TRUST": "conservative",
             },
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         self.assertIn("invalid residual extracted from stdout", spawned.stdout)
         self.assertIn("harness envelope (status='SUCCESS')", spawned.stdout)
         self.assertIn("$.status", spawned.stdout)

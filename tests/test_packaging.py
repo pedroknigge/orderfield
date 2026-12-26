@@ -260,9 +260,9 @@ class InstallScript(unittest.TestCase):
         files = [p for p in dest.rglob("*") if p.is_file()]
         self.assertLessEqual(len(files), 80, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 1914879
-        self.assertLessEqual(size, 1915079, size)
-        ceiling = 1915079
+        # measured_dest: 2001935
+        self.assertLessEqual(size, 2002135, size)
+        ceiling = 2002135
         for rel in ("docs/context-control.md", "docs/architecture.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn(f"{size:,} B / {len(files)} files measured", text, rel)
@@ -3276,9 +3276,11 @@ class SkillOrcaWorkerTeardown(unittest.TestCase):
         self.assertIn("does not poll orca", adapters_fold)
         self.assertIn("not a process supervisor", adapters_fold)
         slave_fold = slave.casefold()
-        self.assertIn("remove the worktree when the slice closes", slave_fold)
+        # A child that drops its worktree destroys work that is not landed.
+        self.assertNotIn("remove the worktree when the slice closes", slave_fold)
+        self.assertIn("do not remove this worktree", slave_fold)
+        self.assertIn("only the leader runs `of worktree land`", slave_fold)
         self.assertIn("stops and releases orca workers", slave_fold)
-        self.assertIn("does not delete this worktree", slave_fold)
         self.assertIn("orca worktree rm", slave_fold)
 
     def test_teaching_is_not_a_kernel_process_manager(self) -> None:
@@ -3347,9 +3349,9 @@ class SkillCodexWorktreeSpawn(unittest.TestCase):
                 self.assertIn("refus", folded)
                 self.assertIn("before launch", folded)
 
-    def test_kernel_uses_static_codex_worktree_argv_class(self) -> None:
+    def test_kernel_uses_static_child_worktree_argv_class(self) -> None:
         source = (ROOT / "scripts" / "of_adapters.py").read_text(encoding="utf-8")
-        self.assertIn("class CodexWorktree:", source)
+        self.assertIn("class ChildWorktree:", source)
         self.assertIn('"-C"', source)
         self.assertIn('"--add-dir"', source)
         self.assertIn('"--git-common-dir"', source)
@@ -3856,7 +3858,7 @@ class SkillLiveQuietStuck(unittest.TestCase):
 
 
 class SkillForceSpawnPid(unittest.TestCase):
-    """SKILL teaches force-spawn pid liveness and over-budget signal. #213."""
+    """SKILL teaches force-spawn pid liveness and the stuck signal. #213."""
 
     @staticmethod
     def table(skill: str) -> str:
@@ -3870,8 +3872,8 @@ class SkillForceSpawnPid(unittest.TestCase):
         self.assertIn("force-spawn", table)
         self.assertIn("pid", table)
         self.assertIn("refuses", table)
-        self.assertIn("over_budget", table)
-        self.assertIn("unbounded", table)
+        self.assertIn("stuck", table)
+        self.assertIn("hung", table)
         self.assertIn("dead-without-metadata", table)
         self.assertIn("not a supervisor", table)
         self.assertNotIn("override a dead one", core.casefold())
@@ -3882,7 +3884,7 @@ class SkillForceSpawnPid(unittest.TestCase):
             fold = body.casefold()
             self.assertIn("force-spawn", fold, name)
             self.assertIn("pid", fold, name)
-            self.assertIn("over_budget", fold, name)
+            self.assertIn("stuck", fold, name)
             self.assertIn("not a supervisor", fold, name)
         source = (ROOT / "scripts" / "of" / "field.py").read_text(encoding="utf-8")
         self.assertIn("def live_pid", source)

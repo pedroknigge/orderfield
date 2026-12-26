@@ -2377,9 +2377,9 @@ class Dogfood455LoopFixes(unittest.TestCase):
             self.packet_rel,
             extra_env={"OF_AGENT": str(agent)},
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr)
         self.assertIn("exited by signal 15", spawned.stderr)
-        self.assertIn("does not signal children", spawned.stderr)
+        self.assertIn("no of stop asked for it", spawned.stderr)
         meta = json.loads(
             (self.tmp / ".orderfield/waves/001/spawns/c1.json").read_text(
                 encoding="utf-8"
@@ -3609,7 +3609,9 @@ class ActivityReportHonesty(unittest.TestCase):
         ):
             added = run_of(self.tmp, "spec", "--add", rid, "--text", text)
             self.assertEqual(added.returncode, 0, added.stderr)
-        (self.tmp / "proof.log").write_text("ok\n", encoding="utf-8")
+        (self.tmp / "proof.log").write_text(
+            "OBS-001 OBS-002 OBS-003 ok\n", encoding="utf-8"
+        )
 
     def _verify_contract(self, rid: str) -> None:
         r = run_of(
@@ -3682,7 +3684,7 @@ class ActivityReportHonesty(unittest.TestCase):
         )
         self.assertRegex(
             status.stdout,
-            r"budget      2m0\ds used of 10m00s · (7m5\ds|8m00s) left",
+            r"budget      2m0\ds elapsed of an estimated 10m00s · (7m5\ds|8m00s) left",
         )
         for line in status.stdout.splitlines():
             if line.startswith(("contract", "evidence", "budget")):
@@ -3721,7 +3723,7 @@ class ActivityReportHonesty(unittest.TestCase):
             "contract      1/3 verified · 1 in flight · 1 unowned", resume.stdout
         )
         self.assertIn("last evidence", resume.stdout)
-        self.assertIn("used of 10m00s", resume.stdout)
+        self.assertIn("elapsed of an estimated 10m00s", resume.stdout)
         rj = run_of(self.tmp, "resume", "--json")
         self.assertEqual(rj.returncode, 0, rj.stderr)
         rdoc = json.loads(rj.stdout)
@@ -3824,7 +3826,7 @@ class ActivityReportHonesty(unittest.TestCase):
         )
         self.assertRegex(
             status.stdout,
-            r"budget      soonest early: 2m0\ds used of 1m00s · over budget",
+            r"budget      soonest early: 2m0\ds elapsed · past its 1m00s estimate",
         )
         doc = json.loads(run_of(self.tmp, "status", "--json").stdout)
         self.assertTrue(doc["budget"]["over"])
@@ -5272,7 +5274,7 @@ class SpawnPidLiveness(unittest.TestCase):
             ".orderfield/waves/001/packets/pidchild.json",
             extra_env={"OF_AGENT": str(agent)},
         )
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, 1, r.stderr)
         meta = of.SpawnRecord.load(self.tmp, pkt)
         self.assertIsNotNone(meta)
         assert meta is not None
@@ -5320,7 +5322,7 @@ class SpawnPidLiveness(unittest.TestCase):
             "--force-spawn",
             extra_env={"OF_AGENT": str(self._agent())},
         )
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, 1, r.stderr)
         meta = load_json(
             self.tmp / ".orderfield" / "waves" / "001" / "spawns" / "gone.json"
         )
@@ -5413,61 +5415,61 @@ class SpawnPidLiveness(unittest.TestCase):
             "--force-spawn",
             extra_env={"OF_AGENT": str(self._agent())},
         )
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, 1, r.stderr)
 
-    def test_over_budget_names_dead_vs_unbounded(self) -> None:
-        packet = {"child_id": "worker", "budget": {"seconds": 60}}
+    def test_stuck_names_dead_vs_hung(self) -> None:
         dead = {
             "child_id": "worker",
             "started_at": "2018-01-01T00:00:00Z",
         }
-        row = of.SpawnRecord.over_budget(dead, packet)
+        row = of.SpawnRecord.stuck(dead)
         self.assertIsNotNone(row)
         assert row is not None
         self.assertEqual(row["kind"], of.SpawnRecord.DEAD_WITHOUT_METADATA)
         live = dict(dead)
         live["pid"] = os.getpid()
-        row = of.SpawnRecord.over_budget(live, packet)
+        row = of.SpawnRecord.stuck(live)
         self.assertIsNotNone(row)
         assert row is not None
-        self.assertEqual(row["kind"], of.SpawnRecord.UNBOUNDED)
+        self.assertEqual(row["kind"], of.SpawnRecord.HUNG)
         settled = dict(dead)
         settled["outcome"] = "ok"
         settled["ended_at"] = of.utc_now()
-        self.assertIsNone(of.SpawnRecord.over_budget(settled, packet))
+        self.assertIsNone(of.SpawnRecord.stuck(settled))
         fresh = {
             "child_id": "worker",
             "started_at": of.utc_now(),
         }
-        self.assertIsNone(of.SpawnRecord.over_budget(fresh, packet))
+        self.assertIsNone(of.SpawnRecord.stuck(fresh))
 
-    def test_over_budget_idle_forever_within_budget(self) -> None:
-        """#256: live + pulse-stale age is unbounded even inside budget."""
-        packet = {"child_id": "hung", "budget": {"seconds": 7200}}
+    def test_silent_live_pid_is_hung(self) -> None:
+        """a live pid with no sign of life is hung; elapsed time alone is not."""
         live = {
             "child_id": "hung",
-            "started_at": of.utc_now(),
+            "started_at": "2018-01-01T00:00:00Z",
             "pid": os.getpid(),
+            "activity": {"last_sign_at": of.utc_now()},
         }
-        self.assertIsNone(of.SpawnRecord.over_budget(live, packet))
-        row = of.SpawnRecord.over_budget(live, packet, age_s=31 * 60)
+        self.assertIsNone(of.SpawnRecord.stuck(live))
+        live["activity"]["last_sign_at"] = "2018-01-01T00:01:00Z"
+        row = of.SpawnRecord.stuck(live)
         self.assertIsNotNone(row)
         assert row is not None
-        self.assertEqual(row["kind"], of.SpawnRecord.UNBOUNDED)
-        dead = {"child_id": "hung", "started_at": of.utc_now()}
-        self.assertIsNone(of.SpawnRecord.over_budget(dead, packet, age_s=31 * 60))
+        self.assertEqual(row["kind"], of.SpawnRecord.HUNG)
+        launching = {"child_id": "hung", "started_at": of.utc_now()}
+        self.assertIsNone(of.SpawnRecord.stuck(launching))
 
-    def test_status_names_over_budget(self) -> None:
+    def test_status_names_stuck(self) -> None:
         self._pack("late", seconds=60)
         self._spawn_meta("late", started_at="2018-01-01T00:00:00Z")
         status = run_of(self.tmp, "status")
         self.assertEqual(status.returncode, 0, status.stderr)
-        self.assertIn("over_budget=dead-without-metadata", status.stdout)
+        self.assertIn("stuck=dead-without-metadata", status.stdout)
         machine = run_of(self.tmp, "status", "--json")
         self.assertEqual(machine.returncode, 0, machine.stderr)
         doc = json.loads(machine.stdout.strip().splitlines()[0])
         self.assertEqual(
-            doc["in_flight_detail"][0]["over_budget"],
+            doc["in_flight_detail"][0]["stuck"],
             of.SpawnRecord.DEAD_WITHOUT_METADATA,
         )
 
@@ -5503,7 +5505,7 @@ class SpawnPidLiveness(unittest.TestCase):
         status = run_of(self.tmp, "status")
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn(of.LiveQuietStuck.DETAIL, status.stdout)
-        self.assertIn("over_budget=unbounded", status.stdout)
+        self.assertIn("stuck=hung", status.stdout)
         machine = run_of(self.tmp, "status", "--json")
         self.assertEqual(machine.returncode, 0, machine.stderr)
         doc = json.loads(machine.stdout.strip().splitlines()[0])
@@ -5511,8 +5513,8 @@ class SpawnPidLiveness(unittest.TestCase):
         self.assertEqual(doc["next_label"], of.LiveQuietStuck.LABEL)
         self.assertEqual(doc["next_detail"], of.LiveQuietStuck.DETAIL)
         self.assertEqual(
-            doc["in_flight_detail"][0]["over_budget"],
-            of.SpawnRecord.UNBOUNDED,
+            doc["in_flight_detail"][0]["stuck"],
+            of.SpawnRecord.HUNG,
         )
         forced = run_of(
             self.tmp,
@@ -5531,7 +5533,7 @@ class SpawnPidLiveness(unittest.TestCase):
         import inspect
 
         body = inspect.getsource(of.LiveQuietStuck)
-        body += inspect.getsource(of.SpawnRecord.over_budget)
+        body += inspect.getsource(of.SpawnRecord.stuck)
         self.assertNotIn("SIGKILL", body)
         self.assertNotIn("os.killpg", body)
         self.assertNotIn("terminate", body)
@@ -5633,7 +5635,7 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
 
     def test_dirty_baseline_path_churn_is_violation_even_read_only(self) -> None:
         spawned = self._pack_and_spawn("dirty")
-        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stdout + spawned.stderr)
         collected = run_of(self.tmp, "collect", "--wave", "1")
         self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
         self.assertIn("rule=ScopeWrite", collected.stdout)
@@ -5641,7 +5643,7 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
 
     def test_new_product_path_from_read_only_still_invalid(self) -> None:
         spawned = self._pack_and_spawn("new")
-        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stdout + spawned.stderr)
         collected = run_of(self.tmp, "collect", "--wave", "1")
         self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
         self.assertIn("rule=ScopeWrite", collected.stdout)
@@ -5663,7 +5665,7 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
 
     def test_untracked_baseline_churn_is_violation_even_read_only(self) -> None:
         spawned = self._pack_and_spawn("churn-untracked", baseline="untracked")
-        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stdout + spawned.stderr)
         collected = run_of(self.tmp, "collect", "--wave", "1")
         self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
         self.assertIn("rule=ScopeWrite", collected.stdout)
@@ -5671,7 +5673,7 @@ class ReadOnlyExplorerDirtyBaseline(unittest.TestCase):
 
     def test_ignored_generated_baseline_churn_is_violation_even_read_only(self) -> None:
         spawned = self._pack_and_spawn("churn-ignored", baseline="ignored")
-        self.assertEqual(spawned.returncode, 0, spawned.stdout + spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stdout + spawned.stderr)
         collected = run_of(self.tmp, "collect", "--wave", "1")
         self.assertEqual(collected.returncode, 2, collected.stdout + collected.stderr)
         self.assertIn("rule=ScopeWrite", collected.stdout)

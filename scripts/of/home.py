@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import sys
 from contextlib import contextmanager
+import os
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -45,6 +46,15 @@ def _field_tree_at(path: Path) -> bool:
     )
 
 
+def _child_field_root() -> Path | None:
+    """Project root of ``OF_FIELD_HOME``: a child's worktree has no field."""
+    raw = os.environ.get("OF_FIELD_HOME") or ""
+    home = Path(raw)
+    if not raw or not home.is_absolute() or not (home / "ORDER.json").is_file():
+        return None
+    return next((p.parent for p in [home, *home.parents] if p.name == ".orderfield"), None)
+
+
 def find_root(start: Path | None = None) -> Path:
     cur = (start or Path.cwd()).resolve()
     for p in [cur, *cur.parents]:
@@ -59,8 +69,8 @@ def find_root(start: Path | None = None) -> Path:
                 )
             return p
         if (p / ".git").exists():
-            return p
-    return cur
+            return (_child_field_root() if start is None else None) or p
+    return (_child_field_root() if start is None else None) or cur
 
 
 def of_dir(root: Path | None = None) -> Path:

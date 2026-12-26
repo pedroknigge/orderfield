@@ -18,7 +18,7 @@ Translation:
 
 | Haken | Orderfield |
 |---|---|
-| Control parameter | enforced child/spawn caps and process deadline; declared token/risk/depth fields are advisory or reserved in 0.4.2 |
+| Control parameter | enforced child/spawn caps and the hang window (no sign of life); `budget.seconds` is an estimate, and `max_depth` only gates `--allow-nested` |
 | Order parameter | `.orderfield/ORDER.json` |
 | Slaved mode | child with a packet and fresh context |
 | Slaving function \(s \approx f(u)\) | packet. Not the parent's history |
@@ -34,7 +34,7 @@ This is slaving-by-contract, not adiabatic following. The field is designed (`of
 2. **One phase at a time.** `explore` and `implement`/`build` do not coexist in the same wave.
 3. **Escalate-up before spawn.** A residual on `mission|phase|constraints|done_when|workspace` forbids `scale_out` and spawn in that wave. The kernel sets `spawn_blocked` until a later ORDER revision and guarded `next-wave`. Pack is the bind surface; interactive Agent/render does not bypass it.
 4. **Closed menu.** Regimes: `escalate_up`, `scale_out`, `human`, `hold`, `phase`. Anything else is a contract error.
-5. **Caps bind where implemented.** `max_children` and spawn blocking bind at `of pack` (and collect), not only at `of spawn`. Packet `budget.seconds` is the spawned-process wall-clock (`of spawn --timeout` must match or be omitted). `max_depth` only gates whether `--allow-nested` may be packed; inherited depth is not tracked.
+5. **Caps bind where implemented.** `max_children` and spawn blocking bind at `of pack` (and collect), not only at `of spawn`. Packet `budget.seconds` is an estimate and stops nothing. A child runs while it shows signs of life; `of spawn --timeout` is the optional hard limit. `max_depth` only gates whether `--allow-nested` may be packed; inherited depth is not tracked.
 6. **No runtime accounting.** `scale_up`, `scale_across`, token budgets, and local-budget thresholds were removed in 0.9.12 (W7b). The kernel does not invent telemetry.
 7. **Skill beats child.** Same identity plus a procedure = skill, not spawn.
 8. **Residuals upward.** The parent consumes residuals, not diaries, when the leader follows the handoff contract. Native harnesses are not technically prevented from sharing more context.

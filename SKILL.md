@@ -1,10 +1,10 @@
 ---
 name: orderfield
-description: "v1.13.3. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
+description: "v1.14.0. Use when a multi-slice or multi-writer mission needs a disk ORDER, exclusive owners, and of contrast before close. /orderfield or /of. If this leading v is not VERSION, update the skill."
 license: MIT
 compatibility: "Requires Python 3.11+. Optional harness CLIs include claude, codex, orca, agent or cursor-agent, opencode, grok, agy, qwen. Kernel uses stdlib only."
 metadata:
-  version: "1.13.3"
+  version: "1.14.0"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -38,7 +38,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | learn with no evidence cite | still stores; prints an **advisory** note — cite the path, test, fixture, or sha that proved it. A cite-less lesson is problem-only memory (design/wave-memory). |
 | mid-epic, next harness or human | `of handoff` / `--json` — do not unpack |
 | conservative agy spawn printed `denied_actions=` or residual has `denied_actions` | those tools were refused — quote them; missing/empty is **not approval**; do not invent `[]`; do not set `OF_TRUST=yolo` to hide them. Read `residual.denied_actions` |
-| spawn / pulse `done_without_residual` / `residual_invalid` | not a healthy `ok` / not ALIVE. Salvage; `of collect` (invalid → REPAIR). `--force-spawn` refuses a live pid. HOLD + started-only pid gone: `of spawn --force-spawn --reason`. HOLD + live QUIET past stale: HITL `--force-spawn` or switch adapter. `over_budget` (`unbounded` / `dead-without-metadata`) is not a supervisor. Same child_id next wave: spawn, not `--force-spawn`. |
+| spawn / pulse `done_without_residual` / `residual_invalid` | not a healthy `ok` / not ALIVE. Salvage; `of collect` (invalid → REPAIR). `--force-spawn` refuses a live pid. HOLD + started-only pid gone: `of spawn --force-spawn --reason`. HOLD + live QUIET past stale: `of stop --child-id ID`, never kill by name; HITL `--force-spawn` or switch adapter; do not claim done. `stuck` (`hung` / `dead-without-metadata`): not a supervisor. Same child_id next wave: spawn. |
 | `of collect` prints `MISSING` | pending/unavailable. Quote adapter / trust / outcome and actual `denied_actions`. Conservative “permissions may be involved” is a possibility, not proof; conservative children may still write scratch |
 | ScopeWrite | a sibling who ran in the window keeps its path; `.git/config` = non-benign repo keys. Worktree (field=leader); else field. `--revert-out-of-scope` names each skip |
 | agy residual schema / Claude `--json-schema` | `of spawn --adapter agy` `--json-schema` → `residual.codex.schema.json` (`usage` `[object,null]`). Codex-null omit. Invalid extract names `$.path`. Claude omit: inline-only (drops stream-json PULSE). Qwen omit |
@@ -51,7 +51,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | resume next `UNPACK --FORCE` | `of unpack --force` — ORDER.rev stale; do not spawn. Mid-flight `of patch` refuses (HOLD). Constraints before first pack |
 | after successful `of phase` | `of next-wave` — just-integrated wave stays eligible; do not `--recompute` the prior wave |
 | empty current wave (no packets), `done_when` closed | `of phase <next>` — nothing to integrate; do not `--force`. Packets still require integrate |
-| Codex recorded worktree | `-C <worktree>`, `--add-dir <field-home>`, private gitdir, Git common objects/refs/logs. Invalid records refuse before launch. |
+| recorded worktree | Every adapter starts there. Codex: `-C <worktree>`, `--add-dir <field-home>`, private gitdir, Git common objects/refs/logs. Invalid records refuse before launch. |
 | generic `OF_AGENT` | shell-quoted argv (`shlex.split`); dry-run prints `shlex.join` of the real list so a path with spaces is one token |
 | second implementer / `worker-start` / `of worktree add` | `--owns-path` ≠ HEAD/index: refuse `shared_worktree` (`of worktree add`, series). After collect/abandon: `worker-stop` then `worker-release`; `of worktree land` then `of worktree remove` if add used. Host: `orca worktree rm` (`terminal close --tab`). Not a supervisor |
 | init / first wave plan | **InitAskSkip** Large: **must ask** once (`of patch --evaluator-consent yes|no`; do not pack/spawn): "At the end, run fresh-context adversary + verifier (both)?" Never silent. Stored yes → after each wave settle pack+spawn both `--role adversary` and `--role verifier` before next-wave (fresh-context review packet; two packs / two children). Stored no → skip review; contrast → `of close --checklist`. Missing key → Large HOLD. Not the review-role ask. Self-praise is not review. Not a new close gate. Not a second ask. Not after ordinary integrate. |
@@ -81,7 +81,7 @@ Kernel: role obedience, same-harness, same-user hand edits of `.orderfield/` rem
 | audit OVER / fat scratch | `of gc` shrinks **before** `of close` (`of gc --audit` is plan-only). WARN, not FAIL, not a close gate |
 | `of doctor` prints FAIL | leftover root ORDER.json SKEW needs `of migrate` (FAIL). Sibling fields without CLOSE are hygiene (WARN). skill SKEW and closed-field historical packs are informational (not FAIL). Do not rewrite a closed audit trail. |
 | incoming plan / cited `docs/plans/…` | classify folder\|chat\|prompt (`plan_ingress`). Materialize+fidelity **before pack**. folder: cite the path. chat: `--chat-capture-file -`. prompt: promote `--source` **verbatim**, pin `plan_source sha=`. Not `@folder` / chat paste. `--owns-requirement`/`--owns-path`. high effort on ORDER only; children medium (do not re-architect). `plan_fidelity` HOLD pack. doctor `plan_cover` orphan; `plan_cover fail-closed`. write-back needs OwnedWrite. `docs_sync=done` after change or skip. **Mode A default** when owns_path else **Mode B** ask. project finding → dump. `PlanDocSync` WARN. Not a close gate. |
-| any residual MISSING (`running`) | spawned flying: `of status` / `of resume` print `PULSE` (stream-json / grok `streaming-json` on the same scratch) + `speak` — quote one line; do not claim done. No manual pulse. `SILENT` → quote PULSE; `pulse --wait --timeout 90` bounded. `contract` before a long step; `budget` over = signal, not kill. Started-only re-spawn dominates a leftover residual — stay `running` + speak. PACKED/not spawned = next SPAWN, not quote-PULSE |
+| any residual MISSING (`running`) | spawned flying: `of status` / `of resume` print `PULSE` (stream-json / grok `streaming-json` on the same scratch) + `speak` — quote one line; do not claim done. Spawn in background; `of progress --follow` ends when you must act. `budget` never kills. Started-only re-spawn dominates a leftover residual — stay `running` + speak. PACKED/not spawned = next SPAWN, not quote-PULSE |
 | grok spawn residual / metadata | `of spawn --adapter grok` `--output-format streaming-json` before `-p`. Residual extract reuses claude/cursor stdout. Metadata finalized on exit / timeout / missing binary (`outcome` + `exit` + `ended_at`) |
 | leader HITL `of issue` | TTY y/N or `HITL.md`+`--confirm`. Bare `--confirm` off-TTY/cloud refuses. `--dry-run` is **not HITL**. `--search [QUERY]` lists open issues (empty=all; query filters). `--body-file` `.orderfield/work/scratch/<child_id>/` (leader: `ISSUE.md`/`ISSUE-*.md`). Children never post. |
 | status/resume/pulse says `PACKED` / not spawned / `next SPAWN` | no spawn record / no live pid. `of spawn` if detect present. present:none → HOLD. `of handoff --packet` ≠ spawned child / dogfood. Do not HOLD or quote-PULSE as if running. `spawned` counts spawn metadata |

@@ -390,7 +390,7 @@ class OutsideVerifierGate(unittest.TestCase):
             of.OutsideVerifier.reason(self.tmp, self.statuses()["TIMEOUT-001"]) or "",
         )
         proof = self.tmp / "charge.log"
-        proof.write_text("waited 2s\n", encoding="utf-8")
+        proof.write_text("TIMEOUT-001 waited 2s\n", encoding="utf-8")
         cited = run_of(
             self.tmp, "spec", "--verified-contract", "TIMEOUT-001", "--cite", "charge.log"
         )

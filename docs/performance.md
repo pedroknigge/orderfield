@@ -12,7 +12,7 @@ Orderfield has no database and no HTTP server. The only load that matters is **h
 
 ## Published probe
 
-`PackCollectWallClock` is in the `of eval --kernel` manifest. The split test module runs it in the suite; `of eval --kernel` resolves the manifest names and does not re-run the tests. The probe times **N=4** (default `max_children`) pack → generic handoff spawn → done residuals → collect. It fails above 30s as a disk-thrash smoke. It is not a product SLO, not `budget.seconds` (spawn kill), and not the 7-day `packed_age` SLA. Residual `metrics.*` stay uncertainty.
+`PackCollectWallClock` is in the `of eval --kernel` manifest. The split test module runs it in the suite; `of eval --kernel` resolves the manifest names and does not re-run the tests. The probe times **N=4** (default `max_children`) pack → generic handoff spawn → done residuals → collect. It fails above 30s as a disk-thrash smoke. It is not a product SLO, not `budget.seconds` (an estimate that stops nothing), and not the 7-day `packed_age` SLA. Residual `metrics.*` stay uncertainty.
 
 ```bash
 python3 -m unittest tests.test_kernel_pack.PackCollectWallClock
@@ -171,7 +171,7 @@ Cuts in this pass:
 - Doctor: version probes run as bounded `Popen` processes without a thread
   pool; results (including timeouts) cache in
   `~/.cache/orderfield/adapter-versions.json` keyed by binary stat signature;
-  `over_budget` reuses cached wave packets; `HostRam` uses `os.sysconf`
+  the `stuck` check reuses cached wave packets; `HostRam` uses `os.sysconf`
   (no `sysctl` subprocess).
 - Scale/read helpers: `parse_utc` uses a fixed-format fast path, public
   schemas load once per process, packet listing uses `os.scandir`, and

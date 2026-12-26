@@ -275,8 +275,9 @@ class SpawnLockRace(unittest.TestCase):
         for proc in procs:
             out, err = proc.communicate(timeout=60)
             outcomes.append((proc.returncode, err.strip()[-400:]))
-        oks = [row for row in outcomes if row[0] == 0]
-        dies = [row for row in outcomes if row[0] != 0]
+        refusals = ("already has a spawn in flight", "still has a live spawn pid=")
+        dies = [row for row in outcomes if any(text in row[1] for text in refusals)]
+        oks = [row for row in outcomes if row not in dies]
         self.assertEqual(len(oks), 1, outcomes)
         self.assertEqual(len(dies), 1, outcomes)
         err = dies[0][1]

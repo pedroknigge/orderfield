@@ -141,7 +141,7 @@ class Loop001CollectIntegrate(unittest.TestCase):
         self.assertIn("owned-but-unverified LOOP-001", integrated.stderr)
         self.assertEqual(req_status(self.tmp, "LOOP-001"), "owned")
         proof = self.tmp / "surface-proof.log"
-        proof.write_text("$ curl -sS /health\n200 ok\n", encoding="utf-8")
+        proof.write_text("LOOP-001 $ curl -sS /health\n200 ok\n", encoding="utf-8")
         stamped = run_of(self.tmp, "spec", "--verified-contract", "LOOP-001", "--cite", proof.name)
         self.assertEqual(stamped.returncode, 0, stamped.stderr)
         self.assertEqual(req_status(self.tmp, "LOOP-001"), "verified_contract")

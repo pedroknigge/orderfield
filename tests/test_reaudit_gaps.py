@@ -108,8 +108,12 @@ class Field:
                 "FAKE_MODE": mode, "FAKE_FORGE": forge, "FAKE_BRANCH_WT": ""}
 
     def spawn(self, child: str, mode: str = "", forge: str = "", *extra: str):
-        return self.ok("spawn", "--adapter", "generic", "--packet",
-                       f"{WAVE}/packets/{child}.json", *extra, **self.child_env(mode, forge))
+        """Exit 1 is a child that ended badly; it must still be finalized."""
+        r = self.of("spawn", "--adapter", "generic", "--packet",
+                    f"{WAVE}/packets/{child}.json", *extra, **self.child_env(mode, forge))
+        self.test.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        self.test.assertIn("outcome=", r.stdout, r.stderr)
+        return r
 
     def plan(self) -> dict:
         return json.loads(self.ok("resume", "--json").stdout)

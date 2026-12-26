@@ -26,6 +26,8 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import of  # noqa: E402
 import of_adapters  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from _harness import write_stub  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
 DONE = ROOT / "assets" / "fixtures" / "residual.done.json"
@@ -135,7 +137,7 @@ class TrustMatrixInProcess(unittest.TestCase):
         claude = self.argv("claude")
         self.assertEqual(claude[claude.index("--permission-mode") + 1], "acceptEdits")
         codex = self.argv("codex")
-        self.assertEqual(codex[codex.index("--sandbox") + 1], "workspace-write")
+        self.assertIn("--approve-for-me", codex)
         agy = self.argv("agy")
         self.assertEqual(agy[agy.index("--mode") + 1], "accept-edits")
         qwen = self.argv("qwen")
@@ -183,7 +185,7 @@ class TrustMatrixInProcess(unittest.TestCase):
         claude = self.argv("claude")
         self.assertEqual(claude[claude.index("--permission-mode") + 1], "acceptEdits")
         codex = self.argv("codex")
-        self.assertEqual(codex[codex.index("--sandbox") + 1], "workspace-write")
+        self.assertIn("--approve-for-me", codex)
         agy = self.argv("agy")
         self.assertEqual(agy[agy.index("--mode") + 1], "accept-edits")
         qwen = self.argv("qwen")
@@ -197,11 +199,12 @@ class TrustMatrixInProcess(unittest.TestCase):
     def test_codex_write_floor_routes_approvals_automatically(self) -> None:
         os.environ["OF_TRUST"] = "auto"
         codex = self.argv("codex")
-        self.assertEqual(codex[codex.index("--sandbox") + 1], "workspace-write")
+        # codex 0.180 exits 2 when --sandbox stands beside --approve-for-me.
+        self.assertNotIn("--sandbox", codex)
         self.assertIn("--approve-for-me", codex)
         self.assertEqual(
             of_adapters.trust_flags("codex", "auto-edit"),
-            ["--sandbox", "workspace-write", "--approve-for-me"],
+            ["--approve-for-me"],
         )
         self.assertEqual(
             of_adapters.trust_flags("codex", "plan"), ["--sandbox", "read-only"]
@@ -331,7 +334,7 @@ class TrustNativeFlags(unittest.TestCase):
         )
         self.assertEqual(
             of_adapters.trust_flags("grok", "auto"),
-            ["--permission-mode", "acceptEdits"],
+            ["--permission-mode", "auto"],
         )
         self.assertEqual(
             of_adapters.trust_flags("qwen", "auto"),
@@ -374,7 +377,7 @@ class WriteFloorMatrix(unittest.TestCase):
         os.environ.pop("OF_TRUST", None)
         for adapter, flag, value in (
             ("claude", "--permission-mode", "acceptEdits"),
-            ("codex", "--sandbox", "workspace-write"),
+            ("codex", "exec", "--approve-for-me"),
             ("agy", "--mode", "accept-edits"),
             ("grok", "--permission-mode", "acceptEdits"),
             ("qwen", "--approval-mode", "auto-edit"),
@@ -630,7 +633,7 @@ class WriteFloorCli(unittest.TestCase):
             # explorer packet: claude/grok get the read-only sensor allowlist.
             "claude": "--permission-mode dontAsk",
             "grok": "--permission-mode dontAsk",
-            "codex": "--sandbox workspace-write",
+            "codex": "--approve-for-me",
             "agy": "--mode accept-edits",
             "qwen": "--approval-mode '<approval>'",
         }
@@ -990,8 +993,8 @@ class CodexRecordedWorktree(unittest.TestCase):
         preview = dry_run_preview(proc)
         preview_tokens = preview.split()
         self.assertIn("-C", preview_tokens)
-        self.assertIn("--sandbox workspace-write", preview)
-        roots = of_adapters.CodexWorktree.argv_flags(
+        self.assertIn("--approve-for-me", preview)
+        roots = of_adapters.ChildWorktree.argv_flags(
             worktree,
             self.tmp / ".orderfield",
             "wt1",
@@ -1035,12 +1038,12 @@ class CodexRecordedWorktree(unittest.TestCase):
 
     def test_codex_refuses_record_naming_main_worktree_or_foreign_repo(self) -> None:
         with self.assertRaises(SystemExit):
-            of_adapters.CodexWorktree.argv_flags(self.tmp, self.tmp / ".orderfield", "wt1")
+            of_adapters.ChildWorktree.argv_flags(self.tmp, self.tmp / ".orderfield", "wt1")
         other = Path(tempfile.mkdtemp(prefix="of-foreign-"))
         self.addCleanup(shutil.rmtree, other, True)
         subprocess.run(["git", "init", "-q", str(other)], check=True)
         with self.assertRaises(SystemExit):
-            of_adapters.CodexWorktree.argv_flags(other, self.tmp / ".orderfield", "wt1")
+            of_adapters.ChildWorktree.argv_flags(other, self.tmp / ".orderfield", "wt1")
 
     def test_codex_refuses_stale_record_before_spawn(self) -> None:
         missing = self.tmp.parent / f"{self.tmp.name}-missing"
@@ -1146,7 +1149,7 @@ class SpawnEnvAllowlist(unittest.TestCase):
             tmp, "spawn", "--adapter", "generic", "--packet",
             pack.stdout.splitlines()[0].strip(), extra_env=env,
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("exit=0 outcome=done_without_residual", proc.stdout, proc.stderr)
         child = load_json(out)
         self.assertFalse(child["has_leader_credentials"])
         return proc, child
@@ -1739,7 +1742,9 @@ class SpawnFinalization(unittest.TestCase):
 
     def spawn(self, packet: str, agent: str, *flags: str) -> subprocess.CompletedProcess[str]:
         return run_of(
-            self.tmp, *flags, "spawn", "--adapter", "generic", "--packet", packet,
+            self.tmp, *(f for f in flags if f == "--json"),
+            "spawn", "--adapter", "generic", "--packet", packet,
+            *(f for f in flags if f != "--json"),
             extra_env={"OF_AGENT": agent},
         )
 
@@ -1770,10 +1775,10 @@ class SpawnFinalization(unittest.TestCase):
         self.assertEqual(events[-1]["outcome"], "missing_binary")
 
     def test_timeout_is_finalized(self) -> None:
-        packet = self.pack("to", "--seconds", "1")
+        packet = self.pack("to")
         sleeper = self.tmp / "sleep.py"
         write_script(sleeper, "import time\ntime.sleep(10)\n")
-        proc = self.spawn(packet, f"{sys.executable} {sleeper}", "--json")
+        proc = self.spawn(packet, f"{sys.executable} {sleeper}", "--json", "--timeout", "1")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("timeout", proc.stderr)
         meta = self.meta("to")
@@ -1792,7 +1797,7 @@ class SpawnFinalization(unittest.TestCase):
         failer = self.tmp / "fail.py"
         write_script(failer, "import sys\nprint('boom')\nsys.exit(3)\n")
         proc = self.spawn(packet, f"{sys.executable} {failer}", "--json")
-        self.assertEqual(proc.returncode, 0, proc.stderr)  # child failure is reported, not fatal
+        self.assertEqual(proc.returncode, 1, proc.stderr)  # a failed child fails the command
         meta = self.meta("nz")
         self.assertEqual(meta["outcome"], "nonzero_exit")
         self.assertEqual(meta["exit"], 3)
@@ -1807,7 +1812,7 @@ class SpawnFinalization(unittest.TestCase):
         okay = self.tmp / "ok.py"
         write_script(okay, "print('fine')\n")
         proc = self.spawn(packet, f"{sys.executable} {okay}", "--json")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
         meta = self.meta("ok")
         self.assertEqual(meta["outcome"], of.SpawnRecord.ENDED_WITHOUT_RESIDUAL)
         self.assertFalse(meta["ok"])
@@ -1851,7 +1856,7 @@ class SpawnFinalization(unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "process groups")
     def test_timeout_finalizes_when_grandchild_keeps_stdout_open(self) -> None:
         """Leaked write-end must not leave started-only spawn metadata (#133)."""
-        packet = self.pack("leak", "--seconds", "1")
+        packet = self.pack("leak")
         pidfile = self.tmp / "leaked.pid"
         leaker = self.tmp / "leaker.py"
         write_script(
@@ -1885,6 +1890,8 @@ class SpawnFinalization(unittest.TestCase):
                 "generic",
                 "--packet",
                 packet,
+                "--timeout",
+                "1",
             ],
             cwd=str(self.tmp),
             capture_output=True,
@@ -2416,7 +2423,7 @@ class SensorTrustProfile(unittest.TestCase):
                 "OPENCODE_CONFIG_CONTENT": parent_raw,
             },
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         dumped = load_json(out)
         self.assertIsNone(dumped["OPENCODE_CONFIG_CONTENT"])
 
@@ -2505,7 +2512,7 @@ class SensorTrustProfile(unittest.TestCase):
                 "OPENCODE_CONFIG_CONTENT": existing,
             },
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         dumped = load_json(out)
         self.assertEqual(dumped["OPENCODE_DISABLE_FREE_MODELS"], "1")
         config = json.loads(dumped["OPENCODE_CONFIG_CONTENT"])
@@ -2566,20 +2573,14 @@ class QuotaExhaustedHold(unittest.TestCase):
         return printed, path
 
     def stub(self, name: str, body: str) -> None:
-        path = self.bindir / name
-        path.write_text(
-            "#!/usr/bin/env python3\n" + textwrap.dedent(body), encoding="utf-8"
-        )
-        path.chmod(0o755)
+        write_stub(self.bindir / name, textwrap.dedent(body))
 
     def stub_shell(self, name: str, body: str) -> None:
         """No interpreter startup between the 1 s budget and the phrase."""
-        path = self.bindir / name
-        path.write_text("#!/bin/sh\n" + textwrap.dedent(body), encoding="utf-8")
-        path.chmod(0o755)
+        write_stub(self.bindir / name, "#!/bin/sh\n" + textwrap.dedent(body))
 
     def spawn(
-        self, packet: str, adapter: str
+        self, packet: str, adapter: str, *extra: str
     ) -> subprocess.CompletedProcess[str]:
         return run_of(
             self.tmp,
@@ -2588,6 +2589,7 @@ class QuotaExhaustedHold(unittest.TestCase):
             adapter,
             "--packet",
             packet,
+            *extra,
             extra_env={
                 "PATH": str(self.bindir) + os.pathsep + os.environ.get("PATH", "")
             },
@@ -2665,7 +2667,7 @@ class QuotaExhaustedHold(unittest.TestCase):
         printed, packet = self.pack("q1")
         before = packet.read_bytes()
         proc = self.spawn(printed, "claude")
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
         meta = load_json(self.tmp / ".orderfield/waves/001/spawns/q1.json")
         self.assertEqual(meta["outcome"], "quota_exhausted")
         self.assertFalse(meta["ok"])
@@ -2702,7 +2704,7 @@ class QuotaExhaustedHold(unittest.TestCase):
             printed,
             extra_env={"OF_AGENT": f"{sys.executable} {script}"},
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
         meta = load_json(self.tmp / ".orderfield/waves/001/spawns/g1.json")
         self.assertEqual(meta["outcome"], "nonzero_exit")
 
@@ -2717,7 +2719,7 @@ class QuotaExhaustedHold(unittest.TestCase):
         )
         printed, _packet = self.pack("b1")
         proc = self.spawn(printed, "claude")
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
         meta = load_json(self.tmp / ".orderfield/waves/001/spawns/b1.json")
         self.assertEqual(meta["outcome"], "nonzero_exit")
         resume = run_of(self.tmp, "resume", "--json")
@@ -2735,9 +2737,9 @@ class QuotaExhaustedHold(unittest.TestCase):
             f'printf "%s\\n" "{self.PHRASE}"\n'
             "sleep 30\n",
         )
-        printed, _packet = self.pack("t1", "--seconds", "3")
-        proc = self.spawn(printed, "claude")
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        printed, _packet = self.pack("t1")
+        proc = self.spawn(printed, "claude", "--timeout", "3")
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
         meta = load_json(self.tmp / ".orderfield/waves/001/spawns/t1.json")
         self.assertEqual(meta["outcome"], "quota_exhausted")
         status = run_of(self.tmp, "status")

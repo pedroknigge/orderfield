@@ -444,7 +444,7 @@ def eval_setup_recovery_contrast_close_contract(root: Path) -> None:
     (root / "evalcli.py").write_text("print('evalcli status')\n", encoding="utf-8")
     # The leader's surface run; eval steps cite it (free-text --cite is refused).
     (root / "surface-proof.log").write_text(
-        "$ python -m evalcli status\nexit 0\n", encoding="utf-8"
+        "# CLI-001\n$ python -m evalcli status\nexit 0\n", encoding="utf-8"
     )
 
 
@@ -851,7 +851,7 @@ class MultiWaveCloseChecklistEval:
         MultiWaveResidualEval.setup(root)
         # --cite names a file whose sha CLOSE.json binds; free text is refused.
         (root / "surface-proof.log").write_text(
-            "$ curl -sS /health\n200 ok\n", encoding="utf-8"
+            "$ curl -sS /health\n200 ok\nW1-001 W2-001 W3-001\n", encoding="utf-8"
         )
         for rid in MultiWaveCloseChecklistEval.REQS:
             stamped = eval_run_of(

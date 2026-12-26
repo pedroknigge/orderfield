@@ -1384,7 +1384,7 @@ class KernelVerify:
 
     @staticmethod
     def withdraw_discarded(root: Path, child_id: str) -> list[str]:
-        """Revert ``verified_contract`` stamps this child's kernel receipts proved."""
+        """Revert ``verified_contract`` stamps that this child's work proved."""
         from of.field import field_lock
         from of.spec import load_requirements, save_requirements
         from of.wal import FieldWal
@@ -1400,7 +1400,7 @@ class KernelVerify:
                     continue
                 if item.get("status") != "verified_contract":
                     continue
-                if not KernelVerify.kernel_receipt_rel(
+                if item.get("proof_worktree") != child_id and not KernelVerify.kernel_receipt_rel(
                     child_id, str(item.get("proof_cite") or "")
                 ):
                     continue
@@ -1408,6 +1408,8 @@ class KernelVerify:
                 item["status"] = "owned" if owners else "unowned"
                 item.pop("proof_cite", None)
                 item.pop("proof_sha", None)
+                item.pop("proof_product", None)
+                item.pop("proof_worktree", None)
                 withdrawn.append(str(item.get("id") or ""))
             if not withdrawn:
                 return []

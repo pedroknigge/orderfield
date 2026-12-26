@@ -624,7 +624,7 @@ class GrokAdapterSpawn(unittest.TestCase):
         # 30s is enough for the child to print under an 18-way load. The
         # sleep stays far past that deadline so a late timer still sees it.
         deadline_s = 30
-        packet_rel = self.pack("gto", "--seconds", str(deadline_s))
+        packet_rel = self.pack("gto")
         packet = json.loads((self.tmp / packet_rel).read_text(encoding="utf-8"))
         result = self.tmp / ".orderfield/work/scratch/gto/notes.md"
         result.parent.mkdir(parents=True, exist_ok=True)
@@ -668,6 +668,8 @@ class GrokAdapterSpawn(unittest.TestCase):
             "grok",
             "--packet",
             packet_rel,
+            "--timeout",
+            str(deadline_s),
             extra_env={"PATH": self.path_without_real_grok(bindir)},
         )
         self.assertNotEqual(spawned.returncode, 0)

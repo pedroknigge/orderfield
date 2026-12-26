@@ -31,10 +31,11 @@ Spawn metadata is finalized on **every** outcome. Simple outcomes are `ok`,
 `residual_invalid` means exit 0 with a residual file that fails the gate; next is REPAIR.
 `quota_exhausted` means a documented quota or rate-limit stop and no schema-valid
 residual; next is HOLD on that same packet, with no automatic retry.
-`timeout` means the child's whole process group is killed, so no grandchild can
-write a residual afterwards. Each record carries `outcome`, `ok`, `ended_at`,
-the trust profile, and env mode. Timeout and missing binary exit nonzero and, under
-`--json`, emit a `{"event":"spawn","ok":false,"outcome":...}` line. A
+`timeout` means the `--timeout` limit ended the child's process tree, so no grandchild can
+write a residual afterwards. `hung` means no sign of life for the hang window, and
+spawn stopped the child. `stopped` means `of stop` ended it. Each record carries `outcome`, `ok`, `ended_at`,
+the trust profile, and env mode. Spawn exits 1 for each failed outcome and, under
+`--json`, emits a `{"event":"spawn","ok":false,"outcome":...}` line. A
 started-only record is a crash, not a state.
 
 In a sibling field (`of new`), those paths live under
@@ -53,10 +54,9 @@ The child **must** write the residual to
 python3 scripts/of.py detect
 ```
 
-Default order if you omit `--adapter`:
-`claude, codex, cursor, opencode, orca, grok, agy, qwen, generic`.
-
-Override: `--adapter` > `ORDER.harness` (`of patch --harness`) > `OF_ADAPTER=codex` > detection. A pinned `ORDER.harness` outranks `OF_ADAPTER`; spawn warns (`adapter_pin`) on the conflict.
+There is no default by PATH order. Spawn uses the first name that somebody chose:
+`--adapter` > `ORDER.harness` (`of patch --harness`) > `OF_ADAPTER` > `OF_AGENT` (generic) >
+the `session:` harness when its CLI is on PATH. With none of these, spawn refuses. A pinned `ORDER.harness` outranks `OF_ADAPTER`; spawn warns (`adapter_pin`) on the conflict.
 
 Custom command: `OF_AGENT='my-binary --flags'` plus `--adapter generic`.
 `OF_AGENT` is a shell-quoted argv (`shlex.split`). Quote paths with spaces
@@ -75,8 +75,8 @@ implied. Spawn records `trust` + `write_floor` per child (`WriteFloor`).
 |---|---|---|---|---|---|---|---|---|
 | `conservative` (opt-out) | — | — | — | — | `--permission-mode default` | — | `--approval-mode default` | — |
 | `plan` | `--permission-mode plan` | `--sandbox read-only` | `--mode plan` | — | `--sandbox read-only --permission-mode plan` | `--mode plan` | `--approval-mode plan` | — |
-| `auto-edit` (default / write-floor) | `--permission-mode acceptEdits` | `--sandbox workspace-write --approve-for-me` | WARN | WARN | `--permission-mode acceptEdits` | `--mode accept-edits` | `--approval-mode auto-edit` | WARN |
-| `auto` | `--permission-mode acceptEdits` | `--sandbox workspace-write --approve-for-me` | WARN | WARN | `--permission-mode acceptEdits` | `--mode accept-edits` | `--approval-mode auto-edit` | WARN |
+| `auto-edit` (default / write-floor) | `--permission-mode acceptEdits` | `--approve-for-me` | WARN | WARN | `--permission-mode acceptEdits` | `--mode accept-edits` | `--approval-mode auto-edit` | WARN |
+| `auto` | `--permission-mode acceptEdits` | `--approve-for-me` | WARN | WARN | `--permission-mode auto` | `--mode accept-edits` | `--approval-mode auto-edit` | WARN |
 | `yolo` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--force` | `--auto` | `--always-approve` | `--dangerously-skip-permissions --mode accept-edits` | `--approval-mode yolo` | — |
 
 `WARN` means no documented non-yolo write mode. Spawn speaks + names the next step (cursor
@@ -98,8 +98,8 @@ sandbox plus the documented `exec --approve-for-me` automatic-review route
 have no accept-edits flag (`--force` / `--auto` are yolo only). Grok uses its
 documented `--permission-mode` values (`default`, `acceptEdits`, `auto`,
 `dontAsk`, `bypassPermissions`, `plan`); conservative is explicit `default`,
-`auto-edit`/`auto` map to `acceptEdits`, and `--always-approve` stays yolo
-only. agy `1.6.2 --mode` accepts only `accept-edits`, `auto`, `plan`
+`auto-edit` maps to `acceptEdits` (it refuses each shell command in a headless
+run), `auto` maps to `auto`, and `--always-approve` stays yolo only. agy `1.6.2 --mode` accepts only `accept-edits`, `auto`, `plan`
 (`--mode default` warns unrecognized), so conservative emits no mode; `agy
 --no-server` keeps a child on an embedded server instead of a shared one.
 Qwen `auto` maps to `--approval-mode auto-edit`: 0.31.0 `auto` declines
@@ -131,7 +131,7 @@ packet even without a field write. No write → spawn argv is unchanged.
 | codex | `--model NAME` when the packet names one; tier-only is no-op |
 | cursor | `--model NAME` when the packet names one; no cheap/frontier alias (catalog: no frontier row); tier-only **refuses** |
 | grok | `--model NAME` when the packet names one; before `-p`; tier-only is no-op |
-| agy | `--model NAME` when named; one effort channel — a trailing `low\|medium\|high\|xhigh\|max` owns it and `--effort` is omitted, otherwise `--effort` (hint or medium); a mismatch dies; `--print-timeout` from `budget.seconds`; flags before `-p`; tier-only is no-op |
+| agy | `--model NAME` when named; one effort channel — a trailing `low\|medium\|high\|xhigh\|max` owns it and `--effort` is omitted, otherwise `--effort` (hint or medium); a mismatch dies; `--print-timeout 0s`, or the `of spawn --timeout` limit; flags before `-p`; tier-only is no-op |
 | opencode | `--model NAME` when the packet names one; before the positional prompt; tier-only is no-op. Propose subscription ids (`opencode-go/*`), never the free `opencode/*` rows. Children run `--standalone --archived` with `OPENCODE_DISABLE_FREE_MODELS=1` default (`OF_SPAWN_FREE_MODELS=1` opts in) |
 | orca | no-op (`task-create` has no `--model`; hint stays on disk) |
 | qwen, generic | no-op |
@@ -147,8 +147,8 @@ Class: `AdapterHints` in `scripts/of_adapters.py`.
 
 ## Quota stop (`quota_exhausted`)
 
-`SpawnRecord.outcome_for` is the only classifier. On a nonzero exit or a
-packet-budget timeout, a documented stop phrase and no schema-valid residual
+`SpawnRecord.outcome_for` is the only classifier. On a nonzero exit, a hang
+stop, or a `--timeout` stop, a documented stop phrase and no schema-valid residual
 stamps `quota_exhausted` instead of `nonzero_exit` or `timeout`. Exit 0
 stays the residual outcome. `of status` prints `outcome=quota_exhausted`.
 `next` is HOLD with an empty target argv. The packet file stays. The leader
@@ -163,8 +163,8 @@ balance and AI-credits sentences
 [changelog](https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md)).
 Codex, Cursor, Grok, OpenCode, Orca, Qwen, and generic have no documented
 CLI stop string and keep the old outcome. A live QUIET child is not
-finalized and is not killed. The same door runs when that child exits or
-the packet budget times it out.
+finalized. The same door runs when that child exits, or when spawn stops it
+as hung or at `--timeout`.
 
 A conservative child (`OF_TRUST=conservative`) runs with the harness's own
 approval policy and **no stdin**. `of spawn` passes `/dev/null`, so a prompt
@@ -247,7 +247,7 @@ claude -p --output-format stream-json --verbose \
   "$(python3 scripts/of.py render --packet PACKET.json)"
 ```
 
-`of spawn` parses that NDJSON into the same `scratch/<id>/PULSE` (`StreamJson`). `keep_alive` lines are skipped (never a milestone). Residual extract from stdout stays. `--resume ID` only when `residual.session_id` is already set (`AdapterResume`). Never `--continue`. Claude 2.1.341+/2.1.348+ guard a cross-account or API-key resume; orderfield never emits `--allow-account-switch` or the `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` opt-out, so a cross-account resume fails loudly instead of continuing another account. A `result` with `is_error: true` (2.1.337+, for example auto mode could not check an action) exits 1 and is not a residual; the fixture keeps that nonzero outcome. Not a supervisor.
+`of spawn` parses that NDJSON into the same `scratch/<id>/PULSE` (`StreamJson`). `keep_alive` lines are skipped (never a milestone). Residual extract from stdout stays. `--resume ID` only when `residual.session_id` is set or the prior spawn record of the same child holds a session id (`AdapterResume`). Never `--continue`. Claude 2.1.341+/2.1.348+ guard a cross-account or API-key resume; orderfield never emits `--allow-account-switch` or the `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` opt-out, so a cross-account resume fails loudly instead of continuing another account. A `result` with `is_error: true` (2.1.337+, for example auto mode could not check an action) exits 1 and is not a residual; the fixture keeps that nonzero outcome. Not a supervisor.
 
 Claude `--json-schema` is **omit**. The CLI takes an inline JSON Schema string (not a file path) and pairs it with `--output-format json`, which would drop stream-json PULSE. Do not pass `residual.codex.schema.json` as a path. Do not inline a second schema stack. Residual still lands at `packet.residual_path` (child write or stdout extract).
 
@@ -276,8 +276,7 @@ the residual. At spawn end, if that file is missing or fails the
 sidecar. It then prints `residual source=harness_sidecar` (a rejected child file is
 kept as `logs/CHILD.rejected.json`). A valid child file always wins.
 
-Write-floor default / `OF_TRUST=auto-edit` adds `--sandbox workspace-write
---approve-for-me` so the child can write the residual without bypassing
+Write-floor default / `OF_TRUST=auto-edit` adds `--approve-for-me` so the child can write the residual without bypassing
 approvals. Codex 0.174+ honors configured approval policy and can decline
 interactive-required calls in `exec`. `--approve-for-me` routes those
 requests through automatic review inside the workspace-write sandbox
@@ -296,7 +295,12 @@ worktree’s private Git directory and existing shared `objects`, `refs`, and
 `logs` directories. Git supplies the private and Git common paths through
 `rev-parse`. A missing, malformed, or non-Git record refuses before launch and
 tells the leader to remove/re-add it. Without a record, Codex argv is
-unchanged. Class: `CodexWorktree`.
+unchanged. Class: `ChildWorktree`.
+
+The same record binds every other adapter. Spawn starts the process in the
+worktree. Claude, Cursor, agy and Qwen get `--add-dir <field-home>`. Grok writes there without it, and refuses an extra folder that is not in its trust list.
+OpenCode has no such flag, so its `external_directory` permission allows the
+field home. The prompt then names field files with absolute paths.
 
 Skills: `.codex/skills/orderfield/` or `.agents/skills/orderfield/`.
 
@@ -311,7 +315,7 @@ agent -p --output-format stream-json \
   "$(python3 scripts/of.py render --packet PACKET.json)"
 ```
 
-`of spawn` parses that NDJSON into the same `scratch/<id>/PULSE`. Residual extract from stdout stays. `--resume ID` only when `residual.session_id` is already set (`AdapterResume`). Never `--continue`.
+`of spawn` parses that NDJSON into the same `scratch/<id>/PULSE`. Residual extract from stdout stays. `--resume ID` only when `residual.session_id` is set or the prior spawn record of the same child holds a session id (`AdapterResume`). Never `--continue`.
 
 `--force` only under `OF_TRUST=yolo`. `OF_TRUST=plan` adds `--mode plan`.
 `auto-edit`/`auto` (including the write-floor default) have no accept-edits
@@ -381,7 +385,7 @@ Interactive `worker-start` is a start↔stop/release pair. The skill opens worke
 | `orca orchestration worker-start …` | after residual + `of collect`, or on abandon: `worker-stop --dispatch <id>` then `worker-release --dispatch <id>` |
 | settle / success | **release** (default). `worker-retain` only when the user asked to debug |
 | accounting | `orca orchestration worker-list` (succeeded + `terminal=retained` is a leak) |
-| `of worktree add` (opt-in) | after collect or abandon: `of worktree remove --child-id <id>` — `worker-stop` does not delete worktrees or Host panes |
+| `of worktree add` (opt-in) | after collect: `of worktree land --child-id <id>`, then `of worktree remove --child-id <id>`; on abandon: add `--force` to remove — `worker-stop` does not delete worktrees or Host panes |
 | Orca-created child worktree (`--worktree new-child` / `orca worktree create`) | `orca worktree rm --worktree id:<repoId>::<path> --force` (current `orca` CLI). Leftover tabs: `orca terminal close --terminal <handle> --tab`. Prefer `--worktree current` |
 
 Never leave retained unless the user asked. `of doctor` / close WARN when a recorded `of worktree` is orphaned vs a settled child. It does not poll Orca processes or close Host panes. Cleanup order: current `orca worktree rm` stops terminals and agent sessions even without `--force` (v1.4.314). Stop/release workers (`worker-stop` then `worker-release`) and close Host tabs first, then remove the worktree. Worktree lifecycle changes in the 30-day window stay upstream context, not a new orderfield supervisor.
@@ -399,7 +403,7 @@ Official Orca skills (`orchestration`, `orca-cli`) can coexist. This skill owns 
 
 ## Grok
 
-Candidate binaries: `grok`, `grok-cli`. Headless mode requires `-p`. Grok 2.0.21 documents `--permission-mode` values `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `plan`, plus repeatable `--allow`/`--deny` rules with `ToolPrefix(glob)` syntax (`Bash`, `Edit`, `Write`, `Read`, `Grep`, `WebFetch`, `MCPTool`; deny wins). Trust profiles map onto those documented modes: conservative is `--permission-mode default`, `plan` adds `--sandbox read-only --permission-mode plan`, `auto-edit`/`auto` are `--permission-mode acceptEdits`, and `--always-approve` is added only under `OF_TRUST=yolo`. Sensor roles (`explorer`/`adversary`/`verifier`) get `--permission-mode dontAsk` with `--allow` rules for read tools (`Read`, `Grep`). They also allow read-only shell prefixes (`Bash(cmd)` / `Bash(cmd:*)`, exact read-only `git branch` forms only) and `Edit`/`Write` of the child's scratch plus exact residual path. `--deny` rules cover chaining/redirection/destructive shell tokens, write-shaped `git branch` flags, `WebFetch`, and `MCPTool`. `of` is never allowed. Consented `adapter_hints` with a named model add `--model NAME` before `-p` (Grok CLI `-m`/`--model`). Tier-only is no-op — do not invent a cheap/frontier id. `of spawn --adapter grok` also passes documented `--output-format streaming-json` before `-p` (`StreamJson`). Residual extract from stdout stays the same path as claude/cursor. Host global MCP is isolated by default (`HostMcp`; same path as agy). Spawn metadata is finalized on every outcome (`outcome` + `exit` + `ended_at`), including timeout when a grandchild keeps stdout open. 2.0.17 headless runs use the final turn after a failed prompt for the exit code (nonzero outcomes stay visible, never a silent ok). `--json-schema` is omit (no documented file-path residual schema). This is not a qwen-style residual no-op. If that CLI is missing, set `OF_AGENT` and `--adapter generic`. Interactive Grok sessions use `of pack` / `of handoff` (or full `of render`) and delegate with the native subagent primitive — the leader must not do the slice. Pack is the cap surface; Agent/render does not bypass it.
+Candidate binaries: `grok`, `grok-cli`. Headless mode requires `-p`. Grok 2.0.21 documents `--permission-mode` values `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `plan`, plus repeatable `--allow`/`--deny` rules with `ToolPrefix(glob)` syntax (`Bash`, `Edit`, `Write`, `Read`, `Grep`, `WebFetch`, `MCPTool`; deny wins). Trust profiles map onto those documented modes: conservative is `--permission-mode default`, `plan` adds `--sandbox read-only --permission-mode plan`, `auto-edit` is `--permission-mode acceptEdits`, `auto` is `--permission-mode auto`, and `--always-approve` is added only under `OF_TRUST=yolo`. Sensor roles (`explorer`/`adversary`/`verifier`) get `--permission-mode dontAsk` with `--allow` rules for read tools (`Read`, `Grep`). They also allow read-only shell prefixes (`Bash(cmd)` / `Bash(cmd:*)`, exact read-only `git branch` forms only) and `Edit`/`Write` of the child's scratch plus exact residual path. `--deny` rules cover chaining/redirection/destructive shell tokens, write-shaped `git branch` flags, `WebFetch`, and `MCPTool`. `of` is never allowed. Consented `adapter_hints` with a named model add `--model NAME` before `-p` (Grok CLI `-m`/`--model`). Tier-only is no-op — do not invent a cheap/frontier id. `of spawn --adapter grok` also passes documented `--output-format streaming-json` before `-p` (`StreamJson`). Residual extract from stdout stays the same path as claude/cursor. Host global MCP is isolated by default (`HostMcp`; same path as agy). Spawn metadata is finalized on every outcome (`outcome` + `exit` + `ended_at`), including timeout when a grandchild keeps stdout open. 2.0.17 headless runs use the final turn after a failed prompt for the exit code (nonzero outcomes stay visible, never a silent ok). `--json-schema` is omit (no documented file-path residual schema). This is not a qwen-style residual no-op. If that CLI is missing, set `OF_AGENT` and `--adapter generic`. Interactive Grok sessions use `of pack` / `of handoff` (or full `of render`) and delegate with the native subagent primitive — the leader must not do the slice. Pack is the cap surface; Agent/render does not bypass it.
 
 Skills: `.grok/skills/orderfield/` and `.agents/skills/orderfield/`.
 
@@ -431,8 +435,8 @@ spawn omits `--effort`. Otherwise spawn adds `--effort` (packet
 `adapter_hints.effort`, or `medium`). A hint that names a different level
 than the suffix dies before spawn, and pack dies the same way. Unknown
 effort names die too. agy does not document which channel wins, so
-spawn emits exactly one of them. `--print-timeout` follows `budget.seconds` so
-the packet stays the clock. Unknown slugs fail loudly — do not invent a
+spawn emits exactly one of them. `--print-timeout` is `0s` (wait until the
+turn completes) unless `of spawn --timeout` sets a limit. Unknown slugs fail loudly — do not invent a
 cheap/frontier id; tier-only is no-op. `OF_TRUST=plan` prepends `--mode plan`;
 `OF_TRUST=auto-edit` prepends `--mode accept-edits`;
 `OF_TRUST=yolo` prepends `--dangerously-skip-permissions --mode accept-edits`.
@@ -571,7 +575,7 @@ Default: every child in the same repo sees `.orderfield/` (shared field, scratch
 
 Scale-out that would collide on product files: the leader assigns non-overlapping slices, or uses an Orca worktree. Disjoint `--owns-path` does not isolate HEAD or the index: two implementers need two `of worktree add` records or must run in series (`shared_worktree`).
 
-When the leader is also working in the same git repo, slaves use their own `git worktree` (or equivalent), not the leader's dirty tree. Opt-in helper: `of worktree add --child-id <id>` creates a detached worktree outside the project; `of worktree remove --child-id <id>` drops it after collect or abandon. Spawn does not create worktrees. Do not symlink the leader's `node_modules` (or other toolchain) into the worktree — that measures the leader's pre-refactor deps, not the field. Install inside the worktree (`pnpm install --frozen-lockfile` or the repo's equivalent). Remove the worktree when the slice closes. An Orca Host grey project row is a leftover Orca worktree: `orca worktree rm --worktree id:<repoId>::<path> --force` (verified against current `orca` CLI; `worker-stop` / `worker-release` close only the coordinator-owned agent terminal). Leftover tabs: `orca terminal close --terminal <handle> --tab`. Prefer `--worktree current` unless isolation is required. If **all** children need this, put it in `ORDER.constraints` via `of patch --constraints-add`, not in every `--slice`.
+When the leader is also working in the same git repo, slaves use their own `git worktree` (or equivalent), not the leader's dirty tree. Opt-in helper: `of worktree add --child-id <id>` creates a detached worktree outside the project; after collect, `of worktree land --child-id <id>` and then `of worktree remove --child-id <id>` (`--force` for an abandoned child). Spawn does not create worktrees. Do not symlink the leader's `node_modules` (or other toolchain) into the worktree — that measures the leader's pre-refactor deps, not the field. Install inside the worktree (`pnpm install --frozen-lockfile` or the repo's equivalent). Remove the worktree when the slice closes. An Orca Host grey project row is a leftover Orca worktree: `orca worktree rm --worktree id:<repoId>::<path> --force` (verified against current `orca` CLI; `worker-stop` / `worker-release` close only the coordinator-owned agent terminal). Leftover tabs: `orca terminal close --terminal <handle> --tab`. Prefer `--worktree current` unless isolation is required. If **all** children need this, put it in `ORDER.constraints` via `of patch --constraints-add`, not in every `--slice`.
 
 ## Phasing and PATH
 

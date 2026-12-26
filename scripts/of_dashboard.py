@@ -276,8 +276,8 @@ def render_html(fields: dict, status: dict, *, generated_at: str | None = None) 
             else:
                 prog_html = "—"
             extra = []
-            if row.get("over_budget"):
-                extra.append(f"over_budget={show(row.get('over_budget'))}")
+            if row.get("stuck"):
+                extra.append(f"stuck={show(row.get('stuck'))}")
             if row.get("outcome"):
                 extra.append(f"outcome={show(row.get('outcome'))}")
             parts.append(

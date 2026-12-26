@@ -15,10 +15,14 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
 from pathlib import Path
 
 from types import SimpleNamespace
+
+from of.supervise import (
+    ChildStopped, ChildTree, ChildWatch, StopRequest, hang_seconds, progress_seconds,
+)
+from of.timeutil import fmt_age, format_utc
 
 
 from of.field import (
@@ -61,6 +65,7 @@ from of.field import (
     spec_path,
     utc_now,
     wave_dir,
+    ChildState,
     CollectGate,
     SpawnRecord,
 )
@@ -124,7 +129,10 @@ _EXPECTED_SCRATCH_RMDIR = (errno.ENOTEMPTY, errno.ENOENT, errno.ENOTDIR)
 
 
 class BudgetSeconds:
-    """Packet wall-clock only. Not tokens. Not a second spawn clock."""
+    """Packet wall-clock estimate. Not tokens. It never stops a child.
+
+    ``of spawn`` watches signs of life (``ChildWatch``). A hard limit exists
+    only when the leader asks for one: ``of spawn --timeout N``."""
 
     KIND = "budget.seconds"
     PACK_DEFAULT = PACK_DEFAULT_SECONDS
@@ -153,28 +161,19 @@ class BudgetSeconds:
         return BudgetSeconds.require(budget.get("seconds"), where="packet budget.seconds")
 
     @staticmethod
-    def resolve_spawn(packet: dict[str, Any], timeout_arg: Any) -> int:
-        """Honor packet.budget.seconds. --timeout must match or be omitted."""
-        seconds = BudgetSeconds.from_packet(packet)
+    def resolve_spawn(packet: dict[str, Any], timeout_arg: Any) -> int | None:
+        """The hard limit --timeout asked for, else None (no time limit)."""
+        BudgetSeconds.from_packet(packet)  # a malformed estimate still refuses
         if timeout_arg is None:
-            return seconds
-        timeout = BudgetSeconds.require(timeout_arg, where="of spawn --timeout")
-        if timeout != seconds:
-            child = packet.get("child_id") or "?"
-            die(
-                f"budget.seconds is {seconds}s (packet wall-clock) but "
-                f"--timeout {timeout} disagrees; omit --timeout, or of unpack "
-                f"--child-id {child} then of pack --seconds {timeout}",
-                kind=BudgetSeconds.KIND,
-            )
-        return seconds
+            return None
+        return BudgetSeconds.require(timeout_arg, where="of spawn --timeout")
 
     @staticmethod
     def timeout_fail_message(child_id: str, timeout_s: int, log_path: Path) -> str:
         return (
             f"timeout child_id={child_id} after {timeout_s}s log={log_path}. "
-            f"budget.seconds is the spawn wall-clock; of unpack "
-            f"--child-id {child_id} then of pack --seconds N to raise it. "
+            f"of spawn --timeout set this limit; omit it to let the child run "
+            f"while it shows signs of life. "
             f"If the stream carried a session id, re-running the same packet "
             f"continues that session instead of starting over"
         )
@@ -249,7 +248,8 @@ class ChildClaim:
     """waves/<n>/claims/<id>.json: a child run outside ``of spawn``.
 
     ``of handoff`` writes {mode, harness, session, lease_expires} under the
-    field lock; the lease is the packet's budget.seconds. A landed residual
+    field lock; the lease is the hang window (``ChildState.LEASE_S``) and
+    each PULSE heartbeat extends it. A landed residual
     releases it. ``of spawn`` refuses a live lease unless --force-spawn
     --reason. Not a supervisor.
     """
@@ -263,16 +263,12 @@ class ChildClaim:
 
     @staticmethod
     def write(root: Path, packet: dict[str, Any], *, mode: str, harness: str) -> None:
-        budget = packet.get("budget") if isinstance(packet.get("budget"), dict) else {}
-        seconds = budget.get("seconds")
-        if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds < 1:
-            seconds = BudgetSeconds.PACK_DEFAULT
-        expires = datetime.fromtimestamp(time.time() + seconds, timezone.utc)
+        expires = format_utc(time.time() + ChildState.LEASE_S)
         doc = {
             "mode": mode,
             "harness": harness or "unknown",
             "session": uuid.uuid4().hex,
-            "lease_expires": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "lease_expires": expires,
         }
         path = ChildClaim.path(root, packet)
         with field_lock(root, "handoff"):
@@ -395,11 +391,21 @@ def print_cost_disclaimer() -> None:
     print(f"of: cost: {COST_DISCLAIMER}", file=sys.stderr)
 
 
-def kill_child_tree(proc: "subprocess.Popen[str]") -> None:
+def kill_child_tree(
+    proc: "subprocess.Popen[str]", tree: ChildTree | None = None
+) -> None:
     """Kill the harness AND its tool subprocesses. Popen(start_new_session)
     put them in one process group; a bare proc.kill() would orphan the
-    grandchildren, which keep spending budget and can still write the residual
-    after the kernel recorded 'timeout'."""
+    grandchildren, which keep spending and can still write the residual
+    after the kernel recorded the outcome. ``tree`` adds the tools that a
+    harness runs in a session of their own."""
+    if tree is not None:
+        tree.scan()
+        try:
+            kill_child_tree(proc)
+        finally:
+            tree.reap()
+        return
     try:
         if os.name == "posix":
             os.killpg(proc.pid, signal.SIGKILL)
@@ -420,7 +426,7 @@ def kill_child_tree(proc: "subprocess.Popen[str]") -> None:
 
 
 class ChildIO:
-    """Bound timeout teardown so spawn can finalize. Not a supervisor.
+    """Bound teardown so spawn can finalize.
 
     A grandchild that escaped the process group can keep the write end of
     stdout/stderr open. A blocking join then never returns and spawn
@@ -431,14 +437,17 @@ class ChildIO:
 
     JOIN_S = 2.0
     WAIT_S = 1.0
+    TICK_S = 1.0
+    DRAIN_S = 10.0
 
     @staticmethod
-    def after_timeout(
+    def stop(
         proc: "subprocess.Popen[str]",
         t_out: threading.Thread,
         t_err: threading.Thread,
+        tree: ChildTree | None = None,
     ) -> int | None:
-        kill_child_tree(proc)
+        kill_child_tree(proc, tree)
         try:
             proc.wait(timeout=ChildIO.WAIT_S)
         except subprocess.TimeoutExpired:
@@ -490,6 +499,11 @@ class SpawnResidual:
             return (
                 "harness print-timeout expired with turn in progress "
                 "(partial output; not a clean residual)"
+            )
+        if "a headless run cannot ask for approval" in low:
+            return (
+                "grok refused a shell command under acceptEdits. next: "
+                "OF_TRUST=auto of spawn the same packet (grok reviews each command)"
             )
         return None
 
@@ -663,6 +677,102 @@ def cleanup_scratch_dir(path: Path) -> None:
         _warn_oserror("cleanup", exc)
 
 
+class Interrupts:
+    """Ctrl-C, SIGTERM and SIGHUP to ``of spawn``, delivered between steps.
+
+    The default action would end only the watcher and leave the child alone.
+    While held, a signal waits: a child must not start, and a record must not
+    settle, half-way. ``release`` raises the signal that waited."""
+
+    def __init__(self) -> None:
+        self._saved: list[tuple[int, Any]] = []
+        self._held = False
+        self._pending: int | None = None
+
+    def install(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            signum = getattr(signal, name, None)
+            # nohup: an ignored SIGHUP stays ignored.
+            if signum is None or signal.getsignal(signum) is signal.SIG_IGN:
+                continue
+            self._saved.append((signum, signal.signal(signum, self._arrive)))
+
+    def _arrive(self, signum: int, _frame: Any) -> None:
+        if self._held:
+            self._pending = signum
+        else:
+            raise KeyboardInterrupt(f"signal {signum}")
+
+    def hold(self) -> None:
+        self._held = True
+
+    def release(self) -> None:
+        self._held = False
+        if self._pending is not None:
+            signum, self._pending = self._pending, None
+            raise KeyboardInterrupt(f"signal {signum}")
+
+    def restore(self) -> None:
+        while self._saved:
+            signum, handler = self._saved.pop()
+            signal.signal(signum, handler)
+
+
+class TolerantStream:
+    """stdout / stderr that may lose its reader (``| head``, a closed panel).
+
+    A status line nobody reads is not a reason to stop a healthy child."""
+
+    def __init__(self, base: Any) -> None:
+        self._base = base
+
+    def _try(self, action: Callable[[], Any]) -> Any:
+        try:
+            return action()
+        except OSError:
+            try:
+                null = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(null, self._base.fileno())
+                os.close(null)
+            except (OSError, ValueError, AttributeError):
+                pass
+            return None
+
+    def write(self, text: str) -> int:
+        self._try(lambda: self._base.write(text))
+        return len(text)
+
+    def flush(self) -> None:
+        self._try(self._base.flush)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._base, name)
+
+
+class SpawnFlight:
+    """One ``of spawn`` from claim to settled record.
+
+    From the claim on, every exit settles the record: a started-only record
+    without a process refuses the next ``of spawn``."""
+
+    def __init__(self) -> None:
+        self.gate = Interrupts()
+        self._meta: dict[str, Any] = {}
+        self._settle: Callable[..., None] | None = None
+
+    def arm(self, meta: dict[str, Any], settle: Callable[..., None]) -> None:
+        self._meta, self._settle = meta, settle
+
+    def abandon(self, exc: BaseException) -> None:
+        if self._settle is None or "outcome" in self._meta:
+            return
+        self.gate.hold()
+        stopped = isinstance(exc, KeyboardInterrupt)
+        self._settle("interrupted" if stopped else "error", ok=False)
+
+
 def run_child(
     argv: list[str],
     root: Path,
@@ -670,15 +780,20 @@ def run_child(
     timeout_s: float | None,
     on_stdout_line: Callable[[str], None] | None = None,
     on_start: Callable[["subprocess.Popen[str]"], None] | None = None,
+    watch: ChildWatch | None = None,
+    gate: Interrupts | None = None,
 ) -> "subprocess.CompletedProcess[str]":
     """subprocess.run with a process group and no stdin.
 
     stdin=/dev/null: a harness that prompts for approval fails fast on EOF
     instead of blocking invisibly on the leader's terminal until timeout.
-    On timeout the whole group is killed and TimeoutExpired carries whatever
-    output was captured, like subprocess.run. Optional ``on_stdout_line``
-    sees each stdout line as it arrives so stream-json can feed PULSE
-    without a second process supervisor."""
+    The wait ends as soon as the process ends. It ends earlier only for an
+    explicit ``timeout_s`` or when ``watch`` finds the child hung: the whole
+    process tree is killed and ChildStopped carries the captured output. Any other
+    interruption (Ctrl-C, SIGTERM to of spawn) also kills the tree, so no
+    child runs on without its watcher. ``gate`` holds signals while the child
+    starts, and again once it ended; the caller releases it. Optional ``on_stdout_line``
+    sees each stdout line as it arrives so stream-json can feed PULSE."""
     kwargs: dict[str, Any] = {
         "cwd": str(root),
         "stdout": subprocess.PIPE,
@@ -689,7 +804,10 @@ def run_child(
     }
     if os.name == "posix":
         kwargs["start_new_session"] = True
+    gate = gate or Interrupts()
+    gate.hold()
     proc = subprocess.Popen(argv, **kwargs)
+    tree = ChildTree(proc.pid)
     try:
         if OF_CHILD_ENV in env:
             register_spawned_child(proc.pid, env[OF_CHILD_ENV], session=os.name == "posix")
@@ -712,6 +830,8 @@ def run_child(
         try:
             for line in iter(pipe.readline, ""):
                 chunks.append(line)
+                if watch is not None:
+                    watch.output()
                 if callback is not None:
                     callback(line.rstrip("\n\r"))
         finally:
@@ -737,20 +857,61 @@ def run_child(
     )
     t_out.start()
     t_err.start()
+    deadline = None if timeout_s is None else time.monotonic() + timeout_s
+    outcome = ""
+    lingered = False
     try:
-        proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        rc = ChildIO.after_timeout(proc, t_out, t_err)
-        expired = subprocess.TimeoutExpired(
+        gate.release()
+        if watch is not None:
+            watch.begin(tree)
+        while True:
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                outcome = "timeout"
+                break
+            step = ChildIO.TICK_S if watch is not None else left
+            if step is not None and left is not None:
+                step = min(step, left)
+            try:
+                proc.wait(timeout=step)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            state = watch.tick() if watch is not None else ""
+            if state == ChildWatch.HUNG:
+                outcome = SpawnRecord.HUNG
+                break
+            if state == ChildWatch.LINGER:
+                lingered = True
+                break
+        if not outcome and not lingered:
+            # A tool process that outlives its harness may hold the pipes open.
+            t_out.join(timeout=ChildIO.DRAIN_S)
+            t_err.join(timeout=0 if t_out.is_alive() else ChildIO.DRAIN_S)
+            if t_out.is_alive() or t_err.is_alive():
+                ChildIO.stop(proc, t_out, t_err, tree)
+        gate.hold()
+    except BaseException:
+        gate.hold()
+        ChildIO.stop(proc, t_out, t_err, tree)
+        raise
+    if outcome:
+        rc = ChildIO.stop(proc, t_out, t_err, tree)
+        stopped = ChildStopped(
             argv,
             timeout_s or 0,
             output="".join(out_chunks),
             stderr="".join(err_chunks),
         )
-        expired.returncode = rc  # type: ignore[attr-defined]
-        raise expired
-    t_out.join()
-    t_err.join()
+        stopped.returncode = rc
+        stopped.outcome = outcome
+        raise stopped
+    if lingered:
+        # The work landed; only the exit is missing.
+        ChildIO.stop(proc, t_out, t_err, tree)
+        return subprocess.CompletedProcess(
+            argv, 0, "".join(out_chunks), "".join(err_chunks)
+        )
     return subprocess.CompletedProcess(
         argv, proc.returncode, "".join(out_chunks), "".join(err_chunks)
     )
@@ -1369,7 +1530,7 @@ def cmd_handoff(args: argparse.Namespace) -> None:
 def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     from of.pack import render_prompt, require_child_id, require_registered_packet, spawn_is_blocked
     from of.spec import require_spec_intact
-    from of_adapters import CodexWorktree, HostMcp, INLINE_CONTRACT_ADAPTERS, OperatorAction, SensorTrust, SpawnAdapterMissing, TRUST_ENV, WriteFloor, missing_tools, pick_adapter, resolve_trust_profile, spawn_env_mode
+    from of_adapters import ChildWorktree, HostMcp, INLINE_CONTRACT_ADAPTERS, OperatorAction, SensorTrust, SpawnAdapterMissing, TRUST_ENV, WriteFloor, missing_tools, named_adapter, pick_adapter, resolve_trust_profile, spawn_env_mode
     root = find_root()
     ChildForge.refuse(root, "of spawn")
     order = load_order(root)
@@ -1402,6 +1563,7 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     SpawnAdapterMissing.refuse_implicit_spawn(
         explicit=getattr(args, "adapter", None),
         picked=adapter,
+        named=named_adapter(args.adapter, order.get("harness")),
     )
     child_id = require_child_id(packet.get("child_id"), "packet child_id")
     wave = packet.get("wave") or state["wave"]
@@ -1440,6 +1602,8 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
             "or use --force-tool to acknowledge the capability override"
         )
     timeout_s = BudgetSeconds.resolve_spawn(packet, getattr(args, "timeout", None))
+    hang_s = hang_seconds(getattr(args, "hang_seconds", None))
+    progress_seconds()  # refuse a bad value before the claim
     force_reason = str(getattr(args, "reason", None) or "")
     if not args.dry_run:
         ChildClaim.refuse_second_writer(
@@ -1451,16 +1615,17 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
     speak_warning(OperatorAction.KIND, OperatorAction.speak_line(operator_actions))
     mcp_mode = HostMcp.mode(adapter)
     speak_warning(HostMcp.KIND, HostMcp.speak_line(adapter, mcp_mode))
-    codex_worktree = (
-        CodexWorktree.recorded_path(load_worktrees(root), child_id)
-        if adapter == "codex"
-        else None
-    )
+    # The child, ScopeWrite and verify_cmd must see one checkout: a record
+    # that cannot be honored refuses here for every adapter.
+    worktree = ChildWorktree.recorded_path(load_worktrees(root), child_id)
+    if worktree is not None:
+        worktree, _common, _gitdir = ChildWorktree.verified(
+            worktree, field_home(root), child_id
+        )
     prompt = render_prompt(
         packet,
         inline=adapter in INLINE_CONTRACT_ADAPTERS,
         root=root,
-        contract_abs=codex_worktree is not None,
     )
     (wdir / "prompts").mkdir(parents=True, exist_ok=True)
     prompt_path = wdir / "prompts" / f"{child_id}.md"
@@ -1480,6 +1645,7 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
         residual_rel=residual_rel,
         residual_abs=residual_abs,
         timeout_s=timeout_s,
+        hang_s=hang_s,
         force_reason=force_reason,
         env_mode=env_mode,
         operator_actions=operator_actions,
@@ -1487,7 +1653,7 @@ def _spawn_preflight(args: argparse.Namespace) -> SimpleNamespace:
         prompt=prompt,
         prompt_path=prompt_path,
         pasted=pasted,
-        codex_worktree=codex_worktree,
+        worktree=worktree,
     )
 
 
@@ -1583,8 +1749,27 @@ def _normalize_promoted_result_ref(root: Path, residual: Path) -> None:
 
 
 def cmd_spawn(args: argparse.Namespace) -> None:
+    flight = SpawnFlight()
+    streams = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = (TolerantStream(stream) for stream in streams)
+    flight.gate.install()
+    try:
+        _spawn(args, flight)
+        flight.gate.release()
+    except BaseException as exc:
+        flight.abandon(exc)
+        raise
+    finally:
+        flight.gate.restore()
+        sys.stdout.flush()
+        sys.stdout, sys.stderr = streams
+
+
+def _spawn(args: argparse.Namespace, flight: SpawnFlight) -> None:
     from of.notify import notify
     from of.pack import OwnedWrite, ReviewScope, ScopeWrite, ensure_field_slave_md, validate_residual_for_packet
+    from of.field import newest_mtime
+    from of.progress import ChildReport
     from of.residual_pin import KernelSha, ResidualPin
     from of_adapters import AdapterHints, AdapterResume, AgyDeniedActions, HostMcp, OperatorAction, OutputSchema, SensorTrust, StreamJson, WriteFloor, build_spawn_argv, spawn_env
     ctx = _spawn_preflight(args)
@@ -1600,6 +1785,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     residual_rel = ctx.residual_rel
     residual_abs = ctx.residual_abs
     timeout_s = ctx.timeout_s
+    hang_s = ctx.hang_s
     force_reason = ctx.force_reason
     env_mode = ctx.env_mode
     operator_actions = ctx.operator_actions
@@ -1607,7 +1793,8 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     prompt = ctx.prompt
     prompt_path = ctx.prompt_path
     pasted = ctx.pasted
-    codex_worktree = ctx.codex_worktree
+    worktree = ctx.worktree
+    checkout = worktree or root
 
     with field_lock(root, "spawn"):
         ensure_field_slave_md(root)
@@ -1639,7 +1826,10 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             print("generic-handoff <prompt>")
         return
     sensor_writes = SensorTrust.write_globs(
-        packet, physical_field_rel(root, ".orderfield/ORDER.json")[: -len("/ORDER.json")]
+        packet,
+        str(field_home(root).resolve())
+        if worktree is not None
+        else physical_field_rel(root, ".orderfield/ORDER.json")[: -len("/ORDER.json")],
     )
     meta_path = wdir / "spawns" / f"{child_id}.json"
     owned_baseline = OwnedWrite.snapshot(root, packet)
@@ -1651,7 +1841,10 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             prior_data = load_json(meta_path)
             if isinstance(prior_data, dict):
                 prior_review = SpawnRecord.review_snapshot(prior_data)
-                if isinstance(prior_data.get(OwnedWrite.DIGEST_KEY), dict):
+                # A baseline of another checkout says nothing about this one.
+                if isinstance(prior_data.get(OwnedWrite.DIGEST_KEY), dict) and (
+                    prior_data.get("checkout") or str(root)
+                ) == str(checkout):
                     owned_baseline = prior_data[OwnedWrite.DIGEST_KEY]
                 if args.dry_run and prior_data.get("started_at"):
                     initial_started = prior_data["started_at"]
@@ -1668,10 +1861,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         packet,
         residual_abs,
         dry_run=bool(args.dry_run),
-        codex_worktree=codex_worktree,
+        worktree=worktree,
         field_home=field_home(root),
         sensor_writes=sensor_writes,
         prior_meta=prior_session,
+        timeout_s=timeout_s,
     )
     meta: dict[str, Any] = {
         "child_id": child_id,
@@ -1681,6 +1875,8 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         "packet": str(Path(args.packet)),
         "residual": residual_rel,
         "started_at": initial_started,
+        "launcher": SpawnRecord.launcher(),
+        "hang_s": hang_s,
         "attempt_id": uuid.uuid4().hex,
         "dry_run": bool(args.dry_run),
         "trust": profile,
@@ -1688,6 +1884,8 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         "mcp_mode": mcp_mode,
         OwnedWrite.DIGEST_KEY: owned_baseline,
     }
+    if worktree is not None:
+        meta["checkout"] = str(worktree)
     if force_reason.strip():
         meta["force_reason"] = force_reason.strip()
     WriteFloor.apply_meta(meta, adapter, profile)
@@ -1737,6 +1935,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         meta.update(outcome="dry_run", ok=True, ended_at=utc_now(), exit=None)
     elif packet.get("role") in ReviewScope.REVIEW_ROLES:
         meta["review_start"] = prior_review  # claim precedes launch preparation
+    flight.gate.hold()
     prior = SpawnRecord.claim_started(
         root,
         meta_path,
@@ -1793,6 +1992,9 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             **({"timeout_s": meta["timeout_s"]} if "timeout_s" in meta else {}),
         )
 
+    flight.arm(meta, finalize)
+    flight.gate.release()
+
     def settle_session() -> None:
         refresh_layout()
         with field_lock(root, "spawn"):
@@ -1841,10 +2043,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             child_id=child_id,
             outcome=outcome,
             ok=False,
-            **{k: v for k, v in extra.items() if k in ("timeout_s",)},
+            **{k: v for k, v in extra.items() if k in ("timeout_s", "hang_s")},
             **OperatorAction.event_fields(operator_actions),
             **WriteFloor.event_fields(adapter, profile),
         )
+        ChildReport.emit(root, packet, meta)
         die(message)
 
     # The child gets the field binding explicitly: bind_active_field only
@@ -1857,6 +2060,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         packet,
         sensor_writes,
         existing=child_env.get(SensorTrust.OPENCODE_ENV),
+        outside=field_home(root) if worktree is not None else None,
     )
     for key, value in sensor_env.items():
         if value is None:
@@ -1865,6 +2069,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             child_env[key] = value
     child_env[OF_FIELD_ENV] = str(order["id"])
     child_env[OF_CHILD_ENV] = str(child_id)
+    if worktree is not None:
+        # Scripted agents (OF_AGENT) find the field from here; a worktree
+        # has no .orderfield/.
+        child_env["PWD"] = str(worktree)
+        child_env["OF_FIELD_HOME"] = str(field_home(root).resolve())
     # A harness with an isolated HOME still shares its launcher's registry.
     child_env[OF_SPAWN_REGISTRY_ENV] = str(spawn_registry_path().absolute())
     scratch_rel = packet.get("scratch_dir")
@@ -1916,6 +2125,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
                     message=message,
                     ok=True,
                 )
+                watch.shown()
                 if not json_events_enabled():
                     print(
                         f"spawn progress {child_id}: {message}",
@@ -1927,19 +2137,96 @@ def cmd_spawn(args: argparse.Namespace) -> None:
     if "review_start" in meta:
         from of.cli.spec_cmd import ReviewWitness
 
-        checkout = (codex_worktree or root).expanduser().resolve()
-        review_start = ReviewWitness.snapshot(root, packet, checkout)
-        review_start["checkout"] = str(checkout)
+        review_tree = checkout.expanduser().resolve()
+        review_start = ReviewWitness.snapshot(root, packet, review_tree)
+        review_start["checkout"] = str(review_tree)
         meta["review_start"] = review_start
         if residual_abs.is_file():
             previous_residual_sha = ResidualPin.digest(residual_abs)
         dump_json(meta_path, meta)
+
+    def say(kind: str, message: str) -> None:
+        """One live line for the user: a JSON event, or plain stderr."""
+        emit_event(
+            "spawn_progress",
+            child_id=child_id,
+            wave=int(wave),
+            kind=kind,
+            message=bounded_warning_message(message),
+            ok=kind != ChildWatch.HUNG,
+        )
+        if not json_events_enabled():
+            print(f"spawn progress {child_id}: {message}", file=sys.stderr, flush=True)
+
+    def newest_scratch() -> float | None:
+        found = newest_mtime(scratch_abs) if scratch_abs is not None else None
+        return found[0] if found else None
+
+    def on_change(seen: ChildWatch, now_state: str) -> None:
+        silent = fmt_age(seen.silence())
+        if now_state == ChildWatch.QUIET:
+            then = (
+                f"stopped as hung at {fmt_age(seen.hang_s)}"
+                if seen.hang_s else "it is never stopped (--hang-seconds 0)"
+            )
+            say(now_state, f"quiet {silent}: no output, scratch write or CPU; {then}")
+            notify(
+                "spawn", kind="spawn_quiet", child_id=child_id, wave=int(wave),
+                field=str(order.get("id") or ""), silent_s=int(seen.silence()),
+            )
+        elif now_state == ChildWatch.HUNG:
+            say(now_state, f"hung: no sign of life for {silent}; stopping it")
+        elif now_state == ChildWatch.LINGER:
+            say(now_state, f"valid residual landed, process silent {silent}; closing it")
+        else:
+            say(now_state, f"active again ({seen.sign})")
+
+    def on_progress(seen: ChildWatch) -> None:
+        text = (
+            f"running {fmt_age(time.time() - seen.started)}, last sign "
+            f"{fmt_age(seen.silence())} ago ({seen.sign})"
+        )
+        say("heartbeat", f"{text}: {last_progress}" if last_progress else text)
+
+    def save_activity(doc: dict[str, Any]) -> None:
+        refresh_layout()
+        meta["activity"] = doc
+        dump_json(meta_path, meta, skip_dir_fsync=True)
+
+    landed_sha: str | None = None
+
+    def residual_landed() -> bool:
+        """A new valid residual. The gate runs once per new content."""
+        nonlocal landed_sha
+        if not residual_abs.is_file():
+            return False
+        sha = ResidualPin.digest(residual_abs)
+        if sha in (landed_sha, launch_residual_sha):
+            return False
+        landed_sha = sha
+        return SpawnRecord.residual_valid(root, packet, residual_abs)
+
+    launch_residual_sha = (
+        ResidualPin.digest(residual_abs) if residual_abs.is_file() else None
+    )
+    watch = ChildWatch(
+        hang_s=hang_s,
+        scratch_mtime=newest_scratch,
+        landed=residual_landed,
+        on_change=on_change,
+        on_progress=on_progress,
+        save=save_activity,
+    )
+    StopRequest.take(meta_path)  # a stop asked of a prior attempt
+    field_before = ScopeWrite.snapshot(root) if worktree is not None else None
     try:
         proc = run_child(
             argv,
-            root,
+            checkout,
             child_env,
             timeout_s,
+            watch=watch,
+            gate=flight.gate,
             on_stdout_line=on_stdout_line,
             on_start=lambda child: SpawnRecord.stamp_pid(
                 meta_path, meta, int(getattr(child, "pid", 0) or 0)
@@ -1949,7 +2236,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         HostMcp.cleanup(mcp_overlay)
         write_log("", f"binary not found: {argv[0]}")
         fail("missing_binary", f"binary not found for adapter={adapter}", exit=None)
-    except subprocess.TimeoutExpired as exc:
+    except ChildStopped as exc:
         HostMcp.cleanup(mcp_overlay)
         write_log(exc.stdout, exc.stderr)
         SpawnResidual.write(
@@ -1980,7 +2267,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             f"{exc.output or getattr(exc, 'stdout', None) or ''}\n{exc.stderr or ''}"
         )
         stopped, _ok = SpawnRecord.outcome_for(
-            getattr(exc, "returncode", None),
+            exc.returncode,
             SpawnRecord.residual_valid(root, packet, residual_abs),
             residual_present=residual_abs.exists(),
             adapter=adapter,
@@ -1991,38 +2278,62 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             finalize(
                 stopped,
                 ok=False,
-                exit=getattr(exc, "returncode", None),
+                exit=exc.returncode,
                 log=str(log_path),
                 residual_present=residual_abs.exists(),
-                timeout_s=timeout_s,
+                **({} if timeout_s is None else {"timeout_s": timeout_s}),
             )
             settle_session()
             emit_event(
                 "spawn",
                 adapter=adapter,
                 child_id=child_id,
-                exit=getattr(exc, "returncode", None),
+                exit=exc.returncode,
                 outcome=stopped,
                 ok=False,
-                timeout_s=timeout_s,
                 **OperatorAction.event_fields(operator_actions),
                 **WriteFloor.event_fields(adapter, profile),
             )
             print(
-                f"exit={getattr(exc, 'returncode', None)} "
+                f"exit={exc.returncode} "
                 f"outcome={stopped} log={log_path}"
             )
-            return
+            ChildReport.emit(root, packet, meta)
+            raise SystemExit(1)
+        hung = exc.outcome == SpawnRecord.HUNG
         fail(
-            "timeout",
-            BudgetSeconds.timeout_fail_message(child_id, int(timeout_s), log_path),
-            timeout_s=timeout_s,
+            exc.outcome,
+            (
+                f"hung child_id={child_id}: no output, scratch write or CPU for "
+                f"{fmt_age(watch.silence())}; stopped. log={log_path}. Re-run the "
+                "same packet to continue its session, or raise "
+                "of spawn --hang-seconds"
+                if hung
+                else BudgetSeconds.timeout_fail_message(
+                    child_id, int(timeout_s or 0), log_path
+                )
+            ),
+            **({"hang_s": hang_s} if hung else {"timeout_s": timeout_s}),
             residual_present=residual_abs.exists(),
-            exit=getattr(exc, "returncode", None),
+            exit=exc.returncode,
         )
     except KeyboardInterrupt:
+        # run_child already ended the child's process group.
         HostMcp.cleanup(mcp_overlay)
-        finalize("interrupted", ok=False)
+        ScopeWrite.record_exit(root, packet)
+        if residual_abs.is_file():
+            ResidualPin.pin(wdir, str(child_id), residual_abs, by="spawn")
+        if last_session_id:
+            meta["session_id"] = last_session_id
+            meta["session_adapter"] = adapter
+        finalize(
+            "interrupted", ok=False, residual_present=residual_abs.is_file()
+        )
+        print(
+            f"of: spawn interrupted; child {child_id} was stopped too. "
+            "Re-run the same packet to continue",
+            file=sys.stderr,
+        )
         raise
     except SystemExit:
         HostMcp.cleanup(mcp_overlay)
@@ -2033,6 +2344,9 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         write_log("", f"{exc.__class__.__name__}: {exc}")
         fail("error", f"spawn failed for adapter={adapter}: {exc.__class__.__name__}: {exc}")
     HostMcp.cleanup(mcp_overlay)
+    stop_reason = StopRequest.take(meta_path)
+    if stop_reason is not None and watch.tree is not None:
+        watch.tree.reap()  # tools of stop could no longer see
     write_log(proc.stdout, proc.stderr)
     if proc.returncode != 0:
         emit_wave_warning(
@@ -2041,11 +2355,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             plain=f"spawn exit={proc.returncode} log={log_path}",
             exit=proc.returncode,
         )
-        if proc.returncode is not None and (
+        if stop_reason is None and proc.returncode is not None and (
             proc.returncode < 0 or proc.returncode >= 128
         ):
-            # The kernel never SIGTERMs a child (only its own budget kill,
-            # recorded as outcome=timeout). A signal exit means the launching
+            # A kernel stop is recorded as timeout, hung, interrupted or
+            # stopped. Any other signal exit means the launching
             # terminal/session took it down (dogfood #455 F2: exit 143 twice
             # at patch moments with no kernel kill path). Python reports the
             # signal as a negative returncode (-15); wrappers may report 128+n.
@@ -2060,7 +2374,7 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             speak_warning(
                 "spawn_signal",
                 f"child {child_id} exited by signal {signum} ({signame}); "
-                f"the kernel does not signal children — a launching "
+                f"no of stop asked for it — a launching "
                 f"terminal/session likely killed it. re-run the packet: "
                 f"it continues its session",
             )
@@ -2079,6 +2393,18 @@ def cmd_spawn(args: argparse.Namespace) -> None:
             print(hint)
         print(f"no residual yet. log={log_path}")
     ScopeWrite.record_exit(root, packet)
+    if worktree is not None:
+        # The scope gate reads the worktree. The leader or a sibling may have
+        # made these changes, so this is a note and not a violation.
+        drift = ScopeWrite.drift(field_before, ScopeWrite.snapshot(root))
+        if drift:
+            meta["field_checkout_changed"] = drift[:50]
+            speak_warning(
+                "field_checkout_changed",
+                f"{len(drift)} path(s) of the field checkout changed while "
+                f"{child_id} ran in its worktree: {', '.join(drift[:5])}. "
+                "Check that the child did not write there",
+            )
     data, _ = try_load_json(residual_abs)
 
     def accept_merged(merged: Any) -> bool:
@@ -2125,6 +2451,9 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         adapter=adapter,
         output=f"{proc.stdout or ''}\n{proc.stderr or ''}",
     )
+    if stop_reason is not None and not valid:
+        outcome, ok = StopRequest.OUTCOME, False
+        meta["stop_reason"] = stop_reason
     if review_start is not None and residual_abs.is_file():
         review_start["completed"] = ok and data.get("status") == "done"
     finalize(
@@ -2147,7 +2476,11 @@ def cmd_spawn(args: argparse.Namespace) -> None:
         **WriteFloor.event_fields(adapter, profile),
     )
     print(f"exit={proc.returncode} outcome={meta['outcome']} log={log_path}")
+    ChildReport.emit(root, packet, meta)
     _emit_drive_after_spawn(root, order, load_state(root), int(wave))
+    if not ok:
+        # The shell status is the child's result, like every other outcome.
+        raise SystemExit(1)
 
 
 def _commit_open_generation() -> None:

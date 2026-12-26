@@ -179,7 +179,7 @@ def run_battery(checkout: Path, state_dir: Path) -> dict:
         brief = workdir / "bench-brief.txt"
         brief.write_text(ADD_TEXT + "\n", encoding="utf-8")
         (workdir / "evidence.txt").write_text(
-            "bench surface evidence\n", encoding="utf-8"
+            f"{VERIFY_ID} bench surface evidence\n", encoding="utf-8"
         )
         env = clean_env(state_dir)
         rc, out, err = run_cmd(

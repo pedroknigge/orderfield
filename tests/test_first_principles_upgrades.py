@@ -671,7 +671,7 @@ class FirstPrinciplesUpgradesE2E(unittest.TestCase):
         self.ok("init", "--mission", "jit compiler test", "--phase", "explore")
         res_pack = json.loads(self.ok("resume", "--json").stdout)
         self.assertEqual(res_pack["action"], "pack")
-        self.assertIn("--owns-paths", res_pack["protocol_hint"])
+        self.assertIn("--owns-path ", res_pack["protocol_hint"])
         self.assertIn("--verify-cmd", res_pack["protocol_hint"])
         self.assertIn("--verify-timeout", res_pack["protocol_hint"])
 
