@@ -948,6 +948,14 @@ WAIT_ALLOW = (
     ),
     WaitAllow(
         "scripts/direct/run.py",
+        "wait_claim",
+        1,
+        0,
+        "a place is free when a launcher in another process ends. The operating system gives no event for a process "
+        "that is not a child, so the state files are read one time each second.",
+    ),
+    WaitAllow(
+        "scripts/direct/run.py",
         "run",
         0,
         1,

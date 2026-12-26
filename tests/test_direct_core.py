@@ -204,6 +204,65 @@ class Core(Base):
         self.of("prove", "L1", TRUE)
         self.assertEqual(json.loads(self.of("resume", "--json"))["open"], [2])
 
+    def test_each_part_of_a_split_line_needs_proof(self):
+        self.of("start", text="update all and if all is good push\nb\n")
+        self.assertIn("[ ] L1.2 push", self.of("split", "L1", "update", "push"))
+        self.of("prove", "L1.1,L2", TRUE)
+        self.assertIn("NOT CLOSED: L1.2.", self.of("close", rc=1))
+        self.of("prove", "L1", TRUE)  # the line names all its parts
+        self.assertIn("CLOSED", self.of("close"))
+        self.assertEqual((self.d / ".orderfield/ORDER.md").read_text(), "update all and if all is good push\nb\n")
+
+    def test_split_removes_the_old_proof_and_new_words_remove_the_split(self):
+        self.of("start", text="a\nb\n")
+        self.of("prove", "L1-L2", TRUE)
+        self.assertIn("1/3 lines", self.of("split", "L1", "x", "y"))
+        self.of("prove", "L1.1-L1.2", TRUE)
+        out = self.of("amend", "--changes", "L1.2", text="a is c\n")
+        self.assertIn("[ ] L1 a   <- changed by L4", out)
+        self.assertNotIn("L1.1", out)
+
+    def test_split_needs_one_line_and_two_parts(self):
+        self.of("start", text="a\nb\n")
+        self.of("split", "L1", "x", rc=2)
+        self.of("split", "L1-L2", "x", "y", rc=2)
+        self.of("split", "L1", "x", " ", rc=2)
+
+    def test_part_split_again_during_its_proof_stays_open(self):
+        self.of("start", text="a\n")
+        self.of("split", "L1", "x", "y")
+        out = self.of("prove", "L1.1", f'"{sys.executable}" "{OF}" split L1 p q', rc=1)
+        self.assertIn("L1.1 changed while the command ran", out)
+        self.assertIn("0/2 lines", self.of("resume"))
+
+    def test_exception_keeps_the_proof_and_close_prints_it(self):
+        self.of("start", text="update all\n")
+        self.of("note", "--except", "L1", "ts 7: peer")
+        self.assertIn("NOT CLOSED", self.of("close", rc=1))  # an exception is no proof
+        self.of("prove", "L1", TRUE)
+        self.of("note", "--except", "L1", "node: runtime 22")
+        out = self.of("close")
+        self.assertIn("L1: ts 7: peer", out)
+        self.assertIn("L1: node: runtime 22", out)
+        self.of("note", "--except", "L1", "")
+        self.assertNotIn("stays out", self.of("close"))
+
+    def test_status_help_and_version_are_from_this_engine(self):
+        version = (Path(OF).parents[1] / "VERSION").read_text().strip()
+        self.assertEqual(self.of("--version").strip(), version)
+        self.assertIn("of start", self.of("status"))
+        self.of("resume", rc=3)
+        self.of("start", text="a\n")
+        self.assertIn("[ ] L1 a", self.of("status"))
+        self.assertIn("verbatim", self.of("--help"))
+        self.assertIn("invalid choice", self.of("init", "--mission", "x", rc=2))
+        self.assertFalse((self.d / ".orderfield/ORDER.json").exists())
+
+    def test_status_and_help_in_a_1x_field_are_from_the_1x_kernel(self):
+        self.of("init", "--mission", "x")
+        self.assertIn("lifecycle", self.of("--help"))
+        self.assertNotIn("of start", self.of("status"))
+
 
 if __name__ == "__main__":
     unittest.main()

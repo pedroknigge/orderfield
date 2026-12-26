@@ -8,6 +8,22 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.15.1
+
+The first corrections from daily use of the direct engine.
+
+- **Parts of one line:** `of split L1 'PART' 'PART'` gives each step of a line its own proof, for a request such as "update all, and if all is good, push" (`L1.1`, `L1.2`). The words of the user stay. New words for the line remove the parts.
+- **What stays out:** `of note --except L1 'item: why'` records an item that stays out of a line that is done. `of close` prints it. The line still needs its proof.
+- **Behavior change: children use the model of the session.** A child gets the harness, the model and the effort of the session that starts it (Claude, Codex, OpenCode; Grok and agy use the default of the user). Before, a Claude child used Sonnet, and a Codex child ignored the model of the user. `--model` changes it.
+- **Quota:** with Orca, `of run` does not start a child on a harness with no quota. From 85% used, it stops, and `of team` prints one question for the user: the harnesses with quota and their models. An answer with `--with` starts the children. With no data, nothing stops.
+- **Limit of children:** one for each 4 GB of memory of the machine, from 2 to 16. `of run` holds the others until a place is free. The load of the machine does not count. `OF_MAX_CHILDREN` changes the limit.
+- **Fixed:** in Grok and agy, `of run` with no `--with` used the first harness on PATH.
+- **Fixed:** the swarm example of `SKILL.md` defines a shell function. A command in a variable fails in zsh.
+- **Fixed:** `of status`, `of --help` and `of --version` answered from the 1.x kernel in a direct field. A 1.x field verb, such as `of init`, no longer starts a second field in a direct field.
+- **Checked:** OpenCode with DeepSeek started eight children, and the result passed 60 of 60 hidden checks. With a low quota (simulated) and no answer from the user, it started no child and passed 60 of 60.
+- **Not proven:** the change of speed was not measured. More than eight real children at the same time were not run. A model of another harness is not stopped by the kernel: the rule to ask the user is an instruction.
+- **Proof:** `tests/test_direct_core.py`, `tests/test_direct_team.py`.
+
 ## 1.15.0
 
 The direct cut: the request stays on disk word for word, each line needs proof, and children work at the same time. New work uses the new engine (`scripts/direct/`). A field from 1.14 or earlier (`ORDER.json`) continues with the 1.x kernel; `of` selects the engine from the field, and `of start` refuses while a 1.x field is open.

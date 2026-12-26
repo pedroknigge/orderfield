@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 
 HOME = ".orderfield"
-DIRECT = {"start", "amend", "prove", "note", "run", "watch", "hook"}
-SHARED = {"resume", "close", "stop"}  # the nearest field selects the engine
+DIRECT = {"start", "amend", "split", "prove", "note", "run", "team", "watch", "hook", "--version"}
+SHARED = {"resume", "status", "close", "stop", "", "-h", "--help"}  # the nearest field selects the engine
+FIELD_1X = {"init", "new", "fields", "spec", "spec-diff", "phase", "patch", "handoff", "checkpoint", "pack", "unpack", "render",
+            "spawn", "progress", "wave", "pulse", "collect", "integrate", "next-wave", "contrast", "gc", "migrate", "retain"}
 
 
 def homes(cwd: Path):
@@ -38,8 +40,9 @@ def open_1x(home: Path) -> list[Path]:
 def owns(argv: list[str]) -> bool:
     """True if this command is for the direct engine and not for the 1.x kernel."""
     verb = argv[0] if argv else ""
-    if verb in SHARED:
+    if verb in SHARED | FIELD_1X:
         if any(os.environ.get(k) for k in ("OF_FIELD_HOME", "OF_FIELD")):  # set only for a 1.x field
             return False
-        return next((has_direct(h) for h in homes(Path.cwd())), True)
+        # A 1.x verb in a direct field gets the usage of the direct engine, not a second field.
+        return next((has_direct(h) for h in homes(Path.cwd())), verb in SHARED)
     return verb in DIRECT

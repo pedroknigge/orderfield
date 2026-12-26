@@ -26,6 +26,7 @@ DIR = ".orderfield"
 OWN = (DIR, ".git", ".agents", ".claude", ".codex", ".grok", ".gemini", ".opencode")
 MARK = {"open": "[ ]", "ok": "[x]", "fail": "[!]", "note": "[n]", "gap": "[-]", "run": "[>]"}
 CHECK_TIMEOUT_S = 900
+PART = 10**6  # the id of part P of line N is N * PART + P
 SESSION = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")  # the leader session, for the stop hook
 
 
@@ -89,7 +90,8 @@ class Field:
     def record(self, before: int, ids: list[int], **data) -> list[int]:
         """Add a proof, but not for a line that the user changed after event number `before`. Returns those lines."""
         with self.lock():
-            late = {i for e in self.events()[before:] for i in e.get("changes", [])} & set(ids)
+            moved = {i for e in self.events()[before:] for i in e.get("changes", [])}
+            late = {i for i in ids if base(i) in moved}
             if keep := [i for i in ids if i not in late]:
                 self.add("proof", lines=keep, **data)
         return sorted(late)
@@ -112,18 +114,47 @@ class Field:
             os.replace(tmp, self.order)
             print("of: ORDER.md was changed outside `of amend`; restored", file=sys.stderr)
 
+    def parts(self) -> dict[int, list[str]]:
+        """The parts of each split line. New words of the user for the line remove its parts."""
+        out: dict[int, list[str]] = {}
+        for e in self.events():
+            for i in e.get("changes", []):
+                out.pop(i, None)
+            if e["k"] == "split":
+                out[e["changes"][0]] = e["parts"]
+        return out
+
+    def rows(self) -> list[tuple[int, str, bool]]:
+        """(id, text, open to proof). A split line stays as the title of its parts."""
+        text, parts, out = self.order.read_text(encoding="utf-8"), self.parts(), []
+        for i, s in enumerate(text.split("\n"), 1):
+            if s.strip():
+                out.append((i, s.strip(), i not in parts))
+                out += [(i * PART + n, p, True) for n, p in enumerate(parts.get(i, []), 1)]
+        return out
+
     def lines(self) -> dict[int, str]:
-        text = self.order.read_text(encoding="utf-8")
-        return {i: s.strip() for i, s in enumerate(text.split("\n"), 1) if s.strip()}
+        return {i: s for i, s, leaf in self.rows() if leaf}
+
+    def excepts(self) -> dict[int, list[str]]:
+        """What stays out of a line that has proof, and why."""
+        out: dict[int, list[str]] = {}
+        for e in self.events():
+            for i in [i for i in out if base(i) in e.get("changes", [])]:
+                del out[i]
+            for i in e.get("except", []):
+                out[i] = [*(w for w in out.get(i, []) if w != e["why"]), e["why"]] if e["why"] else []
+        return {i: w for i, w in out.items() if w}
 
     def pick(self, spec: str) -> list[int]:
         have, out = self.lines(), []
         for part in filter(None, re.split(r"[,\s]+", spec)):
-            m = re.fullmatch(r"L?(\d+)(?:-L?(\d+))?", part, re.I)
+            m = re.fullmatch(r"L?(\d+)(?:\.(\d+))?(?:-L?(\d+)(?:\.(\d+))?)?", part, re.I)
             if not m:
-                raise Stop(f"bad line list {spec!r}; use L3,L5-L9")
-            a, b = int(m[1]), int(m[2] or m[1])
-            hit = [i for i in range(a, b + 1) if i in have]
+                raise Stop(f"bad line list {spec!r}; use L3,L5-L9 or L3.1")
+            a = (int(m[1]), int(m[2] or 0))
+            b = (int(m[3]), int(m[4] or PART)) if m[3] else (a[0], a[1] or PART)
+            hit = [i for i in have if a <= order(i) <= b]
             if not hit:
                 raise Stop(f"{part} names no line of the order")
             out += hit
@@ -134,9 +165,10 @@ class Field:
         now: dict[int, dict] = {}
         changed: dict[int, int] = {}
         for e in self.events():
-            for i in e.get("changes", []):
-                now.pop(i, None)
-                changed[i] = e["at"]
+            for i in [i for i in now if base(i) in e.get("changes", [])]:
+                del now[i]
+            if "at" in e:
+                changed.update(dict.fromkeys(e.get("changes", []), e["at"]))
             for i in e.get("lines", []):
                 now[i] = e
         return now, changed
@@ -150,6 +182,18 @@ class Field:
                     c["state"] = "lost"
                 out.append(c)
         return out
+
+
+def base(i: int) -> int:
+    return i // PART if i >= PART else i
+
+
+def order(i: int) -> tuple[int, int]:
+    return (i // PART, i % PART) if i >= PART else (i, 0)
+
+
+def label(i: int) -> str:
+    return f"L{i // PART}.{i % PART}" if i >= PART else f"L{i}"
 
 
 def digest(data: bytes) -> str:
@@ -187,14 +231,14 @@ def same(pid: int, when: str) -> bool:
 
 
 def spans(ids) -> str:
-    """[3,5,6,7] -> L3,L5-L7"""
+    """[3,5,6,7] -> L3,L5-L7. The parts of line 1 -> L1.1-L1.3"""
     out: list[list[int]] = []
-    for i in sorted(ids):
+    for i in sorted(ids, key=order):
         if out and i == out[-1][1] + 1:
             out[-1][1] = i
         else:
             out.append([i, i])
-    return ",".join(f"L{a}" if a == b else f"L{a}-L{b}" for a, b in out)
+    return ",".join(label(a) if a == b else f"{label(a)}-{label(b)}" for a, b in out)
 
 
 def shell(cmd: str, root: Path) -> tuple[bool, str]:
@@ -245,11 +289,16 @@ def tell_host(f: Field) -> None:
 
 def show(f: Field) -> None:
     code, now, changed = view(f)
-    for i, text in f.lines().items():
+    left = f.excepts()
+    for i, text, leaf in f.rows():
         extra = f"   <- changed by L{changed[i]}; the later line wins" if i in changed else ""
+        if not leaf:
+            print(f"    {label(i)} {text}{extra}")
+            continue
+        extra += "".join(f"   (stays out: {w})" for w in left.get(i, []))
         if code[i] in ("note", "gap"):
             extra += f"   ({'NOT DONE: ' if code[i] == 'gap' else 'by hand: '}{now[i]['why']})"
-        print(f"{MARK[code[i]]} L{i} {text}{extra}")
+        print(f"{'  ' if i >= PART else ''}{MARK[code[i]]} {label(i)} {text}{extra}")
     todo = [i for i, v in code.items() if v not in ("ok", "note")]
     print(f"\n{len(code) - len(todo)}/{len(code)} lines have proof or a note")
     for c in f.children():
@@ -262,6 +311,9 @@ def show(f: Field) -> None:
 
 
 # --- verbs ---------------------------------------------------------------
+
+SPLIT_HINT = "Only if one line has steps that wait for each other (\"do X, and if it is good, do Y\"): of split L1 'X' 'Y'"
+
 
 def message() -> str:
     if sys.stdin.isatty():
@@ -288,6 +340,7 @@ def start(o) -> None:
                 (home / ".gitignore").write_text("*\n", encoding="utf-8")
             f.write_order(text, "start", v=VERSION)
     show(f)
+    print(SPLIT_HINT)
 
 
 def amend(o) -> None:
@@ -300,18 +353,35 @@ def amend(o) -> None:
             print("the order already holds this message; nothing was added\n")
         else:
             at = old.count("\n") + 3
-            f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=f.pick(o.changes) if o.changes else [])
+            f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=sorted({base(i) for i in f.pick(o.changes)}) if o.changes else [])
+    show(f)
+    print(SPLIT_HINT)
+
+
+def split(o) -> None:
+    f = Field.find()
+    parts = [" ".join(p.split()) for p in o.parts]
+    with f.lock():
+        f.check()
+        ids = {base(i) for i in f.pick(o.line)}
+        if len(ids) != 1 or len(parts) < 2 or not all(parts):
+            raise Stop("give one line and two or more parts: of split L1 'PART' 'PART'")
+        if busy := [c["name"] for c in f.children() if c["state"] == "running" and ids & {base(i) for i in c["lines"]}]:
+            raise Stop(f"{busy[0]} works on {o.line} now")
+        f.add("split", changes=sorted(ids), parts=parts)
     show(f)
 
 
 def resume(o) -> None:
+    if o.verb == "status" and not next(homes(Path.cwd()), None):  # a question, not an error
+        return print(json.dumps({"root": None}) if o.json else "no field here. next: of start <<'EOF' (the user's message, verbatim)")
     f = Field.find()
     with f.lock():
         f.check()
     if o.json:
-        code, now, changed = view(f)
+        (code, now, changed), left = view(f), f.excepts()
         return print(json.dumps({"root": str(f.root), "lines": [
-            {"id": i, "text": s, "state": code[i], "changed_by": changed.get(i)} for i, s in f.lines().items()],
+            {"id": i, "name": label(i), "text": s, "state": code[i], "changed_by": changed.get(base(i)), "stays_out": left.get(i, [])} for i, s in f.lines().items()],
             "open": [i for i, v in code.items() if v not in ("ok", "note")], "children": f.children()}, ensure_ascii=False))
     show(f)
     ok, out = shell("git status --short -uall", f.root)
@@ -341,8 +411,12 @@ def note(o) -> None:
     f.check()
     ids = f.pick(o.lines)
     with f.lock():
-        f.add("gap" if o.gap else "note", lines=ids, why=" ".join(o.why.split()))
-    print(f"{'not done' if o.gap else 'noted'} {spans(ids)}   {status_line(f)}")
+        why = " ".join(o.why.split())
+        if o.out:  # this does not change the state of the line, which still needs its proof
+            f.add("except", **{"except": ids}, why=why)
+        else:
+            f.add("gap" if o.gap else "note", lines=ids, why=why)
+    print(f"{'stays out of' if o.out else 'not done' if o.gap else 'noted'} {spans(ids)}   {status_line(f)}")
 
 
 def close(o) -> None:
@@ -370,10 +444,17 @@ def close(o) -> None:
     tell_host(f)
     print("CLOSED. Tell the user which lines have no executable proof:")
     seen: dict[str, list[int]] = {}
+    left: dict[str, list[int]] = {}
+    for i, w in f.excepts().items():
+        for why in w if i in code else []:
+            left.setdefault(why, []).append(i)
     for i, e in now.items():
         if e["k"] == "note" and i in code:
             seen.setdefault(e["why"], []).append(i)
     print("\n".join(f"  {spans(v)}: {k}" for k, v in seen.items()) or "  none")
+    if left:
+        print("Tell the user what stays out of the request, and why:")
+        print("\n".join(f"  {spans(v)}: {k}" for k, v in left.items()))
 
 
 def watch(o) -> None:
@@ -392,7 +473,8 @@ def watch(o) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="of", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="of", description=__doc__.split("\n")[0],
+                                epilog="For a field from 1.14 or earlier (ORDER.json): references/kernel-1x.md.")
     p.add_argument("--version", action="version", version=VERSION)
     s = p.add_subparsers(dest="verb", required=True, metavar="VERB")
 
@@ -404,18 +486,25 @@ def parser() -> argparse.ArgumentParser:
     verb("start", start, "store the user's message from stdin")
     a = verb("amend", amend, "add a later message from stdin; it wins over earlier lines")
     a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes; they open again")
-    a = verb("resume", resume, "print the order, the state of each line, and the next step")
-    a.add_argument("--json", action="store_true")
+    a = verb("split", split, "give each rule or step of one line its own proof; the user's words stay")
+    a.add_argument("line"), a.add_argument("parts", nargs="+", metavar="PART")
+    for name in ("resume", "status"):
+        a = verb(name, resume, "print the order, the state of each line, and the next step")
+        a.add_argument("--json", action="store_true")
     a = verb("prove", prove, "run a command from the project root and record the result for LINES")
     a.add_argument("lines"), a.add_argument("command"), a.add_argument("-v", "--verbose", action="store_true")
     a = verb("note", note, "record lines that no command can prove")
     a.add_argument("lines"), a.add_argument("why")
-    a.add_argument("--gap", action="store_true", help="the line is NOT done; close refuses")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--gap", action="store_true", help="the line is NOT done; close refuses")
+    g.add_argument("--except", dest="out", action="store_true",
+                   help="WHY names what stays out of a line that has proof; close prints it. An empty WHY removes it")
     verb("close", close, "run each proof again; refuse while one line is open")
     a = verb("watch", watch, "live view for the user")
     a.add_argument("--line", action="store_true", help="one line, for a status line")
-    from direct import hook, run
+    from direct import hook, run, team
     run.register(verb)
+    team.register(verb)
     hook.register(verb)
     return p
 

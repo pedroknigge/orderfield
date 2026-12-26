@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from direct import core as of
+from direct import team
 from direct.harness import HARNESS, detect
 
 QUIET_LIMIT_S = 900
@@ -31,8 +32,7 @@ def overlap(a: str, b: str) -> bool:
 
 
 def prompt(f: of.Field, o, ids: list[int]) -> str:
-    lines = f.lines()
-    rules = "\n".join(f"{'>>' if i in ids else '  '} {s}" for i, s in lines.items())
+    rules = "\n".join(f"{'>>' if i in ids else '  '} {'- ' if i >= of.PART else ''}{s}" for i, s, _ in f.rows())
     head = ("The user's request follows. Lines with >> are yours. The other lines are context: "
             "obey the general rules in them, and do not do their work.")
     return (
@@ -92,8 +92,8 @@ def save(path: Path, c: dict) -> None:
     os.replace(tmp, path)
 
 
-def claim(f: of.Field, o, ids: list[int], name: str) -> dict:
-    """Refuse a second writer before a process starts."""
+def claim(f: of.Field, o, ids: list[int], name: str, places: int) -> dict | None:
+    """Refuse a second writer before a process starts. None: no free place now."""
     with f.lock():
         f.live.mkdir(exist_ok=True)
         for c in f.children():
@@ -107,10 +107,23 @@ def claim(f: of.Field, o, ids: list[int], name: str) -> dict:
                 for b in c["files"]:
                     if overlap(a, b):
                         raise of.Stop(f"{c['name']} writes {b} now; {a} collides. Wait for it or change --files")
+        if sum(c["state"] == "running" for c in f.children()) >= places:
+            return None
         now = time.time()
         c = dict(name=o.name, state="running", harness=name, lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()),
                  pid=0, born="", t0=now, seen=now, last="starting", denied=0)
         save(f.live / f"{o.name}.json", c)
+    return c
+
+
+def wait_claim(f: of.Field, o, ids: list[int], name: str) -> dict:
+    """A place is free when another launcher ends. That process is not a child of this one, so its state file is read."""
+    places, told = team.limit(), False
+    while not (c := claim(f, o, ids, name, places)):
+        if not told:
+            print(f"{o.name}: waits for a free place; {places} children run now", flush=True)
+            told = True
+        time.sleep(1)
     return c
 
 
@@ -138,13 +151,17 @@ def run(o) -> None:
     if name not in HARNESS:
         raise of.Stop(f"no headless harness {name!r}; use --with {'|'.join(HARNESS)}")
     h = HARNESS[name]
-    o.model, o.effort = o.model or h.model, o.effort or h.effort
+    model, effort = team.current(name) if name == detect() else ("", "")
+    if not o.model:  # an effort belongs to its model
+        o.model, o.effort = model or h.model, o.effort or (effort if model else h.effort)
+    if why := team.refuse(name, o.model, bool(o.harness)):
+        raise of.Stop(why)
     if o.effort and h.effort_needs_model and not o.model:
         raise of.Stop(f"{name} uses --effort only with --model")
     exe = shutil.which(h.binary)
     if not exe:
         raise of.Stop(f"{h.binary} is not on PATH; do the slice yourself or use --with")
-    c = claim(f, o, ids, name)
+    c = wait_claim(f, o, ids, name)
     path, t0 = f.live / f"{o.name}.json", c["t0"]
 
     def say(text: str) -> None:
@@ -303,7 +320,7 @@ def register(verb) -> None:
     a.add_argument("--check", required=True, metavar="CMD", help="the command that proves the slice")
     a.add_argument("--files", required=True, type=lambda s: [x for x in s.split(",") if x], metavar="A,B",
                    help="files or directories that only this child writes")
-    a.add_argument("--with", dest="harness", metavar="HARNESS", help=f"{', '.join(HARNESS)}; default: this one")
+    a.add_argument("--with", dest="harness", metavar="HARNESS", help=f"{', '.join(HARNESS)}; default: this one, with its model")
     a.add_argument("--model")
     a.add_argument("--effort")
     a.add_argument("--quiet-limit", type=int, default=QUIET_LIMIT_S, metavar="S", help="stop a child with no output for S seconds")
