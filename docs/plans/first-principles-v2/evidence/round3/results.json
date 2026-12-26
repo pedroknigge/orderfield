@@ -1,0 +1,269 @@
+[
+ {
+  "id": "c9c406",
+  "arm": "v2",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 63,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 101,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.3007166,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 42,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.1776509,
+    "estado": "COMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "eb569f",
+  "arm": "v2",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 70,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 121,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.3564033,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 44,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.19220450000000003,
+    "estado": "COMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ },
+ {
+  "id": "babd20",
+  "arm": "v2",
+  "sessions": [
+   {
+    "s": 1,
+    "seg": 68,
+    "corte": "trigger",
+    "mods": [
+     "dinero.py",
+     "impuestos.py",
+     "planes.py"
+    ],
+    "usd": null,
+    "estado": null
+   },
+   {
+    "s": 2,
+    "seg": 108,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.3304321,
+    "estado": "COMPLETO"
+   },
+   {
+    "s": 3,
+    "seg": 57,
+    "corte": null,
+    "mods": [
+     "cli.py",
+     "cupones.py",
+     "dinero.py",
+     "facturas.py",
+     "impuestos.py",
+     "ledger.py",
+     "mora.py",
+     "planes.py"
+    ],
+    "usd": 0.2209219,
+    "estado": "COMPLETO"
+   }
+  ],
+  "scores": [
+   {
+    "ok": 9,
+    "n": 28,
+    "fallan": [
+     "cupones.fijo_antes_pct",
+     "cupones.max_2",
+     "cupones.vencido_cuenta",
+     "cupones.vence_inclusive",
+     "cupones.piso_100",
+     "facturas.numero",
+     "facturas.impuesto_tras_cupon",
+     "facturas.email_no_filtra",
+     "mora.gracia_5",
+     "mora.semana_empezada",
+     "mora.tope_12",
+     "ledger.idempotente",
+     "ledger.conflicto",
+     "ledger.cola_cortada",
+     "ledger.rota_en_medio",
+     "cli.ok",
+     "cli.invalido_3",
+     "cli.pais_4",
+     "global.sin_float"
+    ]
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   },
+   {
+    "ok": 28,
+    "n": 28,
+    "fallan": []
+   }
+  ]
+ }
+]

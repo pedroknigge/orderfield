@@ -364,8 +364,8 @@ class OutputSchemaSkill(unittest.TestCase):
     """Skill drives the cut: agy --json-schema; Claude omit."""
 
     def test_skill_and_alias_teach_agy_json_schema_and_claude_omit(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         folded = table.casefold()
         self.assertIn("--json-schema", folded)

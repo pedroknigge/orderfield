@@ -940,6 +940,21 @@ class WaitSite(NamedTuple):
 
 WAIT_ALLOW = (
     WaitAllow(
+        "scripts/direct/core.py",
+        "watch",
+        1,
+        0,
+        "of watch is a live view for a person. It prints the state one time each second until Ctrl-C.",
+    ),
+    WaitAllow(
+        "scripts/direct/run.py",
+        "run",
+        0,
+        1,
+        "the queue read has a 1 s limit so that the launcher can print a sign of life and find a silent child. "
+        "The loop reads the next line; it does not repeat failed work.",
+    ),
+    WaitAllow(
         "scripts/of/fs.py",
         "flock_wait",
         1,

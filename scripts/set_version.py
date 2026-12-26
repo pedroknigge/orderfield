@@ -57,6 +57,11 @@ RULES: tuple[Rule, ...] = (
         "of/SKILL.md description leading version",
     ),
     Rule(
+        ".claude-plugin/plugin.json",
+        re.compile(r'("version": ")(?P<v>[^"]+)(")'),
+        "Claude Code plugin version",
+    ),
+    Rule(
         "README.md",
         re.compile(r"(<strong>v)(?P<v>\d+\.\d+\.\d+)(</strong>)"),
         "README strong version",

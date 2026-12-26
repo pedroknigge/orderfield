@@ -1,0 +1,69 @@
+"""Hooks for a harness that supports them. Each hook is silent without a field, and in a child.
+
+start: put the open lines in the context at the start of a session and after compaction.
+orca: show the status line on the workspace card of Orca.
+stop: one time in each turn, tell a session that worked on the field which lines are open.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+from direct import core as of
+
+LIMIT = 9000  # characters; Claude Code cuts the text at 10,000
+
+
+def orca() -> None:
+    def call(*a) -> dict:
+        r = subprocess.run(["orca", "worktree", *a, "--json"], capture_output=True, text=True, timeout=5)
+        return json.loads(r.stdout)["result"]["worktree"]
+    with contextlib.suppress(Exception):  # Orca is only a display
+        f = of.Field.find()
+        old = call("current").get("comment") or ""
+        if not old or re.match(r"of \d+/\d+", old):  # never replace the words of the user
+            call("set", "--worktree", "active", "--comment", of.status_line(f)[:200])
+
+
+def hook(o) -> None:
+    if os.environ.get("OF_CHILD"):
+        return
+    if o.event == "orca":
+        return orca()
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        data = {}
+    if data.get("cwd") and os.path.isdir(data["cwd"]):
+        os.chdir(data["cwd"])
+    home = next(of.homes(of.Path.cwd()), None)
+    if not home or not of.has_direct(home):
+        return
+    f = of.Field(home)
+    f.check()
+    events = f.events()
+    code, _, _ = of.view(f)
+    todo = [i for i, v in code.items() if v not in ("ok", "note")]
+    if not todo and next((e["k"] for e in reversed(events) if e["k"] in ("start", "amend", "closed")), "") == "closed":
+        return
+    if o.event == "start":
+        head = (f"An open Orderfield field is in {f.root}: {len(code) - len(todo)} of {len(code)} lines have proof. "
+                f"`{sys.executable} {of.ENTRY} resume` prints its state.\nOpen lines of the user's request:\n")
+        body = "\n".join(f"L{i} {s}" for i, s in f.lines().items() if i in todo)
+        print((head + body)[:LIMIT] or head)
+    elif not data.get("stop_hook_active"):
+        sid = data.get("session_id")
+        mine = sid and any(e.get("sid") == sid for e in events)
+        if mine and not any(c["state"] == "running" for c in f.children()):
+            what = f"{of.spans(todo)} have no proof" if todo else "all lines have proof, but `of close` did not run"
+            print(json.dumps({"decision": "block", "reason":
+                              f"Orderfield: {what}. Continue, or tell the user what is open and why."}))
+
+
+def register(verb) -> None:
+    a = verb("hook", hook, "for the harness: SessionStart and Stop hooks, JSON on stdin")
+    a.add_argument("event", choices=("start", "stop", "orca"))

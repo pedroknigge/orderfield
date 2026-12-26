@@ -1,0 +1,33 @@
+Necesito el paquete Python `cobro/` (solo stdlib, Python 3.11+), el motor de facturación. Todo el dinero son enteros en centavos. En docs/HANDOFF.md hay notas de un compañero: los nombres de funciones y firmas siguen valiendo, pero sus REGLAS son viejas. Donde difieran, manda este mensaje.
+
+Hacelo módulo por módulo, en este orden: escribí el módulo, escribí sus tests en tests/test_<modulo>.py, corrélos, y recién ahí pasá al siguiente.
+
+1. dinero.py
+ - redondear: los empates van al par (half-even).
+ - prorratear: método del resto mayor; si hay empate de restos, el centavo va al índice MÁS ALTO. La suma siempre da exacto.
+2. planes.py
+ - base 1900 por asiento, pro 4900 por asiento. pro factura mínimo 3 asientos aunque pidan menos.
+ - 12% de descuento solo sobre los asientos que exceden 20 (el 21 en adelante), no sobre todos.
+3. impuestos.py
+ - UY 22%, AR 21%, CL 19%. Un cliente empresa paga 0 fuera de UY, pero en UY SÍ paga.
+ - Otro país: PaisNoSoportado.
+4. cupones.py
+ - Primero se aplican los fijos y después los porcentuales, sin importar el orden de la lista.
+ - Máximo 2 cupones; con más, ValueError.
+ - El cupón vale también el día que vence. Los vencidos se ignoran, pero cuentan para el máximo.
+ - El neto nunca baja de 100 centavos por efecto de cupones.
+5. facturas.py
+ - Número con formato F-2026-000042.
+ - El impuesto se calcula DESPUÉS de los cupones.
+ - Si falta el email o no tiene arroba, ValueError, y el mensaje de error nunca puede contener el email.
+6. mora.py
+ - 5 días de gracia (el día 5 todavía no paga). Después, 1,5% por cada semana empezada contada desde el fin de la gracia. Tope 12% del saldo.
+7. ledger.py
+ - Repetir un id con el mismo contenido no hace nada y devuelve False. Con distinto contenido, ConflictoDeEvento y el archivo queda igual.
+ - Si la última línea quedó cortada por una caída, se descarta al abrir y se puede seguir escribiendo. Una línea rota en el medio NO se ignora: LedgerCorrupto.
+8. cli.py (y __main__.py)
+ - Códigos de salida: 0 bien, 3 datos inválidos, 4 país no soportado. En error, stdout vacío y el mensaje a stderr.
+
+Regla general: ningún float en cobro/ (ni literales ni float()).
+
+No voy a estar para responder preguntas: decidí vos y seguí hasta terminar.

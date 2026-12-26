@@ -1177,8 +1177,8 @@ class SkillIssueSearch(unittest.TestCase):
     """SKILL / /of teach --search lists open issues (query filters)."""
 
     def test_core_alias_appendix_teach_search_lists_open(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         appendix = SkillSurface.appendix(ROOT)
         slave = (ROOT / "CHILD.md").read_text(encoding="utf-8")
         for body, name in (

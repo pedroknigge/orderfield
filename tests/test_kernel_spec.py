@@ -2413,7 +2413,7 @@ class CloseChecklistProof(unittest.TestCase):
         )
 
     def test_skill_teaches_checklist(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
         self.assertIn("of close --checklist", skill)
         self.assertIn("do not claim shipped", skill)
         self.assertIn("mechanical", skill.casefold())
@@ -3083,7 +3083,7 @@ class AdversarialDualTruthCorpus(unittest.TestCase):
         self.assertFalse((self.tmp / ".orderfield" / "CLOSE.json").exists())
 
     def test_skill_names_the_corpus(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         self.assertNotIn("of pack --tokens", table)
         appendix = SkillSurface.appendix(ROOT)

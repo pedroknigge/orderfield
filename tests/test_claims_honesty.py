@@ -110,7 +110,7 @@ class ClaimsHonestyGate(unittest.TestCase):
         """Instructional 'ready to close' on SKILL is not a product-finished slogan."""
         tmp = self._stage()
         self.assertEqual(ClaimsHonesty.errors(tmp), [])
-        skill = (tmp / "SKILL.md").read_text(encoding="utf-8")
+        skill = (tmp / "references" / "kernel-1x.md").read_text(encoding="utf-8")
         self.assertIn("ready to close", skill)
 
     def test_inflated_score_fails(self) -> None:
@@ -143,8 +143,8 @@ class ClaimsHonestyGate(unittest.TestCase):
         self.assertTrue(any("critical Contradicted" in e for e in errs), errs)
 
     def test_skill_teaches_the_gate(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        alias = (ROOT / "of" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
+        alias = (ROOT / "references" / "kernel-1x-alias.md").read_text(encoding="utf-8")
         self.assertIn("python3 docs/audit/check-claims.py", skill)
         self.assertIn("≤98%", skill)
         self.assertIn("not a second contract", alias.casefold())

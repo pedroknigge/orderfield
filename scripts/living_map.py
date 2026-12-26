@@ -44,7 +44,7 @@ class LivingMap:
         "docs/architecture.md",
         "AGENTS.md",
         "docs/agent-discovery.md",
-        "SKILL.md",
+        "references/kernel-1x.md",
         "references/skill-appendix.md",
     )
 
@@ -102,7 +102,7 @@ class SkillRunbookPath:
     DONE_WHEN = "done_when"
     REFUSE = "close refuse"
     SKILL_PAGES = (
-        "SKILL.md",
+        "references/kernel-1x.md",
         "references/skill-appendix.md",
     )
 
@@ -156,7 +156,7 @@ class SkillHarnessMix:
     CONSENT = ("must ask", "of detect", "path≠auth")
     HARNESSES = ("claude", "codex", "cursor", "grok", "agy")
     SKILL_PAGES = (
-        "SKILL.md",
+        "references/kernel-1x.md",
         "references/skill-appendix.md",
     )
 

@@ -1,0 +1,66 @@
+import json
+import os
+import subprocess
+import sys
+import unittest
+
+from tests.test_direct_core import OF, TRUE, Base
+
+INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
+
+
+class Hook(Base):
+    def hook(self, event, sid="s1", **env):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        r = subprocess.run([sys.executable, OF, "hook", event], cwd=self.d.parent, text=True, capture_output=True,
+                           env={**clean, **env}, input=json.dumps({"cwd": str(self.d), "session_id": sid}))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return r.stdout
+
+    def as_session(self, *a, text=None):
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "s1"
+        self.addCleanup(os.environ.pop, "CLAUDE_CODE_SESSION_ID", None)
+        return self.of(*a, text=text)
+
+    def test_silent_without_a_field_and_in_a_child(self):
+        self.assertEqual(self.hook("start") + self.hook("stop"), "")
+        self.as_session("start", text="a\n")
+        self.assertEqual(self.hook("start", OF_CHILD="x") + self.hook("stop", OF_CHILD="x"), "")
+
+    def test_start_gives_the_open_lines(self):
+        self.as_session("start", text="alpha\nbeta\n")
+        self.as_session("prove", "L1", TRUE)
+        out = self.hook("start")
+        self.assertIn("L2 beta", out)
+        self.assertNotIn("L1 alpha", out)
+
+    def test_stop_speaks_only_to_the_session_that_worked(self):
+        self.as_session("start", text="a\n")
+        self.assertEqual(json.loads(self.hook("stop"))["decision"], "block")
+        self.assertEqual(self.hook("stop", sid="other"), "")
+        self.as_session("prove", "L1", TRUE)
+        self.assertIn("of close", self.hook("stop"))
+        self.as_session("close")
+        self.assertEqual(self.hook("stop") + self.hook("start"), "")
+
+    def test_silent_for_a_1x_field_and_for_a_repository_below_a_field(self):
+        self.as_session("start", text="a\n")
+        for name, mark in (("one", ".orderfield/ORDER.json"), ("two", ".git/HEAD")):
+            p = self.d / name / mark
+            p.parent.mkdir(parents=True)
+            p.write_text("{}")
+            top, self.d = self.d, self.d / name
+            self.assertEqual(self.hook("start") + self.hook("stop"), "")
+            self.d = top
+
+    def test_line_that_failed_after_close_is_reported(self):
+        self.as_session("start", text="a\n")
+        self.as_session("prove", "L1", f'"{sys.executable}" -c "import os; raise SystemExit(os.path.exists(\'bad\'))"')
+        self.as_session("close")
+        (self.d / "bad").touch()
+        self.of("close", rc=1)
+        self.assertIn("L1 a", self.hook("start"))
+
+
+if __name__ == "__main__":
+    unittest.main()

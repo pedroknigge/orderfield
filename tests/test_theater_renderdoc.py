@@ -19,7 +19,7 @@ import of  # noqa: E402
 import of.pack as pack  # noqa: E402
 
 OF_PY = SCRIPTS / "of.py"
-SKILL = ROOT / "SKILL.md"
+SKILL = ROOT / "references" / "kernel-1x.md"
 SLAVE = ROOT / "CHILD.md"
 
 

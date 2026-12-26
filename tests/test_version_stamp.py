@@ -27,7 +27,8 @@ class VersionStamp(unittest.TestCase):
                 '---\nname: of\ndescription: "v0.1.0. Alias."\n'
                 "metadata:\n  version: \"0.1.0\"\n---\n"
             ),
-            "README.md": (
+            ".claude-plugin/plugin.json": '{"version": "0.1.0"}\n',
+        "README.md": (
                 "<strong>v0.1.0</strong> skill-0.1.0- badge\n"
                 "tag-pinned **v0.1.0**\n"
                 "ORDERFIELD_REF=v0.1.0 bash install.sh\n"

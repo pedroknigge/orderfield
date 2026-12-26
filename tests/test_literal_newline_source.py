@@ -147,7 +147,7 @@ class LiteralNewlineIngress(unittest.TestCase):
 
 class SkillChatCapturePointer(unittest.TestCase):
     def test_init_and_ingress_rows_name_chat_capture_file(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / "references" / "kernel-1x.md").read_text(encoding="utf-8")
         table = skill.split("## What to type next", 1)[1].split("## When to use", 1)[0]
         init = next(line for line in table.splitlines() if line.startswith("| no ORDER"))
         ingress = next(line for line in table.splitlines() if "incoming plan" in line)
