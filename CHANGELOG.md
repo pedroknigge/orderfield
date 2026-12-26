@@ -8,6 +8,16 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.15.3
+
+Open 1.x work can move to the direct engine, and the state files say more about what is not done.
+
+- **Requirements (#491):** `SKILL.md` says which lines `of note` can close without `--evidence`, how to store a proposal that the user accepted, and how to call `of` in zsh.
+- **Exceptions (#491):** `of close` names the lines that have an exception and no proof. `REQUIREMENTS.md` shows what stays out of a line.
+- **Long lists:** with more than 60 requirements, `of resume` shows the first 40 open ones and the count of the others. `REQUIREMENTS.md` has all of them.
+- **Migration:** `of start --migrate` moves an open 1.x field to the direct engine. The open requirements need a proof, the verified ones become notes that `of close` prints, and all 1.x records stay in `.orderfield/1x/`. It refuses while a 1.x child runs.
+- **Proof:** `tests/test_direct_core.py`, `tests/test_direct_migrate.py`.
+
 ## 1.15.2
 
 The requirements come back: a short request keeps a list of what it demands, each with its source and its evidence. The next agent also gets what the earlier sessions found.

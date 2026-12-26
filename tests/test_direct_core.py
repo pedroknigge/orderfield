@@ -241,14 +241,43 @@ class Core(Base):
     def test_exception_keeps_the_proof_and_close_prints_it(self):
         self.of("start", text="update all\n")
         self.of("note", "--except", "L1", "ts 7: peer")
-        self.assertIn("NOT CLOSED", self.of("close", rc=1))  # an exception is no proof
+        out = self.of("close", rc=1)  # an exception is no proof
+        self.assertIn("NOT CLOSED", out)
+        self.assertIn("L1: the exception is stored. The rest of the line still needs a proof: of prove L1", out)
         self.of("prove", "L1", TRUE)
         self.of("note", "--except", "L1", "node: runtime 22")
         out = self.of("close")
         self.assertIn("L1: ts 7: peer", out)
+        self.assertIn("  - stays out: ts 7: peer", (self.d / ".orderfield/REQUIREMENTS.md").read_text(encoding="utf-8"))
         self.assertIn("L1: node: runtime 22", out)
         self.of("note", "--except", "L1", "")
         self.assertNotIn("stays out", self.of("close"))
+        self.of("start", text="b\n")
+        self.of("note", "--except", "L1", "x")
+        self.of("note", "--except", "L1", "")
+        self.assertNotIn("the exception is stored", self.of("close", rc=1))
+
+    def test_a_confirmation_closes_with_a_note_but_a_requirement_does_not(self):
+        self.of("start", text="update all\n")
+        self.of("prove", "L1", TRUE)
+        self.of("amend", text="yes, do it\n")
+        self.of("note", "L3", "confirmation")
+        self.assertIn("L3: confirmation", self.of("close"))
+        self.of("need", "L1", "--from", "chat", "report the count")
+        self.assertIn("--evidence FILE", self.of("note", "L1.1", "reported", rc=2))
+
+    def test_a_long_list_shows_the_first_open_requirements(self):
+        self.of("start", text="a\n")
+        self.of("need", "L1", *[f"rule {n} " + "x" * 300 for n in range(1, 81)])
+        self.of("prove", "L1.1-L1.3", TRUE)
+        out = self.of("resume")
+        self.assertNotIn("L1.3 rule", out)
+        self.assertIn("[ ] L1.4 rule 4 ", out)
+        self.assertIn("[ ] L1.43 rule 43 ", out)
+        self.assertNotIn("L1.44 rule", out)
+        self.assertIn("not shown: 37 open, 3 with proof", out)
+        self.assertLess(len(out), 15000)
+        self.assertIn("rule 80 " + "x" * 300, (self.d / ".orderfield/REQUIREMENTS.md").read_text())
 
     def test_a_new_request_after_close_starts_clean(self):
         self.of("start", text="a\n")

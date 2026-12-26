@@ -262,11 +262,11 @@ class InstallScript(unittest.TestCase):
         # verify-of is a checkout skill. It is not on the install whitelist.
         self.assertFalse((dest / "scripts" / "verify_of.py").exists())
         files = [p for p in dest.rglob("*") if p.is_file()]
-        self.assertLessEqual(len(files), 85, len(files))
+        self.assertLessEqual(len(files), 86, len(files))
         size = sum(p.stat().st_size for p in files)
-        # measured_dest: 2119842
-        self.assertLessEqual(size, 2120042, size)
-        ceiling = 2120042
+        # measured_dest: 2126368
+        self.assertLessEqual(size, 2126568, size)
+        ceiling = 2126568
         for rel in ("docs/context-control.md", "docs/architecture.md"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn(f"{size:,} B / {len(files)} files measured", text, rel)
