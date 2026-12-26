@@ -1,6 +1,6 @@
 # Orderfield — rules for any harness
 
-**Two engines.** New work uses [SKILL.md](SKILL.md) and `scripts/direct/` (field file `.orderfield/ORDER.md`): `of start`, `amend`, `prove`, `note`, `run`, `close`. `tests/test_direct_*.py` prove it. The rules below are for a 1.x field (`.orderfield/ORDER.json`); its contract is [references/kernel-1x.md](references/kernel-1x.md). Do not mix the engines in one field.
+**Two engines.** New work uses [SKILL.md](SKILL.md) and `scripts/direct/` (field file `.orderfield/ORDER.md`): `of start`, `amend`, `split`, `prove`, `note`, `run`, `team`, `close`. `tests/test_direct_*.py` prove it. The rules below are for a 1.x field (`.orderfield/ORDER.json`); its contract is [references/kernel-1x.md](references/kernel-1x.md). Do not mix the engines in one field.
 
 Resume-first. If `.orderfield/` exists (root `ORDER.json` or nested `fields/<id>/`), start with `of resume` and do the printed `next`. `of resume --json` is `{action, reason_code, label, detail, targets[].argv, inputs_digest}` (`tests/test_resume_next.py`). Run each non-empty `targets[].argv`. An empty argv on a child target means wait. No targets: the leader acts on the printed label/detail. Do not invent a parallel contract.
 

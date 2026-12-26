@@ -17,7 +17,8 @@ Zero critical Contradicted after the pass. Remaining Partials are protocol hones
 **Intent:** audit → integrate (patch supporting docs)
 **Out:** root
 **Auditor:** documentation-manager
-**Code rev:** VERSION `1.15.0`
+**Code rev:** VERSION `1.15.1`
+- [x] 1.15.1: proof for each step of a line, items that stay out, the model of the session for children, quota and memory limits (`tests/test_direct_core.py`, `tests/test_direct_team.py`); no new C-ID (honesty cap)
 - [x] 1.15.0: the direct engine: the request verbatim, proof for each line, children at the same time in five harnesses, engine selection from the field (C-199…C-202).
 - [x] 1.14.0: worktrees for every adapter, close runs proof commands again, cited evidence names its requirement, a removed `wal/` refuses at any rev, no harness starts unnamed, supervision by signs of life, `of progress` and `of stop` (`tests/test_supervision.py`, `tests/test_guarantees.py`); no new C-ID (honesty cap)
 - [x] 1.13.3: capability docs and skill sync (DOCS-001..003) — ships the 1.13.2 capability corrections in the tag-pinned surface. Documents read-only `of spec` as a verified view read without writer lock or child-forge refusal; command-scoped read cache; bounded doctor version cache (`~/.cache/orderfield/adapter-versions.json`, 24 h positive / 10 min negative); `bench_of.py --scale-gate [--quick]`. Appendix bound 122,847 B; install payload re-measured in `tests/test_packaging.py` (1,914,879 B measured / 1,915,079 B ceiling; 70 files). No kernel behavior change. Proof: `tests/test_field_lock_race.py::MutatingCommandsHonesty`; `tests/test_packaging.py`; `tests/test_skill_half_life.py`; `tests/test_claims_honesty.py`; `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`. PackagingBump 1.13.3.

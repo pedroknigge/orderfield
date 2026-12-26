@@ -55,7 +55,7 @@ class Harness:
 
 class Claude(Harness):
     binary = "claude"
-    model, effort = "sonnet", "medium"  # a slice has a check, so it does not need the model of the leader
+    model, effort = "sonnet", "medium"  # only if the leader is not Claude
     drop_env = ("CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SESSION_ID")
 
     def argv(self, exe, o, root, text):
@@ -238,10 +238,8 @@ def detect() -> str:
     """The harness that runs this command, else the first one on PATH."""
     if os.environ.get("OF_HARNESS"):
         return os.environ["OF_HARNESS"]
-    if os.environ.get("CLAUDECODE"):
-        return "claude"
-    if os.environ.get("CODEX_THREAD_ID"):
-        return "codex"
-    if os.environ.get("OPENCODE"):
-        return "opencode"
+    for name, key in (("opencode", "OPENCODE"), ("grok", "GROK_AGENT"), ("agy", "ANTIGRAVITY_AGENT"),
+                      ("codex", "CODEX_THREAD_ID"), ("claude", "CLAUDECODE")):
+        if os.environ.get(key):
+            return name
     return next((n for n, h in HARNESS.items() if shutil.which(h.binary)), "")

@@ -34,7 +34,7 @@
   "name": "Orderfield",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux",
-  "softwareVersion": "1.15.0",
+  "softwareVersion": "1.15.1",
   "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
   "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
   "license": "https://opensource.org/license/mit",
@@ -96,12 +96,12 @@
     <section class="hero" id="top">
       <div class="hero__bg" aria-hidden="true"><div class="hero__grid"></div><div class="hero__glow"></div></div>
       <div class="wrap hero__inner">
-        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v1.15.0"><span class="dot dot--blue"></span>Orderfield 1.15.0 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
+        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v1.15.1"><span class="dot dot--blue"></span>Orderfield 1.15.1 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
-          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.0/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.0/SHA256SUMS
+          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
 grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
   &amp;&amp; bash install.sh --global --from-release">
             <span class="btn__cmd">Install Orderfield</span>
@@ -179,7 +179,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <div class="stat"><span class="stat__value">8</span><span class="stat__label">agent CLIs, plus any other</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">leader for each plan</span></div>
-          <div class="stat"><span class="stat__value">2,192</span><span class="stat__label">tests in 1.15.0</span></div>
+          <div class="stat"><span class="stat__value">2,207</span><span class="stat__label">tests in 1.15.1</span></div>
         </div>
       </div>
     </section>
@@ -383,9 +383,9 @@ children     wave 1: 1
         <div class="start-grid">
           <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Use the verified commands on this page. They end with this one.</p><div class="step-command">bash install.sh --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print ok. Put ~/.local/bin on your PATH.</p><div class="step-command">of doctor</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
           <div class="card code-card" data-reveal style="--d:1">
-            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Verified install</span><span class="tag">v1.15.0</span></div>
-            <pre tabindex="0" aria-label="Install commands"><code>curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.0/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.0/SHA256SUMS
+            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Verified install</span><span class="tag">v1.15.1</span></div>
+            <pre tabindex="0" aria-label="Install commands"><code>curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
 grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
   &amp;&amp; bash install.sh --global --from-release</code></pre>
             <p class="card-note">The first check covers the installer. The installer then checks the release archive. On Linux, use <code>sha256sum -c -</code>.</p>
@@ -431,14 +431,14 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
       <div class="cta-card__grid" aria-hidden="true"></div><div class="cta-card__glow" aria-hidden="true"></div>
       <h2>What would you build<br><span class="dim">if it had to be finished?</span></h2>
       <p>Install Orderfield. Open your agent. Type <code>/of</code> and the biggest goal on your list.</p>
-      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.0/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.0/SHA256SUMS
+      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
 grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
   &amp;&amp; bash install.sh --global --from-release">
             <span class="btn__cmd">Install Orderfield</span>
             <span class="copy-label">Copy</span>
           </button><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
-      <p class="cta-card__meta">1.15.0 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
+      <p class="cta-card__meta">1.15.1 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
     </div></div></section>
   </main>
 
@@ -453,7 +453,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
         </svg>
         <span class="brand__name">Orderfield</span>
-      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>1.15.0</span></div>
+      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>1.15.1</span></div>
       <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/close-is-proof.md">Close is proof</a><a href="https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md">Adapters</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
     </div>
     <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. Not a token meter.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>

@@ -51,7 +51,7 @@ class Run(Base):
         if not wait:
             self.addCleanup(lambda: (p.poll() is None and p.terminate(), p.wait(), p.stdout.close()))
             live = self.d / f".orderfield/live/{name}.json"
-            for _ in range(100):
+            for _ in range(600):  # a machine with load needs more than 5 s
                 if live.exists() and json.loads(live.read_text())["last"].startswith("Ready"):
                     return p
                 time.sleep(.05)

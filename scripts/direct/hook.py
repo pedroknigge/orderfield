@@ -53,7 +53,7 @@ def hook(o) -> None:
     if o.event == "start":
         head = (f"An open Orderfield field is in {f.root}: {len(code) - len(todo)} of {len(code)} lines have proof. "
                 f"`{sys.executable} {of.ENTRY} resume` prints its state.\nOpen lines of the user's request:\n")
-        body = "\n".join(f"L{i} {s}" for i, s in f.lines().items() if i in todo)
+        body = "\n".join(f"{of.label(i)} {s}" for i, s in f.lines().items() if i in todo)
         print((head + body)[:LIMIT] or head)
     elif not data.get("stop_hook_active"):
         sid = data.get("session_id")
