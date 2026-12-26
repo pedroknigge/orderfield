@@ -179,7 +179,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <div class="stat"><span class="stat__value">5</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">2,232</span><span class="stat__label">tests in 1.15.3</span></div>
+          <div class="stat"><span class="stat__value">2,239</span><span class="stat__label">tests in 1.15.3</span></div>
         </div>
       </div>
     </section>
@@ -413,6 +413,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <details class="faq__item" name="faq"><summary><span>Can two agents write at the same time?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes. Each child names its files, and a second writer of the same file is refused. The files that a leader edits itself are not locked.</p></details>
           <details class="faq__item" name="faq"><summary><span>What if a child stops responding?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>After 15 minutes with no output, it is stopped as hung, and the leader gets the result. The leader can set a different limit.</p></details>
           <details class="faq__item" name="faq"><summary><span>Which systems does it need?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Python 3.11 or later. No pip packages. The test suite runs on macOS and Ubuntu. On Windows, CI covers one small part only.</p></details>
+          <details class="faq__item" name="faq"><summary><span>I have a mission from 1.14 or earlier. What do I do?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Run <code>of start --migrate</code> in the project. The open requirements move to the new engine, and the old files stay in <code>.orderfield/1x/</code>. If a child still runs, it refuses to start. Let the child finish first.</p></details>
           <details class="faq__item" name="faq"><summary><span>When should I not use it?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost.</p></details>
         </div></div>
       </div>

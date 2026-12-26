@@ -34,7 +34,7 @@ of doctor
 - `of prove LINES 'CMD'` records a proof. `of note LINE 'what you see' --evidence FILE` is for what only the eye can judge.
 - `of loop` starts new reviewers, only if the user asks for it.
 - `of close` runs each proof again and exits 1 while something is open.
-- A field with `.orderfield/ORDER.json` is from 1.14 or earlier. Its contract is `references/kernel-1x.md`.
+- A field with `.orderfield/ORDER.json` is from 1.14 or earlier. `of start --migrate` moves an open one to this engine. The contract of the old engine is `references/kernel-1x.md`.
 
 ## If you are a child
 
