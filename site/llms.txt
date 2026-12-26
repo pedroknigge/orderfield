@@ -1,0 +1,56 @@
+# Orderfield
+
+> Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the plan in `.orderfield/`, gives each child agent a packet with exclusive requirements, and refuses to close the mission until each requirement has evidence that passes again.
+
+Version: 1.14.0. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
+
+## When to use it
+
+- The work does not fit in one context or one session.
+- More than one agent writes in the same repository.
+- A public claim must be true before the work is called finished.
+
+Do not use it for a change of one or two files, or for work that one session can finish.
+
+## Install
+
+A person decides to install. The installer adds the skill for each supported agent in the home directory.
+
+```
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/SHA256SUMS
+grep ' install.sh$' SHA256SUMS | shasum -a 256 -c - \
+  && bash install.sh --global --from-release
+of doctor
+```
+
+## If you lead the mission
+
+- `of resume --json` returns `action`, `reason_code`, `label`, `detail`, `targets[].argv` and `inputs_digest`. Run each non-empty `argv`. An empty `argv` on a child means wait.
+- If `.orderfield/` exists, start with `of resume`. Do not start the mission again.
+- `of init`, `of pack`, `of spawn`, `of collect`, `of integrate`, `of contrast`, `of close` is the usual order.
+- `of progress --json` gives the state of each requirement and each child.
+- `of spawn` exits 1 when the child failed or left no valid report. `of close` exits 1 when it refuses.
+- `of close` runs each proof command again, so the command must work more than once.
+
+## If you are a child
+
+- Read your packet. Write only in your work folder and in the paths that you own.
+- Write one report (a residual) to the path in the packet. Report `threshold` with evidence when the plan is wrong.
+- Do not change the mission, the phase or the constraints. Do not start other children unless the packet allows it.
+
+## Limits
+
+- It is a cooperative contract, not a sandbox or a security boundary.
+- It does not measure tokens or cost.
+- It does not prove that code is correct. It proves that the selected commands pass at close.
+
+## Docs
+
+- [README](https://github.com/pedroknigge/orderfield/blob/main/README.md): product surface and first close
+- [Leader skill](https://github.com/pedroknigge/orderfield/blob/main/SKILL.md)
+- [Child contract](https://github.com/pedroknigge/orderfield/blob/main/CHILD.md)
+- [Architecture](https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md)
+- [Adapters](https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md): Claude Code, Codex, Cursor, OpenCode, Orca, Grok, Antigravity, Qwen, generic
+- [Close is proof](https://github.com/pedroknigge/orderfield/blob/main/docs/close-is-proof.md)
+- [Security policy](https://github.com/pedroknigge/orderfield/blob/main/SECURITY.md)
