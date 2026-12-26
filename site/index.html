@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orderfield — Think bigger than one chat.</title>
+  <meta name="description" content="AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.">
+  <meta name="theme-color" content="#000000">
+  <meta name="robots" content="index, follow">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pedroknigge.github.io/orderfield/">
+  <meta property="og:site_name" content="Orderfield">
+  <meta property="og:title" content="Orderfield — Think bigger than one chat.">
+  <meta property="og:description" content="Orderfield keeps your plan, gives each AI agent its part, and checks the work before it calls it finished.">
+  <meta property="og:image" content="https://pedroknigge.github.io/orderfield/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Orderfield — Think bigger than one chat.">
+  <meta name="twitter:description" content="Orderfield keeps your plan, gives each AI agent its part, and checks the work before it calls it finished.">
+  <meta name="twitter:image" content="https://pedroknigge.github.io/orderfield/assets/og.png">
+  <link rel="canonical" href="https://pedroknigge.github.io/orderfield/">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script>document.documentElement.classList.add('js')</script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Orderfield",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux",
+  "softwareVersion": "1.14.0",
+  "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
+  "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
+  "license": "https://opensource.org/license/mit",
+  "author": {
+    "@type": "Person",
+    "name": "Pedro Knigge",
+    "url": "https://github.com/pedroknigge"
+  },
+  "sameAs": [
+    "https://github.com/pedroknigge/orderfield"
+  ],
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav">
+    <div class="nav__inner">
+      <a class="brand" href="#top" aria-label="Orderfield home">
+        <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="3" width="18" height="3.5" fill="#3291ff"></rect>
+          <path d="M5 6.5v5M12 6.5v5M19 6.5v5" stroke="currentColor" stroke-width="1.25"></path>
+          <rect x="3" y="11.5" width="4" height="9" fill="currentColor"></rect>
+          <rect x="10" y="11.5" width="4" height="9" fill="currentColor"></rect>
+          <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
+        </svg>
+        <span class="brand__name">Orderfield</span>
+      </a>
+      <nav class="nav__links" aria-label="Primary">
+        <a href="#why">Why</a>
+        <a href="#proof">Proof</a>
+        <a href="#for">Who it is for</a>
+        <a href="#harnesses">Agents</a>
+        <a href="#start">Start</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="nav__end">
+        <a class="nav__gh" href="https://github.com/pedroknigge/orderfield">GitHub <span aria-hidden="true">↗</span></a>
+        <a class="btn btn--white btn--sm" href="#start">Install</a>
+        <button class="nav__menu" type="button" id="menu-button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu"><span></span><span></span></button>
+      </div>
+    </div>
+    <div class="nav__mobile" id="mobile-menu" hidden>
+        <a href="#why">Why</a>
+        <a href="#proof">Proof</a>
+        <a href="#for">Who it is for</a>
+        <a href="#harnesses">Agents</a>
+        <a href="#start">Start</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/pedroknigge/orderfield">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero__bg" aria-hidden="true"><div class="hero__grid"></div><div class="hero__glow"></div></div>
+      <div class="wrap hero__inner">
+        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v1.14.0"><span class="dot dot--blue"></span>Orderfield 1.14.0 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
+        <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
+        <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
+        <div class="hero__actions">
+          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/SHA256SUMS
+grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
+  &amp;&amp; bash install.sh --global --from-release">
+            <span class="btn__cmd">Install Orderfield</span>
+            <span class="copy-label">Copy</span>
+          </button>
+          <a class="btn btn--outline btn--lg" href="#proof">See the proof <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="hero__meta">Agent Skill and CLI <span>·</span> Python 3.11+ standard library <span>·</span> MIT licensed</p>
+
+        <div class="hero-panel gate-panel">
+          <input class="sr-input" type="radio" name="gate-mode" id="gate-bad" checked>
+          <input class="sr-input" type="radio" name="gate-mode" id="gate-good">
+          <div class="hero-panel__bar">
+            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="hero-panel__title">of close · pricing</span>
+            <div class="gate-switch" role="group" aria-label="Mission state">
+              <label for="gate-bad">Reported</label><label for="gate-good">Proven</label>
+            </div>
+            <span class="badge badge--red gate-badge gate-badge--bad"><span class="dot dot--red"></span>Close blocked</span>
+            <span class="badge badge--green gate-badge gate-badge--good"><span class="dot dot--green"></span>Closed</span>
+          </div>
+
+          <div class="gate-state gate-state--bad"><div class="hero-panel__body">
+            <div class="hero-panel__code">
+              <div class="panel-label"><span>of progress</span><span>1/2 verified</span></div>
+              <div class="req-list">
+                <div class="req"><span class="req__id">CLI-001</span><span>the CLI prints a price table</span><span class="badge badge--green">verified</span></div>
+                <div class="req"><span class="req__id">CLI-002</span><span>the CLI exports the table as JSON</span><span class="badge badge--amber">needs proof</span></div>
+              </div>
+              <div class="panel-label panel-label--gap"><span>children</span><span>wave 2</span></div>
+              <div class="req-list"><div class="req"><span class="req__id">export</span><span>implementer · owns CLI-002</span><span class="badge badge--gray">reported done</span></div></div>
+              <div class="gate-write-line gate-write-line--bad">✕ The child reported done. Nothing proves it yet.</div>
+            </div>
+            <div class="hero-panel__stream">
+              <div class="panel-label"><span>of close</span><span>exit 1</span></div>
+              <div class="gate-result">
+                <span class="badge badge--red">CLOSE BLOCKED</span>
+                <p class="gate-edge">CLI-002 <span>→</span> DELIVERED, not verified</p>
+                <div class="finding">
+                  <div class="finding__block"><span class="finding__label finding__label--why">Refused</span><p class="finding__text">Binding requirements remain: CLI-002 (DELIVERED).</p></div>
+                  <div class="finding__block"><span class="finding__label finding__label--fix">Next</span><p class="finding__text">Exercise the public surface with <code>of spec --verified-contract CLI-002 --run "…"</code>. Unit tests alone do not count.</p></div>
+                </div>
+                <div class="gate-ci"><span class="dot dot--blue"></span>The refusal is an exit code, not advice.</div>
+              </div>
+            </div>
+          </div></div>
+
+          <div class="gate-state gate-state--good"><div class="hero-panel__body">
+            <div class="hero-panel__code">
+              <div class="panel-label"><span>of progress</span><span>2/2 verified</span></div>
+              <div class="req-list">
+                <div class="req"><span class="req__id">CLI-001</span><span>the CLI prints a price table</span><span class="badge badge--green">verified</span></div>
+                <div class="req"><span class="req__id">CLI-002</span><span>the CLI exports the table as JSON</span><span class="badge badge--green">verified</span></div>
+              </div>
+              <div class="gate-write-line gate-write-line--good">✓ All requirement checks are green.</div>
+            </div>
+            <div class="hero-panel__stream">
+              <div class="panel-label"><span>of close</span><span>exit 0</span></div>
+              <div class="gate-result">
+                <span class="badge badge--green">RESOLVED</span>
+                <p class="gate-edge">coverage <span>→</span> 2/2 at the contract</p>
+                <div class="finding">
+                  <div class="finding__block"><span class="finding__label finding__label--fix">Recheck CLI-001</span><p class="finding__text"><code>python3 price_cli.py</code></p></div>
+                  <div class="finding__block"><span class="finding__label finding__label--fix">Recheck CLI-002</span><p class="finding__text"><code>python3 export_cli.py --format json</code></p></div>
+                </div>
+                <div class="gate-ci"><span class="dot dot--green"></span>CLOSED &nbsp;proof=CLOSE.json</div>
+              </div>
+            </div>
+          </div></div>
+
+          <div class="hero-panel__foot"><span>the plan is on disk</span><span>only the leader changes it</span><span>close runs the proof again</span></div>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><span class="stat__value">8</span><span class="stat__label">agent CLIs, plus any other</span></div>
+          <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
+          <div class="stat"><span class="stat__value">1</span><span class="stat__label">leader for each plan</span></div>
+          <div class="stat"><span class="stat__value">2,146</span><span class="stat__label">tests in 1.14.0</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="why">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">Why</span>
+          <div class="sec-head__row">
+            <h2>The best ideas do not fit in one chat.</h2>
+            <div class="sec-head__lead"><p>A new product. A migration that you postponed for a year. The tool that your team always wanted. AI can do the work, but the work takes days and many conversations.</p><p>Then the chat fills up. The plan is gone, two agents change the same file, and one of them tells you that all is well.</p><p>Orderfield gives the work a memory, an owner and a finish line.</p></div>
+          </div>
+        </div>
+        <div class="principles">
+          <div class="card principle" data-reveal style="--d:0">
+            <span class="eyebrow">Memory</span><h3>Come back tomorrow.</h3><p>Your plan is saved in your project, in your words. Open a new chat next week, in a different app if you want. The work continues from the same step.</p>
+          </div><div class="card principle" data-reveal style="--d:1">
+            <span class="eyebrow">Ownership</span><h3>Many agents. One plan.</h3><p>Each agent gets one clear part. No agent can change your goal. When it finds a problem in the plan, it reports it and you decide.</p>
+          </div><div class="card principle" data-reveal style="--d:2">
+            <span class="eyebrow">A finish line</span><h3>Finished means checked.</h3><p>Each thing that you asked for has its own row and its own evidence. The work is not closed while one row is open.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="proof">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">Proof</span>
+          <div class="sec-head__row">
+            <h2>The agent said it was done. Orderfield ran it again.</h2>
+            <div class="sec-head__lead"><p>A small tool printed a price table. The work was reported as done, and it was verified. Then we broke the tool on purpose and asked Orderfield to close the job.</p><p>It did not take anyone’s word. It ran the tool again, saw the failure and refused.</p><p>In this demo a script played the agent. Each answer from Orderfield is real.</p></div>
+          </div>
+        </div>
+        <div class="gate-proof gate-proof--first">
+          <div class="card terminal" data-reveal style="--d:0">
+            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>of close</span><span class="badge badge--red">exit 1</span></div>
+            <pre tabindex="0" aria-label="of close"><code>$ of close
+gate        RESOLVED
+recheck     CLI-001  python3 price_cli.py
+<span class="err">of: of close refused: evidence — CLI-001 proof command
+'python3 price_cli.py' exits 1 now; broken</span>
+fix the product, then
+of spec --verified-contract ID --run &lt;cmd&gt;</code></pre>
+          </div>
+          <div class="card note-card" data-reveal style="--d:1">
+            <span class="eyebrow">What you can expect</span>
+            <p>Each public requirement needs evidence at the place where a person uses it. A test that passes is not enough.</p>
+            <p>At the end, every proof command runs again. One failure, and there is no close.</p>
+            <p>An empty file, or a copy of your own words, is not accepted as evidence.</p>
+            <p>It does not promise perfect code. It promises that nobody can call the work finished while a check fails.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="for">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">Who it is for</span>
+          <div class="sec-head__row">
+            <h2>One plan. Three kinds of reader.</h2>
+            <div class="sec-head__lead"><p>People read it as a list of promises. Developers read it as files and exit codes. Agents read it as the next step.</p></div>
+          </div>
+        </div>
+        <div class="principles">
+          <div class="card principle" data-reveal style="--d:0">
+            <span class="eyebrow">For people</span><h3>Say what you want.</h3><p>You write a goal in plain language. You do not learn commands. You answer when a decision is yours, and you see what is finished and what is not.</p><div class="step-command">/of build a booking page for my studio</div>
+          </div><div class="card principle" data-reveal style="--d:1">
+            <span class="eyebrow">For developers</span><h3>Read every byte.</h3><p>Plain JSON and Markdown in <code>.orderfield/</code>. Public schemas, exit codes and no packages to install. Each change to the plan goes through a log that can be checked.</p><div class="step-command">of contrast &amp;&amp; of close</div>
+          </div><div class="card principle" data-reveal style="--d:2">
+            <span class="eyebrow">For AI agents</span><h3>Never guess the next step.</h3><p>One command returns the action, the reason and the exact arguments. Your scope is in your packet. A refusal says how to continue.</p><div class="step-command">of resume --json</div>
+          </div>
+        </div>
+        <p class="section-note">Are you an AI agent? Start with <a href="llms.txt">llms.txt</a>. It has the contract, the commands and the links, with no design around them.</p>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">How it works</span>
+          <div class="sec-head__row">
+            <h2>You bring the goal. It keeps the order.</h2>
+            <div class="sec-head__lead"><p>Write <code>/of</code> and your goal. One agent leads, others do the parts, and the lead agent asks you when a decision is yours.</p></div>
+          </div>
+        </div>
+        <div class="gate-flow gate-flow--four" data-reveal>
+          <div class="card flow-card"><span class="eyebrow">01 · Order</span><h3>The brief on disk.</h3><p>Your words become requirements with IDs. The original text stays in SPEC.md.</p><span class="badge badge--blue">of init</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">02 · Pack</span><h3>Work with an owner.</h3><p>Each child gets one packet: a slice, its requirements and its paths.</p><span class="badge badge--blue">of pack</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">03 · Spawn</span><h3>Children report.</h3><p>Each child runs in its own CLI and leaves a report that the kernel validates.</p><span class="badge badge--amber">of spawn</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">04 · Close</span><h3>Proof, again.</h3><p>Close runs each proof command again. One failure refuses the close.</p><span class="badge badge--green">of close</span></div>
+        </div>
+        <div class="gate-proof gate-proof--flip">
+          <div class="card note-card" data-reveal>
+            <span class="eyebrow">No shared index</span>
+            <p>Two implementers in one checkout share one git HEAD and index. Separate paths are not enough, so the second packet is refused.</p>
+            <p>Give each child a worktree. It starts there on every adapter, and only the leader lands the work.</p>
+          </div>
+          <div class="card terminal" data-reveal style="--d:1">
+            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>a second implementer</span><span class="badge badge--red">exit 1</span></div>
+            <pre tabindex="0" aria-label="a second implementer"><code>$ of pack --role implementer --child-id export …
+<span class="err">of: two implementers share one git HEAD/index;
+disjoint --owns-path is not enough.</span>
+of worktree add --child-id &lt;id&gt; for each implementer,
+or run them in series.</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="live">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">Live</span>
+          <div class="sec-head__row">
+            <h2>Know where the work is. Always.</h2>
+            <div class="sec-head__lead"><p><code>of progress</code> shows one row for each requirement and each child. <code>--follow</code> prints every change and stops when the leader has work to do.</p><p>A child is not stopped because a time estimate ran out. It is judged by signs of life.</p></div>
+          </div>
+        </div>
+        <div class="gate-proof gate-proof--first">
+          <div class="card terminal" data-reveal style="--d:0">
+            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>of progress</span><span class="badge badge--blue">running</span></div>
+            <pre tabindex="0" aria-label="of progress"><code>progress     0/2 verified · 1 in progress · 1 unassigned
+requirements
+  CLI-001  <span class="run">in progress (running)</span>  table
+           the CLI prints a price table
+  CLI-002  unassigned             -
+           the CLI exports the table as JSON
+children     wave 1: 1
+  table  implementer  running, 4s,
+         last sign 4s ago (output)  [CLI-001]</code></pre>
+          </div>
+          <div class="card ratchet-card" data-reveal style="--d:1">
+            <span class="eyebrow">What the leader learns</span>
+            <p class="card-copy"><code>of spawn</code> returns when the child ends and reports each requirement that it owns.</p>
+            <div class="ratchet-list"><div class="ratchet-row ratchet-row--ok"><span><code>finished</code> · valid report</span><span>exit 0</span></div><div class="ratchet-row ratchet-row--new"><span><code>failed</code> · or no valid report</span><span>exit 1</span></div><div class="ratchet-row ratchet-row--new"><span><code>hung</code> · 30 min with no sign of life</span><span>stopped</span></div><div class="ratchet-row ratchet-row--known"><span><code>of stop --child-id ID</code></span><span>ends one child</span></div></div>
+            <p class="card-copy card-copy--gap">Signs of life are output, writes in the work folder, and CPU use in the process tree. Change the window with <code>--hang-seconds</code>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="harnesses">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">Agents</span>
+          <div class="sec-head__row">
+            <h2>Change the model. Keep the plan.</h2>
+            <div class="sec-head__lead"><p>The best model this month may not be the best next month. Your plan is plain files, so a mission can start in one agent and continue in another. Orderfield uses one agent CLI by default and asks you before it mixes them.</p></div>
+          </div>
+        </div>
+        <div class="principles"><div class="card principle" data-reveal style="--d:0">
+            <span class="eyebrow">Claude Code</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+          </div><div class="card principle" data-reveal style="--d:1">
+            <span class="eyebrow">Codex</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+          </div><div class="card principle" data-reveal style="--d:2">
+            <span class="eyebrow">Cursor</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--amber">you allow writes</span></div>
+          </div><div class="card principle" data-reveal style="--d:0">
+            <span class="eyebrow">Grok</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+          </div><div class="card principle" data-reveal style="--d:1">
+            <span class="eyebrow">Antigravity (agy)</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+          </div><div class="card principle" data-reveal style="--d:2">
+            <span class="eyebrow">OpenCode</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--amber">you allow writes</span></div>
+          </div><div class="card principle" data-reveal style="--d:0">
+            <span class="eyebrow">Qwen</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+          </div><div class="card principle" data-reveal style="--d:1">
+            <span class="eyebrow">Orca</span><h3>Task transport.</h3><p>Orderfield keeps the contract; Orca runs the task.</p><div class="harness-status"><span class="badge badge--amber">you allow writes</span></div>
+          </div><div class="card principle" data-reveal style="--d:2">
+            <span class="eyebrow">Any other CLI</span><h3>Generic adapter.</h3><p>Set your own command, or paste the prompt by hand.</p><div class="harness-status"><span class="badge badge--gray">OF_AGENT</span></div>
+          </div></div>
+        <p class="section-note">“Write access set” means that Orderfield passes the documented flag that lets a child edit files. It does not skip all approvals unless you ask for that. For the others, you allow writes in the CLI itself. Orderfield can see that a CLI is installed; it cannot see that you are signed in.</p>
+      </div>
+    </section>
+
+    <section class="section" id="compare">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">What it adds</span>
+          <div class="sec-head__row">
+            <h2>A plan you can hold someone to.</h2>
+            <div class="sec-head__lead"><p>A plan file keeps the text. It does not say who may change it, and it does not refuse a false “done”.</p></div>
+          </div>
+        </div>
+        <div class="table-card card" data-reveal>
+          <div class="table-card__head"><span>What you get</span><span class="tag">a plan file vs Orderfield</span></div>
+          <table class="compare-table"><thead><tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col">plan.md</th><th scope="col">Orderfield</th></tr></thead><tbody>
+            <tr><th scope="row">Survives a compacted chat</th><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Only the leader can change the plan</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">One owner for each requirement</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Refuses a close without evidence</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Runs the proof again at close</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Continues in a different CLI</th><td><span class="dash">by hand</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Proves that the code is correct</th><td><span class="dash">—</span></td><td><span class="dash">—</span></td></tr>
+          </tbody></table>
+        </div>
+        <p class="section-note">For a change of one or two files, stay in your session. Orderfield is worth its cost when a mission does not fit in one chat, when writers can collide, or when a public claim must be true.</p>
+      </div>
+    </section>
+
+    <section class="section" id="start">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">Start</span>
+          <div class="sec-head__row">
+            <h2>Install once. Then just ask.</h2>
+            <div class="sec-head__lead"><p>The installer adds the skill to each supported agent and puts <code>of</code> on your PATH. After that, plain language is enough.</p></div>
+          </div>
+        </div>
+        <div class="start-grid">
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Use the verified commands on this page. They end with this one.</p><div class="step-command">bash install.sh --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print ok. Put ~/.local/bin on your PATH.</p><div class="step-command">of doctor</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
+          <div class="card code-card" data-reveal style="--d:1">
+            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Verified install</span><span class="tag">v1.14.0</span></div>
+            <pre tabindex="0" aria-label="Install commands"><code>curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/SHA256SUMS
+grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
+  &amp;&amp; bash install.sh --global --from-release</code></pre>
+            <p class="card-note">The first check covers the installer. The installer then checks the release archive. On Linux, use <code>sha256sum -c -</code>.</p>
+          </div>
+        </div>
+        <div class="human-grid">
+          <div class="card human-card human-card--agent" data-reveal>
+            <span class="eyebrow">A child can</span><h3>Work and report.</h3><p>It reads its packet, edits its paths and writes one report.</p>
+            <ul><li>write in its own work folder</li><li>edit the paths that it owns</li><li>propose a change to the plan</li><li>say that the plan is wrong, with evidence</li></ul>
+          </div>
+          <div class="card human-card human-card--human" data-reveal style="--d:1">
+            <span class="eyebrow">Only the leader can</span><h3>Decide and close.</h3><p>The kernel refuses these commands from a child.</p>
+            <ul><li>of patch — change the plan</li><li>of pack — give work to a child</li><li>of worktree land — accept its files</li><li>of close — end the mission</li></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="eyebrow">FAQ</span>
+          <div class="sec-head__row">
+            <h2>Questions, answered.</h2>
+            <div class="sec-head__lead"><p>The limits and the guarantees, in one place.</p></div>
+          </div>
+        </div>
+        <div class="faq"><div class="faq__list" data-reveal>
+          <details class="faq__item" name="faq" open><summary><span>What do I type?</span><span class="faq__sign" aria-hidden="true"></span></summary><p><code>/of</code> and your goal. The agent runs the commands. You answer when it asks about the harness, the outcome or a change to the plan.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What happens when the chat is compacted?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>The plan, the packets and the reports stay in <code>.orderfield/</code>. The next session runs <code>of resume</code> and does the printed next step.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Does it prove my code is correct?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Is it a sandbox?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Does it limit tokens or cost?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It does not measure paid use. An agent CLI can spend tokens on each child, so choose the number of children with care.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Can two agents write at the same time?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes, each in its own git worktree. In one shared checkout, the second implementer is refused.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What if a child stops responding?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>After 30 minutes with no output, no writes and no CPU use, it is stopped as hung and the leader gets a report. A child that works in silence is not hung.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Which systems does it need?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Python 3.11 or later. No pip packages. The test suite runs on macOS and Ubuntu. On Windows, CI covers one small part only.</p></details>
+          <details class="faq__item" name="faq"><summary><span>When should I not use it?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost.</p></details>
+        </div></div>
+      </div>
+    </section>
+
+    <section class="cta" id="install"><div class="wrap"><div class="cta-card" data-reveal>
+      <div class="cta-card__grid" aria-hidden="true"></div><div class="cta-card__glow" aria-hidden="true"></div>
+      <h2>What would you build<br><span class="dim">if it had to be finished?</span></h2>
+      <p>Install Orderfield. Open your agent. Type <code>/of</code> and the biggest goal on your list.</p>
+      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.14.0/SHA256SUMS
+grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
+  &amp;&amp; bash install.sh --global --from-release">
+            <span class="btn__cmd">Install Orderfield</span>
+            <span class="copy-label">Copy</span>
+          </button><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
+      <p class="cta-card__meta">1.14.0 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
+    </div></div></section>
+  </main>
+
+  <footer class="footer"><div class="wrap">
+    <div class="footer__top">
+      <div class="footer__brand"><a class="brand" href="#top" aria-label="Orderfield home">
+        <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="3" width="18" height="3.5" fill="#3291ff"></rect>
+          <path d="M5 6.5v5M12 6.5v5M19 6.5v5" stroke="currentColor" stroke-width="1.25"></path>
+          <rect x="3" y="11.5" width="4" height="9" fill="currentColor"></rect>
+          <rect x="10" y="11.5" width="4" height="9" fill="currentColor"></rect>
+          <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
+        </svg>
+        <span class="brand__name">Orderfield</span>
+      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>1.14.0</span></div>
+      <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/close-is-proof.md">Close is proof</a><a href="https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md">Adapters</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
+    </div>
+    <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. Not a token meter.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
+  </div></footer>
+
+  <div class="sr-only" id="copy-status" aria-live="polite"></div>
+  <script src="assets/main.js" defer></script>
+</body>
+</html>
