@@ -68,7 +68,10 @@ def land(
     if status == "done":
         result = root / ".orderfield" / "work" / "scratch" / child_id / "result.md"
         result.parent.mkdir(parents=True, exist_ok=True)
-        result.write_text("done\n", encoding="utf-8")
+        result.write_text(
+            f"done {' '.join(packet.get('owns_requirements') or [])}\n",
+            encoding="utf-8",
+        )
         residual["result_ref"] = result.relative_to(root).as_posix()
         of.CloseEvidence.stamp(
             residual,

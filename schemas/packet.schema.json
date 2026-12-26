@@ -194,12 +194,12 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["seconds"],
-      "description": "`seconds` is enforced: the spawned-process wall-clock timeout.",
+      "description": "`seconds` is an estimate of the work. It stops nothing.",
       "properties": {
         "seconds": {
           "type": "integer",
           "minimum": 1,
-          "description": "Enforced: wall-clock timeout for the spawned child process. of spawn --timeout must match this value or be omitted. Not a token ceiling and not a second clock."
+          "description": "Estimated wall-clock seconds, shown by of status. The kernel does not stop a child on it. of spawn --timeout is the optional hard limit. Not a token ceiling."
         }
       }
     }

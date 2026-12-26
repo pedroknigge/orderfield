@@ -425,7 +425,7 @@ class CanonicalPacketIdentityAndPaths(unittest.TestCase):
             env=env,
         )
 
-        self.assertEqual(spawned.returncode, 0, spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr)
         self.assertIn("invalid residual extracted from stdout", spawned.stdout)
         self.assertIn("$.result_ref", spawned.stdout)
         self.assertIn("$.residual", spawned.stdout)

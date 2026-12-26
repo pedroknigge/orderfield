@@ -8,6 +8,31 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.14.0
+
+The guarantees and supervision cut: the kernel refuses what it cannot prove, and the leader sees each requirement without a clock. This release changes behavior; read the bullets marked **Behavior change** before you update a script.
+
+- **Worktrees for every adapter:** the child process starts in its recorded worktree, on every adapter and not only Codex. For `orca`, only the `task-create` command starts there; the prompt names the checkout. The gates read that same checkout. The prompt names field files with absolute paths. When the child ends by itself, an uncommitted change in the field checkout during that run prints `field_checkout_changed`. An invalid record refuses before launch.
+- **Close runs the proof again (`CloseRecheck`):** each distinct command of a kernel-signed `--run` receipt runs again in the field checkout, and a failure refuses close. Work that is still in a child worktree refuses close too. For a cited file, close compares the files that the owning children own; with no such file, close prints a note and records the ID in `recheck.not_run`. **Behavior change:** a proof command must work more than once.
+- **Evidence names its requirement:** `--cite` refuses an empty file, a field record, the brief, the bare text of the requirement, and a file with no ID, no named path and fewer than half of the words of the requirement. A test or build receipt, a negative requirement and `--takeover` do not need this tie. The check does not judge the content. `--surface internal` can no longer hide a `CLI-` or `HTTP-` requirement.
+- **Supervision by signs of life (`ChildWatch`):** `of spawn` returns when the child ends and prints a report of each owned requirement. Output, scratch writes, and work in the process tree (CPU, a new process) count as signs. Time in which the computer sleeps is not silence. With no sign for 30 minutes (`--hang-seconds`, `OF_HANG_SECONDS`; 0 = never) the child is stopped as `hung`. A child that is silent for 2 minutes after a new valid residual is closed as finished.
+- **No time budget:** **Behavior change:** `budget.seconds` is an estimate and never stops a child. `of spawn --timeout` is the optional hard limit and does not need to match the packet. The lease of `of handoff` is 30 minutes, and each PULSE heartbeat extends it.
+- **`of progress`:** one row per requirement and per child; `--follow` and `--until-change` end when there is work for the leader; `--json` is one snapshot.
+- **`of stop --child-id ID`:** ends the process tree of one recorded child, also tools that run in a session of their own. The contracts now forbid a kill by name.
+- **Interrupts and exit codes:** Ctrl-C, SIGTERM and SIGHUP to `of spawn` also end the child. `--force-spawn` refuses while another `of spawn` still starts or settles that packet. **Behavior change:** `of spawn` exits 1 when the child failed or left no valid residual.
+- **No unnamed harness:** without `--adapter`, `ORDER.harness`, `OF_ADAPTER`, `OF_AGENT` or a session harness, spawn refuses. **Behavior change:** it no longer starts the first CLI on PATH.
+- **Harness fixes from real runs:** codex 0.180 refuses `--sandbox` beside `--approve-for-me`, and `exec resume` refuses both, `-C` and `--add-dir` after the subcommand; the argv follows that now. Grok gets no `--add-dir`, because it refuses a folder outside its trust list. `OF_TRUST=auto` gives grok `--permission-mode auto`; under `acceptEdits` grok refuses every shell command.
+- **Worktree waves:** `of worktree land` moves the base, so a second wave in the same worktree lands. `of worktree remove` refuses to drop work that is not landed. After land, `of spec --verified-contract ID --run` runs in the field checkout; the packet `--verify-cmd` still runs in the worktree at collect. `of` in a child worktree finds the field through `OF_FIELD_HOME`.
+- **The report names the cause:** `of spawn` prints a line from the harness log, or the reason of an invalid residual. A child that is starting or finishing is no longer shown as dead.
+- **Removed WAL:** a field that committed before and has no `wal/` refuses writes at any rev, also a new sibling field. `OF_WAL_ADOPT_LIVE=1` stays the leader's way out.
+- **One verdict:** `of resume` and `of contrast` agree on `verified_internal` requirements. Each hint of `of resume` names flags that exist (`tests/test_hint_flags.py`).
+- **Renamed:** **Behavior change:** `over_budget` is `stuck` in `of status --json` and doctor, and its kind `unbounded` is `hung`. In `of resume --json`, `live_over_budget` is `live_hung`, and its target is `of stop --child-id ID`.
+- **Session detection:** the search for the session harness ends at the first process of another user, so it starts no `ps` on macOS.
+- **Docs and skill sync:** the skill, the child contract, the verb files and the docs were compared with the code. `CHILD.md` told the child to remove its own worktree; it now forbids that. The verb files teach `land` before `remove`, the close recheck, and the harness order.
+- **Tests that do not depend on machine load:** macOS inspects each new executable file on its first start, and under load that wait used up the 3 to 6 second timeouts under test. `write_stub` (`tests/_harness.py`) now links each fake harness CLI in those tests to one launcher that already started once.
+- **Proof:** `tests/test_supervision.py`; `tests/test_guarantees.py`; `tests/test_worktree_proof.py`; `tests/test_hint_flags.py`; `python3 scripts/run_tests.py` (2146 tests, 99 modules); `bash scripts/validate-skill.sh`; `python3 docs/audit/check-claims.py`; `python3 scripts/check_packaging_bump.py`; `python3 scripts/set_version.py --check`; `git diff --check`.
+- Packaging: VERSION 1.14.0; skill/alias previews, release installer pin and current docs in lockstep. Install-size budget 2,002,135 B (measured dest 2,001,935 B, ceiling 2,002,135 B, 73 files, cap 80).
+
 ## 1.13.3
 
 The capability docs and skill sync cut: it ships the 1.13.2 documentation corrections in the tag-pinned installer surface. No kernel code, verb, schema, or regime changes.

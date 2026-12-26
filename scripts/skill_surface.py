@@ -72,6 +72,8 @@ class SkillSurface:
         "pack": "pack",
         "spawn": "spawn",
         "pulse": "spawn",
+        "progress": "spawn",
+        "stop": "spawn",
         "collect": "collect",
         "integrate": "collect",
         "contrast": "collect",

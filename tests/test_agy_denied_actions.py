@@ -267,7 +267,7 @@ class AgyDeniedActionsSpawn(unittest.TestCase):
             """
         )
         spawned = self._spawn("conservative")
-        self.assertEqual(spawned.returncode, 0, spawned.stderr + spawned.stdout)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr + spawned.stdout)
         self.assertIn("denied_actions=command(npm test)", spawned.stdout)
         dest = self.tmp / ".orderfield/waves/001/residuals/a1.json"
         self.assertFalse(dest.is_file(), spawned.stdout)

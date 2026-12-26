@@ -284,7 +284,17 @@ class ContractSurface:
         named = ContractSurface.prefix_for(str(item.get("text") or ""))
         if named:
             return f"text cue {named}"
+        for prefix in ContractSurface.ID_PREFIXES:
+            if rid.startswith(prefix):
+                return f"id prefix {prefix[:-1]}"
         return "ContractSurface"
+
+    @staticmethod
+    def cannot_hide(item: dict[str, Any]) -> bool:
+        """``--surface internal`` is refused for this requirement."""
+        return ContractSurface.matches(str(item.get("text") or "")) or str(
+            item.get("id") or ""
+        ).startswith(ContractSurface.PREFIXES + ContractSurface.ID_PREFIXES)
 
 
 class PrimarySource:
@@ -888,6 +898,8 @@ def requirement_is_pair(item: dict[str, Any]) -> bool:
 
 
 def requirement_surface(item: dict[str, Any]) -> str:
+    # A stored internal CLI-/HTTP- id stays: an older kernel settled it. A new
+    # one is refused where it is set (``ContractSurface.cannot_hide``).
     text = str(item.get("text") or "")
     rid = str(item.get("id") or "")
     if ContractSurface.matches(text) or rid.startswith(ContractSurface.PREFIXES):
@@ -934,10 +946,8 @@ class RequirementSurface:
             die("of spec --surface expects contract or internal")
         rid = str(item.get("id") or "")
         old = requirement_surface(item)
-        probe = dict(item)
-        probe["surface"] = wanted
-        new = requirement_surface(probe)
-        if wanted == "internal" and new != "internal":
+        new = requirement_surface({**item, "surface": wanted})
+        if wanted == "internal" and ContractSurface.cannot_hide(item):
             die(
                 RequirementSurface.CANNOT_HIDE.format(
                     id=rid, cause=ContractSurface.hide_cause(item)
@@ -1821,30 +1831,31 @@ class OutsideVerifier:
         return out
 
     @staticmethod
-    def _product_paths(root: Path, checkout: Path | None = None) -> set[str]:
+    def _listed(tree: Path, *, loose: bool = False) -> set[str]:
+        """Tracked files of ``tree``, or its untracked, not ignored ones."""
         import subprocess
 
-        found: set[str] = set()
+        extra = ["--others", "--exclude-standard"] if loose else []
+        try:
+            proc = subprocess.run(
+                # -z: without it git quotes a name that is not ASCII.
+                ["git", "--no-optional-locks", "ls-files", "-z", *extra],
+                cwd=str(tree),
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return set()
+        if proc.returncode != 0:
+            return set()
+        names = proc.stdout.decode("utf-8", "surrogateescape").split("\0")
+        return {n for n in names if n and not n.startswith(".orderfield/")}
+
+    @staticmethod
+    def _product_paths(root: Path, checkout: Path | None = None) -> set[str]:
         tree = Path(checkout) if checkout is not None else Path(root)
-        for extra in ([], ["--others", "--exclude-standard"]):
-            try:
-                proc = subprocess.run(
-                    ["git", "--no-optional-locks", "ls-files", *extra],
-                    cwd=str(tree),
-                    capture_output=True,
-                    text=True,
-                    stdin=subprocess.DEVNULL,
-                    timeout=30,
-                )
-            except (OSError, subprocess.SubprocessError):
-                continue
-            if proc.returncode != 0:
-                continue
-            for line in proc.stdout.splitlines():
-                rel = line.strip().replace("\\", "/")
-                if rel and not rel.startswith(".orderfield/"):
-                    found.add(rel)
-        return found
+        return OutsideVerifier._listed(tree) | OutsideVerifier._listed(tree, loose=True)
 
     @staticmethod
     def _receipt_blob(root: Path, cite: str) -> tuple[str, str, dict[str, Any] | None]:
@@ -1951,9 +1962,9 @@ class OutsideVerifier:
         owners = [str(o) for o in (item.get("owned_by") or []) if str(o)]
         if not owners or owners == ["leader"]:
             return fallback
-        from of.pack import proof_checkout
+        from of.field import stamp_checkout
 
-        return proof_checkout(root, owners[0])
+        return stamp_checkout(root, owners[0])
 
     @staticmethod
     def refuse_run_binding(
@@ -2001,6 +2012,144 @@ class OutsideVerifier:
             word
             for word in re.findall(r"[a-z0-9]{4,}", str(text or "").lower())
             if word not in OutsideVerifier._SURFACE_STOP
+        }
+
+    CITE_FIELD_REFUSE = (
+        "{id}: {cite} is a field record or the brief, not a run of the surface. "
+        "Cite the log or receipt of the run, or use --run <cmd>"
+    )
+    CITE_ECHO_REFUSE = (
+        "{id}: {cite} holds only the text of the requirement, not a run of the "
+        "surface. Cite the log or receipt of the run, or use --run <cmd>"
+    )
+    CITE_EMPTY_REFUSE = "{id}: {cite} is empty; cite the output of the surface run"
+    CITE_TIE_REFUSE = (
+        "{id}: {cite} does not name this requirement (no {id}, no named path, "
+        "fewer than half of its words). Cite the run that exercised it, put {id} "
+        "in the log or its file name, or use --run <cmd>"
+    )
+    _CITE_READ_MAX = 4 * 1024 * 1024
+
+    @staticmethod
+    def cite_refusal(root: Path, item: dict[str, Any], cite: str) -> str | None:
+        """Why a ``--cite`` file cannot be the proof of this requirement.
+
+        A tie check, not a judgment of the content: the file must name the
+        requirement. A receipt speaks with its command and its output.
+        """
+        rid = str(item.get("id") or "")
+        rel = Path(cite)
+        path = Path(root) / rel
+        try:
+            with path.open("rb") as handle:
+                data = handle.read(OutsideVerifier._CITE_READ_MAX)
+        except OSError:
+            return None  # cite_file already refused what is not a file
+        text = data.decode("utf-8", "replace")
+        if rel.parts[:1] == (".orderfield",):
+            evidence = {"work", "deliverables", "residuals", "logs"}
+            if not evidence & set(rel.parts[1:-1]):
+                return OutsideVerifier.CITE_FIELD_REFUSE.format(id=rid, cite=cite)
+        spec = spec_path(root)
+        if spec.is_file() and text.strip() == read_spec_text(root).strip():
+            return OutsideVerifier.CITE_FIELD_REFUSE.format(id=rid, cite=cite)
+        if not data.strip():
+            return OutsideVerifier.CITE_EMPTY_REFUSE.format(id=rid, cite=cite)
+        if OutsideVerifier._suite_receipt(path):
+            return None
+        body = str(item.get("text") or "")
+        if text.split() == body.split():
+            return OutsideVerifier.CITE_ECHO_REFUSE.format(id=rid, cite=cite)
+        if OutsideVerifier.requirement_proof_kind(item) == "negative":
+            return None  # proved by a diff that does not name the forbidden path
+        command, output, _receipt = OutsideVerifier._receipt_blob(root, cite)
+        blob = f"{cite}\n{text}\n{command}\n{output}".lower()
+        if rid and rid.lower() in blob:
+            return None
+        named = [p.lower() for p in OutsideVerifier.mentioned_paths(body)]
+        if any(p in blob for p in named):
+            return None
+        words = OutsideVerifier._surface_words(body)
+        hits = sum(1 for word in words if word in blob)
+        if words and hits * 2 >= len(words):
+            return None
+        return OutsideVerifier.CITE_TIE_REFUSE.format(id=rid, cite=cite)
+
+    @staticmethod
+    def _suite_receipt(path: Path) -> bool:
+        """A well-formed receipt of a test or build run, as ``run_covers`` takes."""
+        from of.receipt import EvidenceReceipt
+
+        receipt = EvidenceReceipt.load_receipt(path)
+        if receipt is None or EvidenceReceipt.schema_errors(receipt):
+            return False
+        command = str(receipt.get("command") or "")
+        return bool(
+            EvidenceReceipt.TEST_RE.search(command)
+            or EvidenceReceipt.BUILD_RE.search(command)
+        )
+
+    _UNTRACKED_MAX = 500
+
+    @staticmethod
+    def product_state(
+        root: Path,
+        item: dict[str, Any],
+        tree: Path,
+        proved: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """The files that the children of this requirement own in ``tree``.
+
+        ``{paths, untracked, sha256}``, or None when nothing can be attributed
+        (leader-only, no owned path, no git listing). With ``proved`` the same
+        set is hashed again: a later packet or a file that a run left behind
+        is not a product change. Close compares the two, because a cited log
+        cannot run again.
+        """
+        import hashlib
+
+        from of.field import is_clutter
+        from of.pack import owns_paths_overlap, packet_owns_paths
+        from of.retain import EvidenceStore
+
+        if proved is not None:
+            owned = {str(p) for p in proved.get("paths") or []}
+        else:
+            rid = str(item.get("id") or "")
+            owned = {
+                str(path)
+                for child in OutsideVerifier._children(root)
+                if child["role"] not in OutsideVerifier.REVIEW
+                and rid in {str(r) for r in child["packet"].get("owns_requirements") or []}
+                for path in packet_owns_paths(child["packet"])
+            }
+        if not owned:
+            return None
+
+        def mine(listed: set[str]) -> set[str]:
+            return {r for r in listed if any(owns_paths_overlap(r, p) for p in owned)}
+
+        tracked = mine(OutsideVerifier._listed(tree))
+        if proved is not None:
+            loose = {str(p) for p in proved.get("untracked") or []}
+        else:
+            loose = {
+                rel for rel in mine(OutsideVerifier._listed(tree, loose=True))
+                if not is_clutter(rel)
+            }
+        if not tracked | loose or len(loose) > OutsideVerifier._UNTRACKED_MAX:
+            return None if proved is None else {**proved, "sha256": ""}
+        digest = hashlib.sha256()
+        for rel in sorted(tracked | loose):
+            try:
+                sha = EvidenceStore.digest((Path(tree) / rel).read_bytes())
+            except OSError:
+                sha = "unreadable"
+            digest.update(f"{rel}\0{sha}\n".encode("utf-8", "surrogateescape"))
+        return {
+            "paths": sorted(owned),
+            "untracked": sorted(loose),
+            "sha256": digest.hexdigest(),
         }
 
     @staticmethod

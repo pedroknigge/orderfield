@@ -95,6 +95,7 @@ from of.field import (
     require_nonsymlink_kernel_root,
     run_git,
     save_worktrees,
+    worktree_unlanded,
     set_field_home,
     skill_root,
     snapshot_session,
@@ -582,7 +583,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     # (repo_metrics pulls asyncio; model_catalog pulls its sheet).
     from of.regime import PlanCoverage, PlanDocSync, PlanIngress
     from of.doctor import DoctorSkew
-    from of_adapters import AdapterDetect, AdapterHints, DEFAULT_TRUST_PROFILE, HARNESS_PROMISES, HostMcp, KERNEL_VERIFIES, OperatorAction, SpawnAdapterMissing, TRUST_ENV, TRUST_PROFILES, WriteFloor, detect_adapters, pick_adapter, session_harness
+    from of_adapters import AdapterDetect, AdapterHints, DEFAULT_TRUST_PROFILE, HARNESS_PROMISES, HostMcp, KERNEL_VERIFIES, OperatorAction, SpawnAdapterMissing, TRUST_ENV, TRUST_PROFILES, WriteFloor, default_adapter, detect_adapters, session_harness
 
     from of.host_ram import AgentBand, HostRam
     from of.model_catalog import ModelCatalog
@@ -686,7 +687,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     wt_lines, wt_warn = DoctorSkew.worktrees(root) if has_order else ([], False)
     for line in wt_lines:
         print(line)
-    ob_lines, ob_warn = DoctorSkew.over_budget(root) if has_order else ([], False)
+    ob_lines, ob_warn = DoctorSkew.stuck(root) if has_order else ([], False)
     for line in ob_lines:
         print(line)
 
@@ -716,7 +717,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         failed = True
 
     session = session_harness()
-    picked = pick_adapter(None, None, session)
+    picked = default_adapter(session, detected)
     versions = _finish_adapter_probes(probe_state)
     print("adapters  (PATH is not auth, credentials, or session authority; not readiness)")
     for row in AdapterDetect.inventory(detected, picked):
@@ -1053,7 +1054,7 @@ def cmd_worktree_land(args: argparse.Namespace) -> None:
         print(f"worktree     {dest}")
         print(f"child_id     {child_id}")
         print("commits      0 (no new commits to land)")
-        records["trees"][child_id]["landed"] = True
+        records["trees"][child_id].update(landed=True, landed_head=wt_head)
         save_worktrees(root, records)
         return
 
@@ -1071,24 +1072,14 @@ def cmd_worktree_land(args: argparse.Namespace) -> None:
             )
         _land_kept(dest, child_id, detail)
 
-    records["trees"][child_id]["landed"] = True
-    records["trees"][child_id]["landed_at"] = utc_now()
+    # The next land of this worktree starts here, not at the first base.
+    records["trees"][child_id].update(
+        landed=True, landed_at=utc_now(), head=wt_head, landed_head=wt_head
+    )
     save_worktrees(root, records)
     print(f"landed       {dest}")
     print(f"child_id     {child_id}")
     print(f"commits      {len(rev_list)} landed into HEAD")
-
-
-def _worktree_unlanded(dest: Path, recorded: dict) -> bool:
-    """True when the worktree has commits or a dirty tree since it was added."""
-    status = (run_git(dest, "status", "--porcelain").stdout or "").strip()
-    base = str(recorded.get("head") or "")
-    wt_head = (run_git(dest, "rev-parse", "HEAD").stdout or "").strip()
-    has_commits = False
-    if base and base != "-" and wt_head:
-        revs = (run_git(dest, "rev-list", f"{base}..{wt_head}").stdout or "").strip()
-        has_commits = bool(revs)
-    return bool(status or has_commits)
 
 
 def cmd_worktree_remove(args: argparse.Namespace) -> None:
@@ -1119,14 +1110,10 @@ def cmd_worktree_remove(args: argparse.Namespace) -> None:
     else:
         dest = default_worktree_path(root, child_id)
     force = bool(getattr(args, "force", False))
-    # The recorded path is now bound to the leader-created worktree
-    # (_verified_worktree_dest), so `landed` can only affect this child's own
-    # worktree; honoring it keeps the normal land->remove flow working.
     unlanded = (
         dest.is_dir()
         and isinstance(recorded, dict)
-        and not recorded.get("landed")
-        and _worktree_unlanded(dest, recorded)
+        and worktree_unlanded(dest, recorded)
     )
     if not force and unlanded:
         die(
@@ -1367,14 +1354,13 @@ class InFlightSignal:
         }
         now = time.time()
         meta = SpawnRecord.load(root, pkt)
-        over = SpawnRecord.over_budget(
+        stuck = SpawnRecord.stuck(
             meta,
-            pkt,
             now=now,
             age_s=child_pulse_age(root, pkt, now),
         )
-        if over is not None:
-            row["over_budget"] = over["kind"]
+        if stuck is not None:
+            row["stuck"] = stuck["kind"]
         if (
             isinstance(meta, dict)
             and str(meta.get("outcome") or "") == SpawnRecord.QUOTA_EXHAUSTED
@@ -1388,9 +1374,9 @@ class InFlightSignal:
         pulse = str(row.get("pulse") or "")
         parked = str(row.get("parked_reason") or "")
         extra = ""
-        kind = str(row.get("over_budget") or "").strip()
+        kind = str(row.get("stuck") or "").strip()
         if kind:
-            extra = f"  over_budget={kind}"
+            extra = f"  stuck={kind}"
         outcome = str(row.get("outcome") or "").strip()
         if outcome:
             extra += f"  outcome={outcome}"
@@ -1681,7 +1667,7 @@ class ActivityReport:
       children. A dead-man signal, not process health. Default silence
       threshold is PULSE_QUIET_SECONDS (the same 300s pulse edge).
     - budget: packet ``budget.seconds`` against the spawn clock for the
-      soonest in-flight child. A declared deadline, not supervision.
+      soonest in-flight child. The leader's estimate; it stops nothing.
 
     Read-only. No second ledger, no daemon, no invented denominator.
     """
@@ -1896,11 +1882,14 @@ class ActivityReport:
             total_s = budget["budget_s"]
             left = budget["left_s"]
             if budget["over"]:
-                text = f"{fmt_age(used)} used of {fmt_age(total_s)} · over budget"
+                text = (
+                    f"{fmt_age(used)} elapsed · past its {fmt_age(total_s)} "
+                    "estimate (not a limit)"
+                )
             else:
                 text = (
-                    f"{fmt_age(used)} used of {fmt_age(total_s)} · "
-                    f"{fmt_age(left)} left"
+                    f"{fmt_age(used)} elapsed of an estimated "
+                    f"{fmt_age(total_s)} · {fmt_age(left)} left"
                 )
             if budget["in_flight"] > 1:
                 text = f"soonest {budget['child_id']}: {text}"
@@ -2210,8 +2199,8 @@ class StatusReport:
                     if str(item).strip()
                 ],
                 **(
-                    {"over_budget": str(row.get("over_budget"))}
-                    if str(row.get("over_budget") or "").strip()
+                    {"stuck": str(row.get("stuck"))}
+                    if str(row.get("stuck") or "").strip()
                     else {}
                 ),
                 **(
@@ -2801,10 +2790,10 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 
 def cmd_detect(args: argparse.Namespace) -> None:
-    from of_adapters import AdapterDetect, detect_adapters, pick_adapter, session_harness
+    from of_adapters import AdapterDetect, default_adapter, detect_adapters, session_harness
     detected = detect_adapters()
     session = session_harness()
-    picked = pick_adapter(None, session=session)
+    picked = default_adapter(session, detected)
     for line in AdapterDetect.detect_lines(
         AdapterDetect.inventory(detected, picked), session=session
     ):
@@ -2877,7 +2866,7 @@ class ProtocolCompiler:
 
     HINTS: dict[str, str] = {
         "pack": (
-            "1 phase at a time; exclusive --owns-paths + --owns-requirements per child. "
+            "1 phase at a time; exclusive --owns-path + --owns-requirement per child. "
             "Optional --verify-cmd '<cmd>' --verify-timeout N for kernel-attested receipt "
             "(--verify-req ID names the owned IDs it proves). "
             "Pin shared interfaces with of patch --pin-contract <path>"
@@ -2888,7 +2877,7 @@ class ProtocolCompiler:
         ),
         "collect": (
             "run of collect (add --revert-out-of-scope to quarantine/revert rogue edits); "
-            "packet --verify-cmd runs automatically at collect"
+            "it runs the verify command of the packet (of pack --verify-cmd)"
         ),
         CollectReady.ACTION: (
             "run of integrate --wave N; inspect wants_to_change and ObservationPack handles; "
@@ -2902,7 +2891,8 @@ class ProtocolCompiler:
             "of contrast -> of spec --verified-contract -> of close"
         ),
         EscalateUnblock.ACTION: (
-            "escalate_up blocked spawn: patch ORDER (of patch --constraints/--done-when/--phase) "
+            "escalate_up blocked spawn: patch ORDER (of patch --constraints-add / "
+            "--constraints-rm / --done-when / --mission, or of phase) "
             "so rev > spawn_blocked_at_rev, then run of next-wave"
         ),
         PACKET_REV_STALE_ACTION: (
@@ -2974,6 +2964,10 @@ class NextPlan:
     CLOSE_UNPROVEN = "close-unproven"
     REPAIR = "repair"
     HOLD_GENERIC = "continue existing packets; do not repack"
+    ENDED_DETAIL = (
+        "the child ended with no residual. Read its log (of progress names the "
+        "outcome), correct the cause, then of spawn the same packet"
+    )
     # Waiting children, most urgent first. DEAD/OVER/escalate keep their
     # named classes (DeadStartedOnly / LiveQuietStuck / EscalateUnblock).
     HOLD_WAIT = (
@@ -2999,6 +2993,21 @@ class NextPlan:
         "handoff": ChildState.EXPIRED,
     }
 
+    UNNAMED_DETAIL = (
+        "No harness is named, so of spawn refuses: ask the user, then "
+        "of patch --harness NAME or add --adapter NAME"
+    )
+
+    @staticmethod
+    def harness_named(order: dict[str, Any]) -> bool:
+        """Whether ``of spawn`` without --adapter would launch something."""
+        if order.get("harness"):
+            return True  # of patch --harness takes only a known adapter
+        from of_adapters import detect_adapters, named_adapter
+
+        named = named_adapter(None, order.get("harness"))
+        return named is not None or not any(detect_adapters().values())
+
     @staticmethod
     def child_argv(row: dict[str, Any], fa: list[str]) -> list[str]:
         state = row["state"]
@@ -3010,6 +3019,8 @@ class NextPlan:
         if state == ChildState.DEAD:
             return ["of", *fa, "spawn", "--packet", pkt, "--force-spawn",
                     "--reason", "started-only pid gone"]
+        if state == ChildState.HUNG:
+            return ["of", *fa, "stop", "--child-id", row["child_id"]]
         if state == ChildState.EXPIRED:
             return ["of", *fa, "handoff", "--packet", pkt]
         if state == ChildState.INVALID:
@@ -3196,8 +3207,8 @@ class NextPlan:
             elif state.get("spawn_blocked"):
                 reason = "escalate_in_flight"
                 lines = EscalateUnblock.next_lines(root, state, flying)
-            elif ChildState.OVER in states:
-                reason, lines = ChildState.OVER, LiveQuietStuck.next_lines()
+            elif ChildState.HUNG in states:
+                reason, lines = ChildState.HUNG, LiveQuietStuck.next_lines()
             else:
                 consent = str(order.get("evaluator_consent") or "").strip().lower()
                 has_review = any(
@@ -3236,6 +3247,10 @@ class NextPlan:
                         lines = QuotaExhausted.next_lines()
         if lines is None:
             lines = resume_next_lines(action, root=root, flying=flying, state=state)
+        if action == "spawn" and reason == ChildState.ENDED:
+            lines = ["SPAWN", NextPlan.ENDED_DETAIL]
+        if action == "spawn" and not NextPlan.harness_named(order):
+            lines = [lines[0], f"{lines[1]}. {NextPlan.UNNAMED_DETAIL}"]
         if action == PACKET_REV_STALE_ACTION:
             # No waiting row: the stale packets that keep recompute refused.
             stale = set(stale_packet_ids(packets, order))

@@ -625,7 +625,7 @@ class ReviewWitnessClose(unittest.TestCase):
             with self.subTest(diagnostic=diagnostic):
                 worker = f"from pathlib import Path\nPath({str(residual)!r}).write_bytes({content!r})"
                 launched = self._spawn_review("adv1", worker)
-                self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
+                self.assertEqual(launched.returncode, 1, launched.stdout + launched.stderr)
                 self.assertIn("outcome=residual_invalid", launched.stdout)
                 meta = load_json(of.SpawnRecord.path(self.tmp, packet))
                 self.assertEqual(meta["outcome"], "residual_invalid")
@@ -731,7 +731,7 @@ class ReviewWitnessClose(unittest.TestCase):
         original = residual.read_bytes()
         self.assertTrue(snapshot["completed"])
         self.app.write_text("input for retry\n")
-        timeout = self._spawn_review("ver1", "import time\ntime.sleep(30)")
+        timeout = self._spawn_review("ver1", "import time\ntime.sleep(30)", "--timeout", "3")
         self.assertNotEqual(timeout.returncode, 0)
         self.assertEqual(load_json(record)["outcome"], "timeout", timeout.stdout + timeout.stderr)
         self.assertEqual(residual.read_bytes(), original)
@@ -745,7 +745,7 @@ class ReviewWitnessClose(unittest.TestCase):
     def test_launch_error_keeps_input_of_previous_incomplete_review(self) -> None:
         write_bound_residual(self.tmp, "ver1", evidence="noted: reviewed the input bytes of app.py")
         residual, publish = self._prepare_review("ver1")
-        timeout = self._spawn_review("ver1", publish + "import time\ntime.sleep(30)")
+        timeout = self._spawn_review("ver1", publish + "import time\ntime.sleep(30)", "--timeout", "3")
         self.assertNotEqual(timeout.returncode, 0)
         packet = packet_path(self.tmp, "ver1")
         record = of.SpawnRecord.path(self.tmp, load_json(packet))

@@ -215,10 +215,32 @@ class DiscoveryReplay:
 
     @staticmethod
     def _green(root: Path) -> set[str]:
+        """Same answer as contrast: a bound check, or a close-ok status that
+        needs no check file (internal surface, primary source)."""
+        settled = DiscoveryReplay._settled_without_check(root)
         return {
             rid
             for rid in DiscoveryReplay._active_ids(root)
-            if DiscoveryReplay.externally_green(root, rid)
+            if rid in settled or DiscoveryReplay.externally_green(root, rid)
+        }
+
+    @staticmethod
+    def _settled_without_check(root: Path) -> set[str]:
+        from of.spec import REQ_CONTRACT_VERIFIED, requirement_close_ok
+        from of.wal import committed_bytes
+
+        raw = committed_bytes(root, "REQUIREMENTS.json")
+        try:
+            doc = json.loads(raw) if raw is not None else {}
+        except ValueError:
+            return set()
+        rows = doc.get("requirements") if isinstance(doc, dict) else None
+        return {
+            str(item.get("id") or "").strip()
+            for item in (rows if isinstance(rows, list) else [])
+            if isinstance(item, dict)
+            and str(item.get("status") or "") not in REQ_CONTRACT_VERIFIED
+            and requirement_close_ok(item)
         }
 
     @staticmethod

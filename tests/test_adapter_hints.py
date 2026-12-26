@@ -508,7 +508,7 @@ class AdapterHintsArgv(unittest.TestCase):
         }
         argv = self.argv("codex", packet)
         self.assertEqual(argv[argv.index("--model") + 1], "gpt-5.4")
-        self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        self.assertNotIn("--sandbox", argv)
         self.assertIn("--approve-for-me", argv)
         self.assertIn("--output-schema", argv)
         self.assertLess(argv.index("--model"), argv.index("PROMPT"))
@@ -552,7 +552,7 @@ class AgyEffortArgv(unittest.TestCase):
         argv = self.argv(packet)
         self.assertEqual(argv[argv.index("--model") + 1], "gemini-3.8-flash")
         self.assertEqual(argv[argv.index("--effort") + 1], "medium")
-        self.assertEqual(argv[argv.index("--print-timeout") + 1], "55m")
+        self.assertEqual(argv[argv.index("--print-timeout") + 1], "0s")
         self.assertLess(argv.index("--effort"), argv.index("-p"))
         self.assertLess(argv.index("--print-timeout"), argv.index("-p"))
 
@@ -564,6 +564,13 @@ class AgyEffortArgv(unittest.TestCase):
         }
         argv = self.argv(packet)
         self.assertEqual(argv[argv.index("--effort") + 1], "high")
+        self.assertEqual(argv[argv.index("--print-timeout") + 1], "0s")
+
+    def test_print_timeout_follows_only_an_explicit_limit(self) -> None:
+        argv = of.build_spawn_argv(
+            "agy", "PROMPT", {"child_id": "c1", "budget": {"seconds": 600}},
+            Path("/tmp/of-residual.json"), dry_run=True, timeout_s=90,
+        )
         self.assertEqual(argv[argv.index("--print-timeout") + 1], "1m30s")
 
     def test_unknown_effort_dies_before_spawn(self) -> None:
@@ -613,7 +620,7 @@ class AgyEffortArgv(unittest.TestCase):
         argv = self.argv(owned)
         self.assertEqual(argv[argv.index("--model") + 1], "gemini-4-neon-xhigh")
         self.assertNotIn("--effort", argv)
-        self.assertEqual(argv[argv.index("--print-timeout") + 1], "10m")
+        self.assertEqual(argv[argv.index("--print-timeout") + 1], "0s")
         agreed = {
             "child_id": "c1",
             "budget": {"seconds": 60},

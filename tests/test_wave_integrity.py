@@ -460,7 +460,7 @@ class ScopeWriteGate(unittest.TestCase):
     def test_explorer_product_write_is_invalid(self) -> None:
         field = Field(self, git=True)
         field.pack("e1")
-        field.ok("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/e1.json"),
+        field.of("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/e1.json"),
                  OF_AGENT=str(field.agent), FAKE_MODE="a.txt=explorer edit")
         r = field.of("collect")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
@@ -470,7 +470,7 @@ class ScopeWriteGate(unittest.TestCase):
     def test_implementer_outside_owns_paths_is_invalid(self) -> None:
         field = Field(self, git=True)
         field.pack("i1", "implementer", "src/app.py")
-        field.ok("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/i1.json"),
+        field.of("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/i1.json"),
                  OF_AGENT=str(field.agent), FAKE_MODE="src/app.py=print(2),README.md=hijack")
         r = field.of("collect")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
@@ -531,7 +531,7 @@ class ScopeWriteGate(unittest.TestCase):
         field.pack("ia", "implementer", "src/app.py")
         field.ok("pack", "--slice", "slice ib", "--role", "implementer",
                  "--child-id", "ib", "--owns-path", "a.txt", "--force")
-        field.ok("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/ib.json"),
+        field.of("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/ib.json"),
                  OF_AGENT=str(field.agent), FAKE_MODE="a.txt=b,src/app.py=print(9)")
         field.ok("spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/ia.json"),
                  OF_AGENT=str(field.agent), FAKE_MODE="src/app.py=print(2)")
@@ -554,11 +554,13 @@ class ScopeWriteGate(unittest.TestCase):
 # "field:rel=text" commits in the field checkout during the same flight.
 WT_AGENT = r'''#!{python}
 import hashlib, json, os, pathlib, subprocess
-root = pathlib.Path.cwd()
+# The child starts in its worktree; the field stays in the main checkout.
+root = pathlib.Path(os.environ["OF_FIELD_HOME"]).parent
 kid = os.environ["OF_CHILD"]
 pkt = json.loads((root / ".orderfield/waves/001/packets" / (kid + ".json")).read_text())
 records = json.loads((root / ".orderfield/work/worktrees.json").read_text())
 wt = pathlib.Path(records["trees"][kid]["path"])
+assert pathlib.Path.cwd().samefile(wt), "child must start in its worktree"
 
 def git(cwd, *args):
     subprocess.check_call(
@@ -648,7 +650,7 @@ class ScopeWriteWorktree(unittest.TestCase):
 
     def test_worktree_write_outside_owns_paths_is_invalid(self) -> None:
         field = self.field()
-        field.ok(
+        field.of(
             "spawn", "--adapter", "generic", "--packet", str(WAVE / "packets/i1.json"),
             OF_AGENT=str(field.agent),
             FAKE_MODE="wt:src/app.py=print(2),wt:README.md=hijack",

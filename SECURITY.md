@@ -28,7 +28,7 @@ These are not security reports. Do not file them here.
 - A disobedient child or leader writing product files without `of` — protocol, not a jail
 - Harness bugs in claude / codex / cursor / grok / agy / orca / qwen / generic `OF_AGENT`
 - PATH present ≠ login (`of detect` / `of doctor`)
-- Reserved accounting (`RUNTIME_OWNERSHIP`, `budget.tokens`)
+- Paid-usage accounting (tokens or money); the kernel does not measure it
 - Child did not finish, SPEC incomplete, product tests red, “user is stuck”
 - CPython stdlib or GitHub Actions CVEs without a kernel-specific exploit path
 

@@ -6,7 +6,7 @@ Hosts load [SKILL.md](../SKILL.md) only; card: [leader-card.md](leader-card.md) 
 |---|---|
 | resume, status, init, new, spec, doctor, fields, handoff, learn, gc, migrate, worktree, checkpoint, validate, models, eval | [resume.md](verbs/resume.md) |
 | pack | [pack.md](verbs/pack.md) |
-| spawn, pulse | [spawn.md](verbs/spawn.md) |
+| spawn, progress, stop, pulse | [spawn.md](verbs/spawn.md) |
 | collect, integrate, contrast, patch, phase, next-wave | [collect.md](verbs/collect.md) |
 | close, close --checklist, issue | [close.md](verbs/close.md) |
 | flags / where things live / 0.10.0–0.9.1 cuts | [reference.md](verbs/reference.md) |

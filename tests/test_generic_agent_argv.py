@@ -171,7 +171,7 @@ class GenericAgentSpawn(unittest.TestCase):
             self.packet,
             extra_env={"OF_AGENT": agent},
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
         landed = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(landed[landed.index("--add-dir") + 1], str(spaced))
         self.assertIn(str(spaced), landed)

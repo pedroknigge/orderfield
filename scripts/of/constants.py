@@ -9,6 +9,7 @@ from __future__ import annotations
 PHASES = ["explore", "cut", "build", "verify", "deliver"]
 ROLES = ["explorer", "implementer", "adversary", "synthesizer", "verifier"]
 PULSE_STALE_MINUTES = 30.0
+PULSE_QUIET_SECONDS = 300
 PACK_DEFAULT_SECONDS = 600
 ISSUE_LABELS = ("bug", "enhancement")
 

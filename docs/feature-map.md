@@ -14,6 +14,11 @@ One row per user-facing feature. The rows are the README command table, plus Fie
 | Doctor | `of doctor` | `tests/test_kernel_cli.py`; `verify-of doctor` |
 | Pack | `of pack` | `tests/test_kernel_pack.py`; `verify-of pack-wave` |
 | Spawn | `of spawn` | `tests/test_spawn_trust.py` |
+| Supervision by signs of life | `of spawn` | `tests/test_supervision.py` |
+| Live requirement progress | `of progress` | `tests/test_supervision.py` |
+| Stop one child | `of stop` | `tests/test_supervision.py` |
+| Worktree for every adapter | `of spawn` | `tests/test_guarantees.py`; `tests/test_worktree_proof.py` |
+| Close runs the proof again | `of close` | `tests/test_guarantees.py` |
 | Quota hold | `of status` | `tests/test_spawn_trust.py` |
 | Collect | `of collect` | `tests/test_kernel_pack.py`; `tests/test_wave_integrity.py`; `verify-of collect-wave` |
 | Integrate | `of integrate` | `tests/test_kernel_regime.py` |

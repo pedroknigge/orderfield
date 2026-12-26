@@ -78,6 +78,8 @@ _LAZY_HANDLERS = {
     "cmd_spec_diff": "of.cli.spec_cmd",
     "cmd_issue": "of.cli.issue_cmd",
     "cmd_eval": "of.cli.eval_cmd",
+    "cmd_progress": "of.cli.progress_cmd",
+    "cmd_stop": "of.cli.progress_cmd",
 }
 for _handler_name, _handler_module in _LAZY_HANDLERS.items():
     globals()[_handler_name] = _lazy_handler(_handler_module, _handler_name)
@@ -111,6 +113,7 @@ _REEXPORT_OWNERS = (
     "of.cli.spec_cmd",
     "of.cli.issue_cmd",
     "of.cli.eval_cmd",
+    "of.cli.progress_cmd",
     "of.field",
     "of.events",
     "of_adapters",
@@ -120,6 +123,7 @@ _REEXPORT_OWNERS = (
 
 _SUBMODULES = {
     "ops", "spec_cmd", "field_cmd", "init_cmd", "wave", "issue_cmd", "eval_cmd",
+    "progress_cmd",
 }
 
 
@@ -342,6 +346,39 @@ _COMMANDS: dict[str, dict] = {
               help=f"minutes without newer activity evidence before STALE (default {PULSE_STALE_MINUTES:g})"),
         ],
     ),
+    "progress": dict(
+        func=cmd_progress,
+        help="live state of every requirement and child; --follow until the leader has work",
+        description=(
+            "Read-only. One row per binding requirement (verified, in progress, "
+            "needs proof, unassigned, needs attention) and one per child of the "
+            "live wave (running, quiet, hung, reported). --follow has no time "
+            "limit: it prints each change and ends when every child ended, or "
+            "at once when one needs the leader (exit 2). It is not a daemon."
+        ),
+        args=[
+            A("--json", dest="progress_json", action="store_true",
+              help="print one JSON snapshot on stdout"),
+            A("--follow", action="store_true",
+              help="print changes until every child ends; exit 2 when one needs the leader"),
+            A("--until-change", action="store_true",
+              help="like --follow, but end as soon as one child ends"),
+        ],
+    ),
+    "stop": dict(
+        func=cmd_stop,
+        help="end one spawned child by its spawn record (never a name pattern)",
+        description=(
+            "Signals only the process group that the spawn record proves is "
+            "this child (pid, start time, host): SIGTERM, then SIGKILL. The "
+            "packet stays packed. Use it, not pkill."
+        ),
+        args=[
+            A("--child-id", required=True),
+            A("--reason", help="stored on the spawn record"),
+            A("--wave", type=int),
+        ],
+    ),
     "checkpoint": dict(
         func=cmd_checkpoint,
         help="optional one-screen leader continuation summary",
@@ -517,7 +554,8 @@ _COMMANDS: dict[str, dict] = {
             A("--requires-tool", action="append",
               help=f"tool the slice needs; spawn refuses adapters without it {KNOWN_TOOLS}"),
             A("--seconds", type=int, default=PACK_DEFAULT_SECONDS,
-              help="wall-clock spawn kill in seconds (not tokens; default 600)"),
+              help="wall-clock estimate in seconds for of status (not tokens, "
+                   "not a limit; default 600)"),
             A("--owns-requirement", action="append",
               help="binding requirement id this packet owns (repeatable)"),
             A("--owns-path", action="append",
@@ -584,7 +622,11 @@ _COMMANDS: dict[str, dict] = {
             A("--force-tool", action="store_true",
               help="acknowledge and bypass a requires_tool capability mismatch"),
             A("--timeout", type=int, default=None,
-              help="must match packet budget.seconds or be omitted (packet is the clock)"),
+              help="hard limit in seconds; omit it to let the child run while it "
+                   "shows signs of life"),
+            A("--hang-seconds", type=int, default=None,
+              help="stop the child after this long with no output, scratch write "
+                   "or CPU (default 1800, OF_HANG_SECONDS; 0 only reports)"),
         ],
     ),
     "collect": dict(
@@ -703,7 +745,8 @@ _COMMANDS: dict[str, dict] = {
                    "(surface-run log or evidence receipt); its sha is bound into CLOSE.json"),
             A("--run", dest="run_cmd", default="",
               help="with --verified-contract: execute command, emit a kernel-attested "
-                   "receipt, and bind it as --cite"),
+                   "receipt, and bind it as --cite; of close runs it again, so it must "
+                   "work more than once"),
             A("--timeout", dest="run_timeout", type=int, default=None,
               help="with --run: seconds before the command is exit 124 (default 120)"),
             A("--both-sides", action="store_true",
@@ -801,6 +844,8 @@ LIFECYCLE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "unpack",
             "render",
             "spawn",
+            "progress",
+            "stop",
             "wave",
             "pulse",
             "collect",

@@ -750,7 +750,7 @@ class HotPathCutTests(unittest.TestCase):
         self.assertIn("of resume --json", text)
         self.assertIn("3/8 verified · 2 in flight · 2 unowned · 1 failed", text)
         self.assertIn("last evidence 40s ago", text)
-        self.assertIn("soonest c01: 7m00s used of 20m00s · 13m00s left", text)
+        self.assertIn("soonest c01: 7m00s elapsed of an estimated 20m00s · 13m00s left", text)
         self.assertIn(ops_mod.InFlightSignal.speak_line(key_width=14), text)
 
     def test_resume_text_is_compact_at_scale_and_json_keeps_detail(self) -> None:

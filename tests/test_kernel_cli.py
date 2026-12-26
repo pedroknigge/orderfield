@@ -906,7 +906,7 @@ class ArgvAndLogRedaction(unittest.TestCase):
             text=True,
             env=env,
         )
-        self.assertEqual(spawned.returncode, 0, spawned.stderr)
+        self.assertEqual(spawned.returncode, 1, spawned.stderr)
         log = (tmp / ".orderfield" / "waves" / "001" / "logs" / "r1.log").read_text(
             encoding="utf-8"
         )
@@ -980,7 +980,7 @@ class AdapterDetectCli(unittest.TestCase):
         self.assertIn("missing:", out)
         self.assertIn("honesty: PATH≠auth (Partial)", out)
         self.assertIn("session:", out)
-        self.assertIn("default: claude", out)
+        self.assertRegex(out, r"default: (claude|none \(of spawn --adapter <name>)")
         self.assertNotIn("auth=ok", out)
         self.assertNotIn("auth=verified", out)
         self.assertNotIn("ready=ok", out)
@@ -2298,7 +2298,7 @@ class DoctorWorktreeLeftover(unittest.TestCase):
         self.assertNotIn("orchestration", emit)
 
 
-class DoctorOverBudgetSpawn(unittest.TestCase):
+class DoctorStuckSpawn(unittest.TestCase):
     """#213: doctor WARNs over-budget open spawn. Not a supervisor."""
 
     def setUp(self) -> None:
@@ -2344,13 +2344,13 @@ class DoctorOverBudgetSpawn(unittest.TestCase):
         )
         self.assertEqual(packed.returncode, 0, packed.stderr)
         self._plant("late")
-        lines, warn = of.DoctorSkew.over_budget(self.tmp)
+        lines, warn = of.DoctorSkew.stuck(self.tmp)
         self.assertTrue(warn)
         joined = "\n".join(lines)
-        self.assertIn(of.SpawnRecord.OVER_BUDGET, joined)
+        self.assertIn(of.SpawnRecord.STUCK, joined)
         self.assertIn(of.SpawnRecord.DEAD_WITHOUT_METADATA, joined)
         self.assertIn("pid=none", joined)
-        self.assertIn(of.DoctorSkew.OVER_NOTE, joined)
+        self.assertIn(of.DoctorSkew.STUCK_NOTE, joined)
         r = self._doctor()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("doctor        WARN", r.stdout)
@@ -2358,7 +2358,7 @@ class DoctorOverBudgetSpawn(unittest.TestCase):
         self.assertIn("not a supervisor", r.stdout)
         self.assertNotIn("doctor        FAIL", r.stdout)
 
-    def test_doctor_names_unbounded_live_pid(self) -> None:
+    def test_doctor_names_hung_live_pid(self) -> None:
         init = run_of(self.tmp, "init", "--mission", "m", "--phase", "explore")
         self.assertEqual(init.returncode, 0, init.stderr)
         packed = run_of(
@@ -2375,17 +2375,17 @@ class DoctorOverBudgetSpawn(unittest.TestCase):
         )
         self.assertEqual(packed.returncode, 0, packed.stderr)
         self._plant("late", pid=os.getpid())
-        lines, warn = of.DoctorSkew.over_budget(self.tmp)
+        lines, warn = of.DoctorSkew.stuck(self.tmp)
         self.assertTrue(warn)
         joined = "\n".join(lines)
-        self.assertIn(of.SpawnRecord.UNBOUNDED, joined)
+        self.assertIn(of.SpawnRecord.HUNG, joined)
         self.assertIn(f"pid={os.getpid()}", joined)
         r = self._doctor()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("doctor        WARN", r.stdout)
-        self.assertIn(of.SpawnRecord.UNBOUNDED, r.stdout)
+        self.assertIn(of.SpawnRecord.HUNG, r.stdout)
 
-    def test_settled_spawn_is_not_over_budget(self) -> None:
+    def test_settled_spawn_is_not_stuck(self) -> None:
         init = run_of(self.tmp, "init", "--mission", "m", "--phase", "explore")
         self.assertEqual(init.returncode, 0, init.stderr)
         packed = run_of(
@@ -2406,25 +2406,25 @@ class DoctorOverBudgetSpawn(unittest.TestCase):
             outcome="ok",
             ended_at="2018-01-01T00:02:00Z",
         )
-        lines, warn = of.DoctorSkew.over_budget(self.tmp)
+        lines, warn = of.DoctorSkew.stuck(self.tmp)
         self.assertFalse(warn)
         self.assertEqual(lines, [])
 
     def test_doctor_does_not_kill_or_watch(self) -> None:
         import inspect
 
-        body = inspect.getsource(of.DoctorSkew.over_budget)
-        self.assertIn("SpawnRecord.over_budget", body)
+        body = inspect.getsource(of.DoctorSkew.stuck)
+        self.assertIn("SpawnRecord.stuck", body)
         self.assertNotIn("SIGKILL", body)
         self.assertNotIn("terminate", body)
         self.assertNotIn("watchdog", body.casefold())
-        spawn = inspect.getsource(of.SpawnRecord.over_budget)
+        spawn = inspect.getsource(of.SpawnRecord.stuck)
         self.assertIn("Signal", spawn)
         self.assertNotIn("SIGKILL", spawn)
         self.assertNotIn("os.killpg", spawn)
 
-    def test_doctor_names_idle_forever_within_budget(self) -> None:
-        """#256: live + pulse-stale age WARNs unbounded inside a large budget."""
+    def test_doctor_names_hung_within_the_estimate(self) -> None:
+        """#256: a live, silent child WARNs hung inside a large estimate."""
         init = run_of(self.tmp, "init", "--mission", "m", "--phase", "explore")
         self.assertEqual(init.returncode, 0, init.stderr)
         packed = run_of(
@@ -2444,15 +2444,15 @@ class DoctorOverBudgetSpawn(unittest.TestCase):
             "%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 31 * 60)
         )
         self._plant("hung", pid=os.getpid(), started_at=started)
-        lines, warn = of.DoctorSkew.over_budget(self.tmp)
+        lines, warn = of.DoctorSkew.stuck(self.tmp)
         self.assertTrue(warn)
         joined = "\n".join(lines)
-        self.assertIn(of.SpawnRecord.UNBOUNDED, joined)
+        self.assertIn(of.SpawnRecord.HUNG, joined)
         self.assertIn(f"pid={os.getpid()}", joined)
         r = self._doctor()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("doctor        WARN", r.stdout)
-        self.assertIn(of.SpawnRecord.UNBOUNDED, r.stdout)
+        self.assertIn(of.SpawnRecord.HUNG, r.stdout)
         self.assertIn("not a supervisor", r.stdout)
         self.assertNotIn("doctor        FAIL", r.stdout)
 

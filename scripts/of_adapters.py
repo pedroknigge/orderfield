@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import tempfile
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -213,8 +214,10 @@ _TRUST_FLAGS: dict[str, dict[str, list[str]]] = {
         # through automatic review under the workspace-write sandbox, so a
         # conserved user/project approval policy cannot decline a headless
         # residual write (0.174+ honors configured approvals).
-        "auto-edit": ["--sandbox", "workspace-write", "--approve-for-me"],
-        "auto": ["--sandbox", "workspace-write", "--approve-for-me"],
+        # It selects that sandbox itself: codex 0.180 exits 2 when --sandbox
+        # stands beside it.
+        "auto-edit": ["--approve-for-me"],
+        "auto": ["--approve-for-me"],
     },
     "cursor": {
         "plan": ["--mode", "plan"],
@@ -231,12 +234,13 @@ _TRUST_FLAGS: dict[str, dict[str, list[str]]] = {
     "grok": {
         # Documented --permission-mode values (grok 2.0.21):
         # default|acceptEdits|auto|dontAsk|bypassPermissions|plan.
-        # Conservative is explicit default; auto mirrors Claude acceptEdits
-        # (never --always-approve, which is yolo only).
+        # Conservative is explicit default. acceptEdits refuses every shell
+        # command in a headless run; auto lets grok review each one. Neither
+        # is --always-approve, which is yolo only.
         "conservative": ["--permission-mode", "default"],
         "plan": ["--sandbox", "read-only", "--permission-mode", "plan"],
         "auto-edit": ["--permission-mode", "acceptEdits"],
-        "auto": ["--permission-mode", "acceptEdits"],
+        "auto": ["--permission-mode", "auto"],
     },
     # Qwen-owned --approval-mode. Always passed (even conservative) so a user
     # setting such as tools.approvalMode=yolo cannot silently escalate.
@@ -738,8 +742,10 @@ class SensorTrust:
             rules.append(f"Bash({cmd})")
             rules.append(f"Bash({cmd} *)")
         for glob in writes:
-            rules.append(f"Edit(./{glob})")
-            rules.append(f"Write(./{glob})")
+            # Claude rule paths: ./ is the cwd, // is the filesystem root.
+            ref = f"/{glob}" if glob.startswith("/") else f"./{glob}"
+            rules.append(f"Edit({ref})")
+            rules.append(f"Write({ref})")
         return ",".join(rules)
 
     @staticmethod
@@ -758,8 +764,9 @@ class SensorTrust:
         for glob in writes:
             text = str(glob or "").strip()
             if text:
-                allowed.append(f"Edit(./{text})")
-                allowed.append(f"Write(./{text})")
+                ref = text if text.startswith("/") else f"./{text}"
+                allowed.append(f"Edit({ref})")
+                allowed.append(f"Write({ref})")
         denied = [*SensorTrust.GROK_SHELL_DENY, "WebFetch", "MCPTool"]
         return allowed, denied
 
@@ -806,10 +813,20 @@ class SensorTrust:
         profile: str | None,
         packet: Any,
         writes: list[str] | None = None,
+        outside: Path | None = None,
     ) -> list[dict[str, str]]:
-        """Ordered V2 permission rules; later matches win over base allow."""
+        """Ordered V2 permission rules; later matches win over base allow.
+
+        ``outside`` is the field home of a child that runs in a recorded
+        worktree: headless runs cannot answer the external_directory ask."""
         pkt = packet if isinstance(packet, dict) else {}
         rules: list[dict[str, str]] = []
+        if outside is not None:
+            rules.append({
+                "action": "external_directory",
+                "resource": f"{outside.resolve()}/*",
+                "effect": "allow",
+            })
         if SensorTrust.applies("opencode", profile, packet):
             globs = SensorTrust.write_globs(packet) if writes is None else writes
             rules.append({"action": "edit", "resource": "*", "effect": "deny"})
@@ -892,10 +909,11 @@ class SensorTrust:
         writes: list[str] | None = None,
         *,
         existing: str | None = None,
+        outside: Path | None = None,
     ) -> dict[str, str | None]:
         if adapter != "opencode":
             return {}
-        rules = SensorTrust.opencode_rules(profile, packet, writes)
+        rules = SensorTrust.opencode_rules(profile, packet, writes, outside)
         raw = os.environ.get(SensorTrust.OPENCODE_ENV) if existing is None else existing
         action, value = SensorTrust._opencode_plan(raw, rules)
         if action == "set":
@@ -1387,7 +1405,7 @@ def _env_marks_session(env: dict[str, str], key: str) -> bool:
 
 
 def session_harness_from(
-    comms: list[str], env: dict[str, str] | None = None
+    comms: Iterable[str], env: dict[str, str] | None = None
 ) -> str | None:
     """Nearest ancestor binary, else one identity env var. None when unknown.
 
@@ -1409,35 +1427,36 @@ def session_harness_from(
     return None
 
 
-def parent_comms(limit: int = 16) -> list[str]:
-    """Executable names from the parent upward. Empty when lookup fails."""
-    from of.process_origin import _proc_comm, _proc_ppid
+def parent_comms(limit: int = 16) -> Iterator[str]:
+    """Executable names from the parent upward. Empty when lookup fails.
+
+    Ends at the first process of another user (``login`` on macOS): the
+    harness is not above it, and each lookup there costs a ``ps``.
+    """
+    from of.process_origin import _proc_comm, _proc_ppid, foreign_process
 
     pid = os.getppid()
-    names: list[str] = []
     seen: set[int] = set()
     for _ in range(limit):
         if pid <= 1 or pid in seen:
-            break
+            return
         seen.add(pid)
-        comm = _proc_comm(pid)
-        ppid = _proc_ppid(pid)
+        if foreign_process(pid):
+            return
+        try:
+            comm = _proc_comm(pid)
+            ppid = _proc_ppid(pid)
+        except OSError:
+            return
         if not comm or ppid <= 0:
-            break
-        names.append(comm.strip())
-        if ppid <= 1 or ppid == pid:
-            break
+            return
+        yield comm.strip()
         pid = ppid
-    return names
 
 
 def session_harness() -> str | None:
     """Adapter of this leader process. None when the walk and the env disagree or are empty."""
-    try:
-        comms = parent_comms()
-    except OSError:
-        comms = []
-    return session_harness_from(comms)
+    return session_harness_from(parent_comms())
 
 
 class AdapterDetect:
@@ -1499,7 +1518,7 @@ class AdapterDetect:
     ) -> list[str]:
         rows = AdapterDetect.inventory() if rows is None else rows
         lines: list[str] = []
-        picked = "generic"
+        picked = "none (of spawn --adapter <name> or of patch --harness <name>)"
         for row in rows:
             mark = "*" if row["picked"] else " "
             if row["picked"]:
@@ -1529,6 +1548,14 @@ class AdapterDetect:
             f"version={version}{extra}  "
             f"auth={row['auth']}  ready={row['ready']}"
         )
+
+
+def default_adapter(session: str | None, detected: dict[str, str | None]) -> str:
+    """What ``of spawn`` uses without --adapter. Empty: it refuses."""
+    named = named_adapter(None, None, session)
+    if named is not None:
+        return named
+    return "" if any(detected.values()) else "generic"
 
 
 class SpawnAdapterMissing:
@@ -1585,14 +1612,24 @@ class SpawnAdapterMissing:
             return []
         return [(SpawnAdapterMissing.KIND, SpawnAdapterMissing.PACK_WARN)]
 
+    UNNAMED_REFUSE = (
+        "no harness is named, and PATH is not consent to launch one. "
+        "On PATH: {found}. of spawn --adapter <name>, or pin it with "
+        "of patch --harness <name>"
+    )
+
     @staticmethod
     def refuse_implicit_spawn(
         *,
         explicit: str | None,
         picked: str,
         rows: list[dict[str, Any]] | None = None,
+        named: str | None = "unchecked",
     ) -> None:
         if not SpawnAdapterMissing.of(rows):
+            if named is None:
+                found = [n for n, ok in detect_adapters().items() if ok and n != "generic"]
+                die(SpawnAdapterMissing.UNNAMED_REFUSE.format(found=", ".join(found)))
             return
         if SpawnAdapterMissing.explicit_generic(explicit):
             return
@@ -1613,13 +1650,14 @@ class _Missing:
 _MISSING = _Missing()
 
 
-def pick_adapter(
+def named_adapter(
     explicit: str | None,
     preferred: str | None = None,
     session: str | None | _Missing = _MISSING,
-) -> str:
-    """--adapter > ORDER.harness > OF_ADAPTER > session on PATH > first present.
+) -> str | None:
+    """--adapter > ORDER.harness > OF_ADAPTER > OF_AGENT > session on PATH.
 
+    ``None``: nobody chose a harness, so ``of spawn`` must not launch one.
     ``session`` is the leader process (``session_harness``). The disk pin
     outranks ambient env; spawn warns on the conflict. A session whose
     binary is missing stays off the default.
@@ -1631,16 +1669,31 @@ def pick_adapter(
     env = os.environ.get("OF_ADAPTER")
     if env:
         return env
+    if (os.environ.get("OF_AGENT") or "").strip():
+        return "generic"
     if isinstance(session, _Missing):
         session = session_harness()
-    detected = detect_adapters()
     if (
         isinstance(session, str)
         and session in ADAPTER_ORDER
         and session != "generic"
-        and detected.get(session)
+        and detect_adapters().get(session)
     ):
         return session
+    return None
+
+
+def pick_adapter(
+    explicit: str | None,
+    preferred: str | None = None,
+    session: str | None | _Missing = _MISSING,
+) -> str:
+    """``named_adapter``, else the first on PATH. ``of spawn`` refuses that
+    fallback (``refuse_implicit_spawn``); it only labels a dry preflight."""
+    named = named_adapter(explicit, preferred, session)
+    if named is not None:
+        return named
+    detected = detect_adapters()
     for name in ADAPTER_ORDER:
         if detected.get(name):
             return name
@@ -1919,24 +1972,14 @@ class AdapterHints:
         ]
 
     @staticmethod
-    def agy_print_timeout(packet: dict[str, Any]) -> str | None:
-        """Derive --print-timeout from budget.seconds so the packet is the clock."""
-        budget = packet.get("budget")
-        if not isinstance(budget, dict):
-            return None
-        try:
-            seconds = int(budget.get("seconds") or 0)
-        except (TypeError, ValueError):
-            return None
-        if seconds <= 0:
-            return None
-        # agy accepts Xm / XmYs forms; keep whole minutes when divisible.
-        if seconds % 60 == 0:
-            return f"{seconds // 60}m"
-        mins, secs = divmod(seconds, 60)
-        if mins <= 0:
-            return f"{secs}s"
-        return f"{mins}m{secs}s"
+    def agy_print_timeout(seconds: int | None) -> str:
+        """agy's own print clock. 0s waits for the turn: of spawn watches it."""
+        if not seconds or seconds <= 0:
+            return "0s"
+        mins, secs = divmod(int(seconds), 60)
+        if not secs:
+            return f"{mins}m"
+        return f"{mins}m{secs}s" if mins else f"{secs}s"
 
     @staticmethod
     def spawn_flags(adapter: str, packet: dict[str, Any]) -> list[str]:
@@ -2383,7 +2426,7 @@ class AdapterResume:
         if not sid:
             return []
         if adapter == "codex":
-            # resume is a subcommand: spliced right after `exec`.
+            # resume is a subcommand: it follows the exec-only options.
             if minted and minted != adapter:
                 return []
             return ["resume", sid]
@@ -2550,7 +2593,9 @@ class GenericAgent:
         return parts[0] if parts else None
 
     @staticmethod
-    def split(command: str) -> list[str]:
+    def split(command: str, *, moved: bool = False) -> list[str]:
+        """The agent argv. ``moved``: the child starts in another directory,
+        so a relative script of the leader becomes absolute."""
         text = str(command or "").strip()
         if not text:
             die("OF_AGENT is empty")
@@ -2560,16 +2605,33 @@ class GenericAgent:
             die(f"OF_AGENT is not a valid shell argv: {exc}")
         if not parts:
             die("OF_AGENT is empty")
+        if moved:
+            parts = [
+                str(Path(part).resolve()) if os.sep in part and Path(part).is_file()
+                or (part.endswith((".py", ".sh", ".js")) and Path(part).is_file())
+                else part
+                for part in parts
+            ]
         return parts
 
 
-class CodexWorktree:
-    """Codex argv roots for a child recorded by ``of worktree add``."""
+class ChildWorktree:
+    """The checkout ``of worktree add`` recorded for a child.
+
+    Every adapter launches in it. ScopeWrite, OwnedWrite and verify_cmd
+    judge the same checkout, so the child and its gates see one tree.
+    """
+
+    # Extra writable roots beside the child's cwd. codex has its own form
+    # (-C + --add-dir), opencode a permission rule; orca and generic none.
+    # grok needs none: acceptEdits writes there, and grok refuses to start
+    # when an --add-dir folder is not in its own trust list.
+    ADD_DIR = frozenset({"claude", "cursor", "agy", "qwen"})
 
     @staticmethod
     def refuse(child_id: str, detail: str) -> None:
         die(
-            f"recorded worktree for {child_id} cannot be honored by Codex: {detail}; "
+            f"recorded worktree for {child_id} cannot be honored: {detail}; "
             f"run 'of worktree remove --child-id {child_id}', then re-add it"
         )
 
@@ -2579,37 +2641,54 @@ class CodexWorktree:
         if record is None:
             return None
         if not isinstance(record, dict):
-            CodexWorktree.refuse(child_id, "record is not an object with a path")
+            ChildWorktree.refuse(child_id, "record is not an object with a path")
         raw = record.get("path")
         if not isinstance(raw, str) or not raw.strip():
-            CodexWorktree.refuse(child_id, "record has no path")
+            ChildWorktree.refuse(child_id, "record has no path")
         return Path(raw)
+
+    @staticmethod
+    def verified(
+        worktree: Path,
+        field_home: Path | None,
+        child_id: str,
+    ) -> tuple[Path, Path, Path]:
+        """(worktree root, git common dir, private git dir), or refuse."""
+        path = worktree.expanduser().resolve()
+        if not path.is_dir():
+            ChildWorktree.refuse(child_id, f"path is missing or not a directory: {path}")
+        if field_home is None:
+            ChildWorktree.refuse(child_id, "canonical field home is unavailable")
+        top, common, gitdir = ChildWorktree._rev_parse(path, child_id)
+        if top != path:
+            ChildWorktree.refuse(
+                child_id,
+                f"recorded path is not the worktree root ({path}; Git root is {top})",
+            )
+        if not common.is_dir():
+            ChildWorktree.refuse(
+                child_id,
+                f"Git common directory is missing or not a directory: {common}",
+            )
+        ChildWorktree._require_field_repo(path, common, field_home, child_id)
+        return path, common, gitdir
 
     @staticmethod
     def argv_flags(
         worktree: Path | None,
         field_home: Path | None,
         child_id: str,
+        adapter: str = "codex",
     ) -> list[str]:
+        """Flags that let ``adapter`` write the field home from the worktree."""
         if worktree is None:
             return []
-        path = worktree.expanduser().resolve()
-        if not path.is_dir():
-            CodexWorktree.refuse(child_id, f"path is missing or not a directory: {path}")
-        if field_home is None:
-            CodexWorktree.refuse(child_id, "canonical field home is unavailable")
-        top, common, gitdir = CodexWorktree._rev_parse(path, child_id)
-        if top != path:
-            CodexWorktree.refuse(
-                child_id,
-                f"recorded path is not the worktree root ({path}; Git root is {top})",
-            )
-        if not common.is_dir():
-            CodexWorktree.refuse(
-                child_id,
-                f"Git common directory is missing or not a directory: {common}",
-            )
-        CodexWorktree._require_field_repo(path, common, field_home, child_id)
+        path, common, gitdir = ChildWorktree.verified(worktree, field_home, child_id)
+        assert field_home is not None
+        if adapter in ChildWorktree.ADD_DIR:
+            return ["--add-dir", str(field_home.resolve())]
+        if adapter != "codex":
+            return []
         # Grant only what a commit writes. config and hooks stay out of reach:
         # they execute in leader-side git (core.fsmonitor, hooks).
         argv = ["-C", str(path), "--add-dir", str(field_home.resolve())]
@@ -2624,7 +2703,7 @@ class CodexWorktree:
         import subprocess
         git = shutil.which("git")
         if not git:
-            CodexWorktree.refuse(child_id, "git is not on PATH")
+            ChildWorktree.refuse(child_id, "git is not on PATH")
         proc = subprocess.run(
             [git, "-C", str(cwd), *GIT_HARDEN, "rev-parse", "--show-toplevel",
              "--git-common-dir", "--absolute-git-dir"],
@@ -2634,7 +2713,7 @@ class CodexWorktree:
         lines = (proc.stdout or "").splitlines()
         if proc.returncode != 0 or len(lines) != 3:
             detail = (proc.stderr or proc.stdout or "git rev-parse failed").strip()
-            CodexWorktree.refuse(child_id, f"{cwd} is not a usable Git worktree ({detail})")
+            ChildWorktree.refuse(child_id, f"{cwd} is not a usable Git worktree ({detail})")
         common = Path(lines[1]).expanduser()
         common = common if common.is_absolute() else cwd / common
         return (
@@ -2647,11 +2726,11 @@ class CodexWorktree:
     def _require_field_repo(path: Path, common: Path, field_home: Path, child_id: str) -> None:
         """The recorded path is child-writable state: it must be a linked
         worktree of the field's own repository, never another repo or the main tree."""
-        home_top, home_common, _ = CodexWorktree._rev_parse(field_home, child_id)
+        home_top, home_common, _ = ChildWorktree._rev_parse(field_home, child_id)
         if common != home_common:
-            CodexWorktree.refuse(child_id, f"{path} is not a worktree of this field's repository")
+            ChildWorktree.refuse(child_id, f"{path} is not a worktree of this field's repository")
         if path == home_top:
-            CodexWorktree.refuse(child_id, f"{path} is the main worktree, not a child worktree")
+            ChildWorktree.refuse(child_id, f"{path} is the main worktree, not a child worktree")
 
 
 def build_spawn_argv(
@@ -2661,10 +2740,11 @@ def build_spawn_argv(
     residual_abs: Path,
     dry_run: bool = False,
     residual: dict[str, Any] | None = None,
-    codex_worktree: Path | None = None,
+    worktree: Path | None = None,
     field_home: Path | None = None,
     sensor_writes: list[str] | None = None,
     prior_meta: dict[str, Any] | None = None,
+    timeout_s: int | None = None,
 ) -> list[str]:
     profile = resolve_trust_profile()  # unknown OF_TRUST dies for every adapter
     sensor = SensorTrust.flags(adapter, profile, packet, sensor_writes)
@@ -2675,28 +2755,32 @@ def build_spawn_argv(
         adapter, landed, minted_by=AdapterResume.prior_adapter(residual_abs, packet),
         prior_meta=prior_meta,
     )
+    roots = ChildWorktree.argv_flags(
+        worktree,
+        field_home,
+        str(packet.get("child_id") or "orderfield-slice"),
+        adapter,
+    )
     env_agent = os.environ.get("OF_AGENT")
     stream = StreamJson.argv_flags(adapter)
     schema = OutputSchema.argv_flags(adapter)
     if adapter == "generic" and env_agent and str(env_agent).strip():
-        return GenericAgent.split(env_agent) + [prompt]
+        return GenericAgent.split(env_agent, moved=worktree is not None) + [prompt]
     if adapter == "claude":
         bin_ = which_bin(["claude"]) or "claude"
-        return [bin_, *model, *resume, "-p", prompt, *stream, *trust]
+        # --add-dir is variadic: an option must follow it, never the prompt.
+        return [bin_, *model, *resume, *roots, "-p", prompt, *stream, *trust]
     if adapter == "codex":
         bin_ = which_bin(["codex"]) or "codex"
-        roots = CodexWorktree.argv_flags(
-            codex_worktree,
-            field_home,
-            str(packet.get("child_id") or "orderfield-slice"),
-        )
         argv = [
             bin_,
             "exec",
-            *resume,  # ["resume", <id>] when a minted session exists
-            *model,
+            # Sandbox, -C and --add-dir belong to exec: `exec resume` rejects
+            # them after the subcommand.
             *trust,
             *roots,
+            *resume,  # ["resume", <id>] when a minted session exists
+            *model,
             *stream,
             "-o",  # last message -> sidecar log, never the residual (#361)
             str(OutputSchema.sidecar(residual_abs)),
@@ -2706,7 +2790,7 @@ def build_spawn_argv(
         return argv
     if adapter == "cursor":
         bin_ = which_bin(["agent", "cursor-agent"]) or "agent"
-        return [bin_, *model, *resume, "-p", *trust, *stream, prompt]
+        return [bin_, *model, *resume, *roots, "-p", *trust, *stream, prompt]
     if adapter == "opencode":
         # v2 native: a fresh server per child (--standalone) so child env
         # (OPENCODE_DISABLE_FREE_MODELS) and config files apply per spawn —
@@ -2725,25 +2809,23 @@ def build_spawn_argv(
         # --model NAME and --output-format streaming-json are grok CLI flags;
         # keep them before -p like trust flags. Residual extract reuses
         # StreamJson + stdout (same path as claude/cursor).
-        return [bin_, *trust, *resume, *model, *stream, "-p", prompt]
+        return [bin_, *trust, *resume, *model, *roots, *stream, "-p", prompt]
     if adapter == "agy":
         # agy -p consumes the next argv token as the prompt. Flags MUST precede -p.
-        # One effort channel; --print-timeout follows budget.seconds (#249).
+        # One effort channel; --print-timeout follows of spawn --timeout.
         bin_ = which_bin(["agy"]) or "agy"
-        print_timeout: list[str] = []
-        timeout = AdapterHints.agy_print_timeout(packet)
-        if timeout:
-            print_timeout = ["--print-timeout", timeout]
         return [
             bin_,
             *trust,
             *model,
             *schema,
             *resume,
+            *roots,
             # 1.6.0 shared local server: embedded server, never attach to
             # or start a shared one (trust-neutral isolation).
             "--no-server",
-            *print_timeout,
+            "--print-timeout",
+            AdapterHints.agy_print_timeout(timeout_s),
             "--output-format",
             "json",
             "-p",
@@ -2753,10 +2835,10 @@ def build_spawn_argv(
         # Qwen-owned headless: positional prompt (`-p` is deprecated).
         # Provider/model/credentials stay in the user's qwen CLI config.
         bin_ = which_bin(["qwen"]) or "qwen"
-        return [bin_, "--output-format", "json", *resume, *trust, prompt]
+        return [bin_, *roots, "--output-format", "json", *resume, *trust, prompt]
     if adapter == "orca":
         bin_ = which_bin(["orca"]) or "orca"
-        # substrate only: create a one-shot worker on current worktree
+        # substrate only: a one-shot worker; the prompt names its checkout
         return [
             bin_,
             "orchestration",

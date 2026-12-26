@@ -102,7 +102,7 @@ from test_kernel_cli import (  # noqa: E402,F401
     DoctorOnePassSkew,
     DoctorSkillVersionSkew,
     DoctorWorktreeLeftover,
-    DoctorOverBudgetSpawn,
+    DoctorStuckSpawn,
     MissionRewriteRefused,
     MultiHarnessResidual,
 )

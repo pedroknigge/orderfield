@@ -70,6 +70,7 @@ _WAL_VIEW_COMMANDS = frozenset(
         "status",
         "render",
         "pulse",
+        "progress",
         "contrast",
         "spec-diff",
         "handoff",
@@ -1241,7 +1242,7 @@ def _reader_guard(root: Path) -> bool:
     path = wal_current_path(root)
     if not path.is_file():
         rev = _live_order_rev(root)
-        if rev > 1:
+        if rev > 1 or (rev and _committed_traces(root)):
             _warn(
                 "wal_current",
                 f"ORDER rev {rev} but no WAL CURRENT; showing live files (untrusted). "
@@ -1478,6 +1479,19 @@ def _live_order_rev(root: Path) -> int:
     return rev if isinstance(rev, int) and not isinstance(rev, bool) else 0
 
 
+def _committed_traces(root: Path) -> bool:
+    home = field_home(root)
+    named = ["REQUIREMENTS.json", "SPEC.md", "CLOSE.json", "session.json"]
+    siblings = fields_dir(root)
+    if not siblings.is_dir() or home.parent == siblings:
+        # Every init writes these. `of new` leaves them at the top level when
+        # it moves the field to fields/<id>/, so there they prove nothing.
+        named += ["PHASE.md", "feature-map.md"]
+    return any((home / name).exists() for name in named) or any(
+        home.glob("waves/*/packets/*.json")
+    )
+
+
 def _adopt_misplaced_wal(root: Path) -> None:
     """Nested-home compat: `of new` promotes a legacy field without its
     top-level wal/, and v0.8.34 also staged the new sibling's first
@@ -1612,7 +1626,10 @@ def _recover_without_current(root: Path) -> str | None:
             current = _publish_pointer(root, child, man)
             _finish_materialize(root, current, child, man)
             return child.name
-    if rev > 1:
+    # The kernel materializes these only after a commit, so with no WAL they
+    # prove removed history even when ORDER says rev 1. A bare hand-made
+    # ORDER stub has none of them.
+    if rev > 1 or (rev and not generations and not has_history and _committed_traces(root)):
         what = "wal/" if not wal.is_dir() else "wal/CURRENT.json"
         _refuse_broken_wal(
             root, f"ORDER rev {rev} but {what} is missing", migrate=not wal.is_dir()

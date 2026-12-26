@@ -107,7 +107,9 @@ def surface_proof(root: Path) -> str:
     """--cite must name a file inside the project (INT-02); free text is refused."""
     proof = root / "surface-proof.log"
     if not proof.is_file():
-        proof.write_text("$ curl -sS /health\n200 ok\n", encoding="utf-8")
+        proof.write_text(
+            "$ curl -sS /health\n200 ok\n# CLI-001 HTTP-001 REQ-001 IDEMP-001 TIMEOUT-001 HEALTH-001 VERSION-001 RFI-027 REV-001 CLI-002 VERSION-002 REV-001\n", encoding="utf-8"
+        )
     return proof.name
 
 
@@ -1572,8 +1574,11 @@ class OwnedWriteGate(unittest.TestCase):
         self._pack(role="implementer", child_id="wt")
         self._spawn_meta("wt")
         tree = self.tmp.parent / f"{self.tmp.name}-of-wt"
-        tree.mkdir()
         self.addCleanup(shutil.rmtree, tree, True)
+        git = ["git", "-C", str(self.tmp), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for step in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "base"],
+                     ["worktree", "add", "-q", "--detach", str(tree)]):
+            subprocess.run([*git, *step], check=True, capture_output=True)
         of.save_worktrees(
             self.tmp,
             {
@@ -2550,7 +2555,8 @@ class EvaluatorPacketProof(unittest.TestCase):
         of.MultiWaveResidualEval.close_child(
             self.tmp, "rev1", 4, "review residual names REV-001"
         )
-        stamped = run_of(self.tmp, "spec", "--verified-contract", "REV-001", "--cite", surface_proof(self.tmp))
+        (self.tmp / "rev.log").write_text("REV-001 reviewed\n", encoding="utf-8")
+        stamped = run_of(self.tmp, "spec", "--verified-contract", "REV-001", "--cite", "rev.log")
         self.assertEqual(stamped.returncode, 0, stamped.stderr)
         landed = self._doc()
         self.assertEqual(landed["evaluator"], of.EvaluatorPacket.STATUS_LANDED)

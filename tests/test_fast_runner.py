@@ -313,5 +313,29 @@ class GranularUnits(unittest.TestCase):
         self.assertIn("OK", proc.stdout)
 
 
+@unittest.skipUnless(os.name == "posix", "shebang launchers")
+class StubLauncher(unittest.TestCase):
+    """Fake CLIs share one started launcher: macOS inspects new executables."""
+
+    def test_stub_runs_its_body_under_its_own_name(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            body = "import sys\nprint(Path(sys.argv[0]).name, sys.argv[1:])\nsys.exit(3)\n"
+            one = _harness.write_stub(tmp / "grok", body)
+            shell = _harness.write_stub(tmp / "agy", '#!/bin/sh\necho "$1"\nexit 4\n')
+            ran = subprocess.run([str(one), "a"], capture_output=True, text=True)
+            self.assertEqual((ran.stdout, ran.returncode), ("grok ['a']\n", 3))
+            ran = subprocess.run([str(shell), "b"], capture_output=True, text=True)
+            self.assertEqual((ran.stdout, ran.returncode), ("b\n", 4))
+
+    def test_stubs_share_one_read_only_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            one = _harness.write_stub(tmp / "grok", "print(1)\n")
+            two = _harness.write_stub(tmp / "codex", "print(2)\n")
+            self.assertEqual(one.resolve(), two.resolve())
+            self.assertEqual(one.resolve().stat().st_mode & 0o222, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

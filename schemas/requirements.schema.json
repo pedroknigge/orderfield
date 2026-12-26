@@ -58,6 +58,21 @@
             "pattern": "^[a-f0-9]{64}$",
             "description": "sha256 of a cited file when the cite is a project path"
           },
+          "proof_product": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["paths", "untracked", "sha256"],
+            "properties": {
+              "paths": {"type": "array", "items": {"type": "string"}},
+              "untracked": {"type": "array", "items": {"type": "string"}},
+              "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+            },
+            "description": "The files the owning children own, at the stamp. Close compares them when the proof is a cited file"
+          },
+          "proof_worktree": {
+            "type": "string",
+            "description": "Child whose worktree the proof ran in. Discarding that worktree withdraws the stamp"
+          },
           "takeover": {
             "type": "string",
             "minLength": 1,

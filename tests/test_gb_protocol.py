@@ -88,7 +88,7 @@ class ResumeHandoffGuidance(unittest.TestCase):
         lines = of.LiveQuietStuck.next_lines()
         self.assertEqual(lines[0], of.LiveQuietStuck.LABEL)
         self.assertEqual(lines[1], of.LiveQuietStuck.DETAIL)
-        self.assertIn("--force-spawn", lines[1])
+        self.assertIn("of stop --child-id", lines[1])
         self.assertIn("switch adapter", lines[1])
         self.assertIn("do not claim done", lines[1])
         self.assertNotIn("SIGKILL", lines[1])

@@ -316,7 +316,8 @@ class VerifyBinding(unittest.TestCase):
             format_owned_unverified_line(["A-001", "B-002"]),
             "owned-but-unverified A-001 B-002",
         )
-        self.ok("spec", "--verified-contract", "IDEMP-001", "--cite", "app.py", "--both-sides")
+        (self.tmp / "replay.log").write_text("IDEMP-001 both sides\n", encoding="utf-8")
+        self.ok("spec", "--verified-contract", "IDEMP-001", "--cite", "replay.log", "--both-sides")
         self.ok("pack", "--role", "implementer", "--child-id", "c9",
                 "--owns-requirement", "REQ-001", "--owns-path", "app.py",
                 "--slice", "own REQ-001")

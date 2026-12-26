@@ -166,6 +166,49 @@ def sandbox() -> Path:
     return _SANDBOX
 
 
+_STUB_LAUNCHERS = {
+    "py": (
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "_p = Path(sys.argv[0])\n"
+        "_b = _p.with_name('.' + _p.name + '.body')\n"
+        "if _b.exists():\n"
+        "    exec(compile(_b.read_text(encoding='utf-8'), str(_b), 'exec'))\n"
+    ),
+    "sh": (
+        "#!/bin/sh\n"
+        "_b=\"${0%/*}/.${0##*/}.body\"\n"
+        "if [ -f \"$_b\" ]; then . \"$_b\"; fi\n"
+    ),
+}
+
+
+def write_stub(path: Path, body: str) -> Path:
+    """Install a fake CLI at ``path`` that starts fast on its first run.
+
+    macOS inspects each new executable file on its first start: about 0.5 s
+    idle, several seconds under load. That wait used up the short product
+    timeouts under test. Here each stub is a link to one launcher per process,
+    started once before any deadline, and ``body`` is a plain data file.
+    A body with a ``#!/bin/sh`` line runs in sh, any other body in Python.
+    """
+    kind = "sh" if body.startswith("#!/bin/sh") else "py"
+    launcher = sandbox() / f"stub-launcher-{kind}"
+    with _LOCK:
+        if not launcher.exists():
+            fresh = launcher.with_suffix(".new")
+            fresh.write_text(_STUB_LAUNCHERS[kind], encoding="utf-8")
+            # Read-only: a write through a stub link must fail, not edit it.
+            fresh.chmod(0o555)
+            fresh.rename(launcher)
+            _ORIGINAL_RUN([str(launcher)], check=True, timeout=60)
+    path.with_name(f".{path.name}.body").write_text(body, encoding="utf-8")
+    path.unlink(missing_ok=True)
+    path.symlink_to(launcher)
+    return path
+
+
 def hermetic_env(env: dict[str, str] | None = None) -> dict[str, str]:
     box = sandbox()
     with _ENV_LOCK:

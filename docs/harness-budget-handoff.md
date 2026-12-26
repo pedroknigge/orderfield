@@ -13,12 +13,13 @@ fix has two layers.
   runs `of resume` and executes the printed `next`.
 
 Orderfield does **not** measure tokens, run harness hooks, route CI events, or
-supervise processes. Only `budget.seconds` is enforced (spawn wall-clock).
+run a background supervisor. `budget.seconds` is an estimate and stops nothing.
+`of spawn` waits for its own child and judges it by signs of life.
 `of status --json` `reported_usage` copies optional `residual.usage` from the
 current wave as provenance only; it is not a budget, score, or ledger. The
 `budget` activity line on `of status` / `of resume` is the declared packet
-`budget.seconds` deadline against the spawn clock (used / total / left, or
-over budget). It is a deadline signal, not paid usage or a second ledger. Keep the
+`budget.seconds` estimate against the spawn clock (elapsed / estimated / left, or
+past its estimate). It is an estimate, not paid usage or a second ledger. Keep the
 measured baseline in the harness/Orca export (see `pnpm agent:audit` in the
 consumer repo), not in the kernel.
 
