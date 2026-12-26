@@ -43,12 +43,17 @@ def hook(o) -> None:
     home = next(of.homes(of.Path.cwd()), None)
     if not home or not of.has_direct(home):
         return
-    f = of.Field(home)
+    f = of.Field.select(home, data.get("session_id") or "")
+    if not f:
+        if o.event == "start":
+            print("More than one Orderfield request is open here. Ask the user which one, then `of resume N`:\n"
+                  + "\n".join(x.title() for x in of.Field.all(home) if not x.closed()))
+        return
     f.check()
     events = f.events()
     code, _, _ = of.view(f)
     todo = [i for i, v in code.items() if v not in ("ok", "note")]
-    if not todo and next((e["k"] for e in reversed(events) if e["k"] in ("start", "amend", "closed")), "") == "closed":
+    if not todo and f.closed():
         return
     if o.event == "start":
         head = (f"An open Orderfield field is in {f.root}: {len(code) - len(todo)} of {len(code)} lines have proof. "

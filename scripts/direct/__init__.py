@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 HOME = ".orderfield"
-DIRECT = {"start", "amend", "split", "prove", "note", "run", "team", "watch", "hook", "--version"}
+DIRECT = {"start", "amend", "need", "plan", "keep", "split", "prove", "note", "run", "loop", "team", "watch", "hook", "--version"}
 SHARED = {"resume", "status", "close", "stop", "", "-h", "--help"}  # the nearest field selects the engine
 FIELD_1X = {"init", "new", "fields", "spec", "spec-diff", "phase", "patch", "handoff", "checkpoint", "pack", "unpack", "render",
             "spawn", "progress", "wave", "pulse", "collect", "integrate", "next-wave", "contrast", "gc", "migrate", "retain"}

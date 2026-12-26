@@ -1,8 +1,8 @@
 # Orderfield
 
-> Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the plan in `.orderfield/`, gives each child agent a packet with exclusive requirements, and refuses to close the mission until each requirement has evidence that passes again.
+> Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
 
-Version: 1.15.1. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
+Version: 1.15.2. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
 
 ## When to use it
 
@@ -17,27 +17,29 @@ Do not use it for a change of one or two files, or for work that one session can
 A person decides to install. The installer adds the skill for each supported agent in the home directory.
 
 ```
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/SHA256SUMS
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c - \
   && bash install.sh --global --from-release
 of doctor
 ```
 
-## If you lead the mission
+## If you lead the work
 
-- `of resume --json` returns `action`, `reason_code`, `label`, `detail`, `targets[].argv` and `inputs_digest`. Run each non-empty `argv`. An empty `argv` on a child means wait.
-- If `.orderfield/` exists, start with `of resume`. Do not start the mission again.
-- `of init`, `of pack`, `of spawn`, `of collect`, `of integrate`, `of contrast`, `of close` is the usual order.
-- `of progress --json` gives the state of each requirement and each child.
-- `of spawn` exits 1 when the child failed or left no valid report. `of close` exits 1 when it refuses.
-- `of close` runs each proof command again, so the command must work more than once.
+- If `.orderfield/` exists, start with `of resume`. It prints the request, each requirement and its proof, the decisions, what earlier sessions found, and the next step.
+- If not: `of start` with the complete message of the user on stdin, verbatim. New words of the user: `of amend`.
+- A plan file: `of plan FILE`. A line that names only a result: `of need L1 --from SOURCE 'REQUIREMENT' ...`, before you build.
+- `of keep 'decision'` stores what the next agent needs.
+- `of run NAME LINES 'task' --files A,B --check 'CMD'` starts one child. Start one for each independent part, at the same time.
+- `of prove LINES 'CMD'` records a proof. `of note LINE 'what you see' --evidence FILE` is for what only the eye can judge.
+- `of loop` starts new reviewers, only if the user asks for it.
+- `of close` runs each proof again and exits 1 while something is open.
+- A field with `.orderfield/ORDER.json` is from 1.14 or earlier. Its contract is `references/kernel-1x.md`.
 
 ## If you are a child
 
-- Read your packet. Write only in your work folder and in the paths that you own.
-- Write one report (a residual) to the path in the packet. Report `threshold` with evidence when the plan is wrong.
-- Do not change the mission, the phase or the constraints. Do not start other children unless the packet allows it.
+- Do your lines. Write only your files. Run only your check.
+- Your final message is your report: what is done, what is not done, decisions.
 
 ## Limits
 
@@ -49,8 +51,7 @@ of doctor
 
 - [README](https://github.com/pedroknigge/orderfield/blob/main/README.md): product surface and first close
 - [Leader skill](https://github.com/pedroknigge/orderfield/blob/main/SKILL.md)
-- [Child contract](https://github.com/pedroknigge/orderfield/blob/main/CHILD.md)
 - [Architecture](https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md)
-- [Adapters](https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md): Claude Code, Codex, Cursor, OpenCode, Orca, Grok, Antigravity, Qwen, generic
+- [Adapters](https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md) of the 1.x kernel
 - [Close is proof](https://github.com/pedroknigge/orderfield/blob/main/docs/close-is-proof.md)
 - [Security policy](https://github.com/pedroknigge/orderfield/blob/main/SECURITY.md)

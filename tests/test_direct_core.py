@@ -11,6 +11,8 @@ from pathlib import Path
 OF = str(Path(__file__).resolve().parents[1] / "scripts/of.py")
 TRUE, FALSE = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "raise SystemExit(1)"'
 
+SESSION = {k: os.environ.get(k) for k in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID")}
+
 INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
 
 
@@ -21,7 +23,8 @@ class Base(unittest.TestCase):
         self.d = Path(t.name).resolve()
 
     def of(self, *a, text=None, rc=0, cwd=None):
-        r = subprocess.run([sys.executable, OF, *a], cwd=cwd or self.d, input=text or "", text=True, encoding="utf-8", capture_output=True)
+        env = {k: v for k, v in os.environ.items() if v != SESSION.get(k)}  # not the session that runs the tests
+        r = subprocess.run([sys.executable, OF, *a], cwd=cwd or self.d, input=text or "", text=True, encoding="utf-8", capture_output=True, env=env)
         if rc is not None:
             self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
         return r.stdout + r.stderr
@@ -246,6 +249,26 @@ class Core(Base):
         self.assertIn("L1: node: runtime 22", out)
         self.of("note", "--except", "L1", "")
         self.assertNotIn("stays out", self.of("close"))
+
+    def test_a_new_request_after_close_starts_clean(self):
+        self.of("start", text="a\n")
+        self.of("prove", "L1", FALSE, rc=1)
+        self.assertIn("nothing was replaced", self.of("start", text="b\n"))  # still open
+        self.of("prove", "L1", TRUE)
+        self.assertIn("of start", self.of("close") + self.of("resume"))
+        self.assertIn("[ ] L1 b", self.of("start", text="b\n"))
+        self.assertEqual((self.d / ".orderfield/done/1/ORDER.md").read_text(), "a\n")
+        self.of("prove", "L1", TRUE)
+        self.of("close")
+        self.of("start", text="c\n")
+        self.assertEqual((self.d / ".orderfield/done/2/ORDER.md").read_text(), "b\n")
+
+    def test_a_correction_after_close_keeps_the_request(self):
+        self.of("start", text="a\n")
+        self.of("prove", "L1", TRUE)
+        self.of("close")
+        self.assertIn("[x] L1", self.of("amend", text="b\n"))
+        self.assertIn("nothing was replaced", self.of("start", text="c\n"))
 
     def test_status_help_and_version_are_from_this_engine(self):
         version = (Path(OF).parents[1] / "VERSION").read_text().strip()

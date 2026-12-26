@@ -8,6 +8,30 @@ Do not rewrite shipped notes to excuse a new regime.
 
 A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
 
+## 1.15.2
+
+The requirements come back: a short request keeps a list of what it demands, each with its source and its evidence. The next agent also gets what the earlier sessions found.
+
+- **Requirements:** `of need L1 --from SOURCE 'REQUIREMENT' ...` stores what a line of the user, or its source, demands. Each requirement needs a proof before `of close`. 1.15.0 kept only the lines of the user, so a request such as "build this flat, exact" had one check for the complete work. `of need --drop L1.4 'why'` removes a wrong one, and `of close` prints it.
+- **Plans:** `of plan FILE` keeps a copy of a plan, and each list item becomes a requirement, word for word, with its line number. `of close` refuses while a line of the plan is in no requirement and no decision. A plan that changes later is reported.
+- **The talk before the request:** `of start` stores the messages of the session that came before the request in `.orderfield/sources/chat.md`. For a short request ("do it"), the next step is to store what the user accepted there.
+- **Evidence for the eye:** `of note L1.2 'what you see' --evidence render.png` stores the hash of the file. If the file changes, the requirement opens again. A requirement with no command and no evidence file is refused.
+- **Behavior change:** `of prove` and `of run` refuse a check whose file is in a temporary directory, because it cannot run again later.
+- **Decisions:** `of keep 'text' --from SOURCE` stores a choice or a finding. `of resume` prints it, and each child gets it.
+- **REQUIREMENTS.md:** `.orderfield/REQUIREMENTS.md` shows the requirements, their state, their evidence and the decisions. `of` writes it again after each command.
+- **Resume with no session context:** `of resume` reads the records of the earlier sessions in this directory (Claude, Codex, Grok, agy, OpenCode). It prints the words of the user that the request does not have, the last conclusions, and the files that they wrote. It keeps a copy in `.orderfield/trail/`, with secrets removed. The agent does not have to write notes for this.
+- **Sessions at the same time:** two sessions can have different requests in one directory (`of start --new`, `.orderfield/requests/N/`). Each session continues its own request. A child cannot write a file that a child of another session writes. The files that a leader edits itself are not locked; `of resume` tells which session was active in the last 3 minutes.
+- **Loop (off by default):** `of start --loop` or `of loop`. New reviewers that do not know the work try to break each line. A defect counts only if a command fails and its rule is in the words of the request. A line with a clean pass leaves the loop, so the number of passes depends on the work. After 3 passes with no progress, `of` tells the agent to ask the user.
+- **Behavior change: a line can have many children.** Only a file has one writer. Before, `of run` refused a second child on the same line. In a real run, two of three children did not start for this reason.
+- **Behavior change: a new request after `of close`** starts clean. The closed one goes to `.orderfield/done/N/`, so its proofs do not run again.
+- **Checked:** one loop pass with OpenCode and DeepSeek found 8 of 8 defects that were put in a project with passing tests, and the real defect of an earlier run that all its own proofs missed.
+- **Checked:** a talk of two turns, a plan file and "ok, do it" with OpenCode and DeepSeek. The agent stored 12 requirements with their sources and used the later price of the user in place of the price in the plan. The page passed 12 of 12 checks.
+- **Checked:** four sessions of OpenCode were cut after they read data that the source gives one time only. A new session finished each one with 35 of 35 facts. The comparison with 1.15.1 is not valid: those agents found the data in files of other runs on the same machine.
+- **Checked:** one real Codex child (18 s).
+- **Checked:** a complete loop on that earlier run: 3 passes with 3, 1 and 0 defects. The second pass found a defect in the repair of the first. The hidden checks went from 59 to 60 of 60. The first pass took 405 s; the repairs and the other passes took 312 s.
+- **Not proven:** the loop was run to its end on one project only, and it was not compared with a fixed number of passes.
+- **Proof:** `tests/test_direct_need.py`, `tests/test_direct_loop.py`, `tests/test_direct_core.py`, `tests/test_direct_run.py`.
+
 ## 1.15.1
 
 The first corrections from daily use of the direct engine.

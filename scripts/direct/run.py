@@ -6,6 +6,7 @@ final message arrives, and runs the check itself. The word of a child is no proo
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import queue
@@ -26,22 +27,51 @@ GRACE_S = 1
 HOST_ENV = ("ORCA_PANE", "ORCA_AGENT", "ORCA_TAB")  # a child must not change the state of the leader's pane
 
 
-def overlap(a: str, b: str) -> bool:
-    a, b = (os.path.normcase(x.strip("/")).casefold() for x in (a, b))
-    return a == b or "." in (a, b) or a.startswith(b + "/") or b.startswith(a + "/")
-
-
 def prompt(f: of.Field, o, ids: list[int]) -> str:
     rules = "\n".join(f"{'>>' if i in ids else '  '} {'- ' if i >= of.PART else ''}{s}" for i, s, _ in f.rows())
     head = ("The user's request follows. Lines with >> are yours. The other lines are context: "
             "obey the general rules in them, and do not do their work.")
     return (
         f"{o.task}\n\n{head} The request wins over any other document. A later line wins over an earlier one.\n\n{rules}\n\n"
-        f"Write only: {', '.join(o.files)}. Other agents can work in this directory at the same time.\n"
+        + facts(f) + f"Write only: {', '.join(o.files)}. Other agents can work in this directory at the same time.\n"
         "Read and write files with your file tools; a new directory needs no command. "
         f"The shell runs only this command, unchanged: {o.command}\n"
         "The request above is complete; do not read .orderfield/. Nobody can answer questions. Compare each of your lines with the code before you finish. "
         "Your final message is your report, in at most 10 lines: what is done, what is not done, decisions."
+    )
+
+
+def facts(f: of.Field) -> str:
+    rows = "\n".join(f"- {e['text']}" for e in f.facts())
+    return f"Decisions and findings of this work:\n{rows}\n\n" if rows else ""
+
+
+def review(f: of.Field, o, ids: list[int]) -> str:
+    rules = "\n".join(f"{'>>' if i in ids else '  '} {of.label(i)} {s}" for i, s, _ in f.rows())
+    known = "\n".join(f"- {of.label(i)}: {e['rule']}" for i, e in f.cases()) or "- none"
+    lost = "\n".join(f"- {e['rule']}: {e['why']}" for e in f.events() if e["k"] == "reject")
+    d = o.files[0]
+    return (
+        "You did not write this project. Find where it does NOT do what the user asked. Try to break it.\n\n"
+        f"The user's request follows. Your lines have >>. A later line wins over an earlier one.\n\n{rules}\n\n"
+        "Other reviewers have the other lines. Read only the code that your lines need. For each of your lines, take each rule and think of the inputs, states and limits that a "
+        "first implementation gets wrong. Take the words of the request literally. General rules also apply to the code of your lines.\n\n"
+        f"Write each test as one file {d}/case-1.sh, {d}/case-2.sh, … with this start:\n"
+        "# LINE: L5\n# RULE: words copied exactly from that line\n# WHY: input, wanted result, actual result\n"
+        "Then shell commands. They run from the project root with sh, and can use a here-document for the language of the project. "
+        "Exit 0: the project obeys the rule. Exit 1: it does not. A case is complete in its file, needs no network, ends in 30 s, "
+        "and writes only in a temporary directory outside the project.\n"
+        "Write one case for a line, with many inputs. Add a second case only for a defect with a different cause. "
+        "Write all the files in one step, and then run them.\n"
+        f"The shell runs only this command, unchanged: {o.command}\nIt runs all your cases and prints each result.\n\n"
+        "A case must fail because of the project, not because of the case: a syntax error or a wrong import is your error. "
+        "Test only what the request says. Style, taste, and rules that are not in the request do not count. "
+        "Each of your lines needs one case or more, also if the project obeys it. If no test is possible for a line, "
+        "put this in your report: L5: not testable: why.\n"
+        f"These defects are known and have a case. Look for others:\n{known}\n"
+        + (f"These readings of the request were rejected:\n{lost}\n" if lost else "")
+        + f"Write only in {d}. Do not change the project and do not read .orderfield/. Nobody can answer questions. "
+        "Your final message is your report, in at most 10 lines."
     )
 
 
@@ -96,22 +126,20 @@ def claim(f: of.Field, o, ids: list[int], name: str, places: int) -> dict | None
     """Refuse a second writer before a process starts. None: no free place now."""
     with f.lock():
         f.live.mkdir(exist_ok=True)
-        for c in f.children():
+        for c in [c for x in of.Field.all(f.root / of.DIR) for c in x.children()]:  # also those of other sessions
             if c["state"] not in ("running", "lost") or (c["state"] == "lost" and not orphan(c)):
                 continue
-            if c["name"] == o.name:
+            if c["name"] == o.name and (f.live / f"{o.name}.json").exists():
                 raise of.Stop(f"{o.name} is still running")
-            if both := set(ids) & set(c["lines"]):
-                raise of.Stop(f"{c['name']} owns {of.spans(both)} now")
             for a in o.files:
                 for b in c["files"]:
-                    if overlap(a, b):
+                    if of.overlap(a, b):
                         raise of.Stop(f"{c['name']} writes {b} now; {a} collides. Wait for it or change --files")
         if sum(c["state"] == "running" for c in f.children()) >= places:
             return None
         now = time.time()
         c = dict(name=o.name, state="running", harness=name, lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()),
-                 pid=0, born="", t0=now, seen=now, last="starting", denied=0)
+                 review=o.review, pid=0, born="", t0=now, seen=now, last="starting", denied=0)
         save(f.live / f"{o.name}.json", c)
     return c
 
@@ -147,6 +175,7 @@ def run(o) -> None:
                       "the slice and prove its lines yourself, or run this command with escalation")
     before = len(f.events())
     ids = f.pick(o.lines)
+    of.lasting(o.check, f.root)
     name = o.harness or detect()
     if name not in HARNESS:
         raise of.Stop(f"no headless harness {name!r}; use --with {'|'.join(HARNESS)}")
@@ -179,7 +208,7 @@ def run(o) -> None:
     old = {s: signal.signal(s, interrupt) for s in signals}
     try:
         o.command = simple(f, o)
-        text = prompt(f, o, ids)
+        text = review(f, o, ids) if o.review else prompt(f, o, ids)
         env = {k: v for k, v in os.environ.items() if k not in h.drop_env and not k.startswith(HOST_ENV)}
         env.update(h.env(o, f.root), OF_CHILD=o.name)
         argv = h.argv(exe, o, f.root, text)
@@ -234,7 +263,8 @@ def run(o) -> None:
                         break
             if now - shown >= 15:
                 shown = now
-                say(f"working; last: {c['last']}; last sign {now - c['seen']:.0f}s ago")
+                say(f"working; last: {c['last']}; last sign {now - c['seen']:.0f}s ago"
+                    + (f". The model writes a long answer or waits; `of` stops it at {o.quiet_limit}s" if now - c["seen"] >= 60 else ""))
             if now - told >= 10:
                 told = now
                 of.tell_host(f)
@@ -272,15 +302,18 @@ def run(o) -> None:
             end(p.pid, known, getattr(signal, "SIGKILL", signal.SIGTERM))
             p.wait()
         raw.close()
-        c.update(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], **cost)
+        c.update(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], report=report[:6000], **cost)
         save(path, c)
         for s, handler in old.items():
             signal.signal(s, handler)
     if state == "stopped":
         say("stopped")
         raise SystemExit(130)
+    if o.review:  # `of loop` reads the cases; the word of a reviewer is no proof
+        say(f"{state.upper()}" + (f": {c['last']}" if state != "reported" else ""))
+        raise SystemExit(0 if state == "reported" else 1)
     ok, out = of.shell(o.check, f.root)
-    late = f.record(before, ids, cmd=o.check, ok=ok, by=o.name, harness=name, child=state, s=round(c["t1"] - t0, 1), **cost)
+    late = f.record(before, ids, cmd=o.check, ok=ok, by=o.name, files=o.files, harness=name, child=state, s=round(c["t1"] - t0, 1), **cost)
     of.tell_host(f)
     if not ok:
         print(out[-2000:])
@@ -323,6 +356,7 @@ def register(verb) -> None:
     a.add_argument("--with", dest="harness", metavar="HARNESS", help=f"{', '.join(HARNESS)}; default: this one, with its model")
     a.add_argument("--model")
     a.add_argument("--effort")
+    a.add_argument("--review", action="store_true", help=argparse.SUPPRESS)  # only for `of loop`
     a.add_argument("--quiet-limit", type=int, default=QUIET_LIMIT_S, metavar="S", help="stop a child with no output for S seconds")
     a = verb("stop", stop, "stop one child")
     a.add_argument("name")

@@ -13,7 +13,7 @@ SITE = ROOT / "site"
 REPO = "https://github.com/pedroknigge/orderfield"
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-import of_adapters  # noqa: E402
+from direct.harness import HARNESS  # noqa: E402
 
 
 class Page(HTMLParser):
@@ -56,9 +56,8 @@ class Site(unittest.TestCase):
                 self.assertTrue((SITE / link).is_file(), link)
 
     def test_adapter_count_matches_the_code(self) -> None:
-        native = [name for name in of_adapters.ADAPTER_ORDER if name != "generic"]
         self.assertIn(
-            f'<span class="stat__value">{len(native)}</span>'
+            f'<span class="stat__value">{len(HARNESS)}</span>'
             '<span class="stat__label">agent CLIs', self.html)
 
 

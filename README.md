@@ -13,19 +13,19 @@
 Anyone can persist a plan. Only the leader may change it.
 
 <p align="center">
-  <strong>v1.15.1</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
+  <strong>v1.15.2</strong> · contract kernel · MIT · Python 3.11+ stdlib · <a href="https://agentskills.io">Agent Skill</a> interface
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-1.15.1-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-1.15.2-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
-Trusted path is tag-pinned **v1.15.1**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
+Trusted path is tag-pinned **v1.15.2**, SHA-256 verified. Do not pipe unsigned `main`. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v1.15.1 bash install.sh --global --from-release
+ORDERFIELD_REF=v1.15.2 bash install.sh --global --from-release
 # ensure ~/.local/bin is on PATH
 of doctor    # must print ok
 ```
@@ -37,14 +37,17 @@ of doctor    # must print ok
 ```bash
 of start <<'EOF'      # the message of the user, verbatim
 EOF
-of resume             # each line, its state, and the next step; in any harness
+of need L1 --from 'photo 7' 'The sofa is grey'   # what a short line demands; each needs a proof
+of resume             # each requirement, its proof, what earlier sessions found, and the next step
 of amend --changes L5 # later words win; the changed lines open again
 of prove L5-L9 'python3 -m unittest tests.test_a'
 of run a L5 'Build a and its tests.' --files src/a.py --check 'python3 -m unittest tests.test_a' &
 of close              # runs each proof again; refuses while a line is open
 ```
 
-For a swarm, start one `of run` for each part at the same time. Children run in claude, codex, grok, agy or opencode (codex: tested with recorded output only). The 1.15 test has 8 modules and 60 hidden checks, with 2 runs for each arm. A leader with 8 children used 78 and 87 s. One agent without Orderfield used 138 and 152 s. Four earlier runs, before two changes to the skill, used 86 to 150 s. All runs passed 60 of 60. The swarm cost about 1.7 times more.
+`.orderfield/REQUIREMENTS.md` shows the list to people: each requirement, its source, its state and its evidence.
+
+For a swarm, start one `of run` for each part at the same time. Children run in claude, codex, grok, agy or opencode (codex: one short real run). The 1.15 test has 8 modules and 60 hidden checks, with 2 runs for each arm. A leader with 8 children used 78 and 87 s. One agent without Orderfield used 138 and 152 s. Four earlier runs, before two changes to the skill, used 86 to 150 s. All runs passed 60 of 60. The swarm cost about 1.7 times more.
 
 A field from 1.14 or earlier (`.orderfield/ORDER.json`) continues with the 1.x kernel. The text below describes that kernel: [its contract](references/kernel-1x.md).
 
@@ -149,7 +152,7 @@ of doctor    # must print ok
 
 ```bash
 # generic path only — Windsurf, Cline, Aider, a custom TUI, tomorrow's CLI
-ORDERFIELD_REF=v1.15.1 bash install.sh --global --from-release --generic
+ORDERFIELD_REF=v1.15.2 bash install.sh --global --from-release --generic
 
 # this repo only
 ./install.sh --project

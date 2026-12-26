@@ -34,7 +34,7 @@
   "name": "Orderfield",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux",
-  "softwareVersion": "1.15.1",
+  "softwareVersion": "1.15.2",
   "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
   "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
   "license": "https://opensource.org/license/mit",
@@ -96,12 +96,12 @@
     <section class="hero" id="top">
       <div class="hero__bg" aria-hidden="true"><div class="hero__grid"></div><div class="hero__glow"></div></div>
       <div class="wrap hero__inner">
-        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v1.15.1"><span class="dot dot--blue"></span>Orderfield 1.15.1 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
+        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v1.15.2"><span class="dot dot--blue"></span>Orderfield 1.15.2 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
-          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
+          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/SHA256SUMS
 grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
   &amp;&amp; bash install.sh --global --from-release">
             <span class="btn__cmd">Install Orderfield</span>
@@ -126,23 +126,23 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
 
           <div class="gate-state gate-state--bad"><div class="hero-panel__body">
             <div class="hero-panel__code">
-              <div class="panel-label"><span>of progress</span><span>1/2 verified</span></div>
+              <div class="panel-label"><span>of resume</span><span>1/2 proved</span></div>
               <div class="req-list">
-                <div class="req"><span class="req__id">CLI-001</span><span>the CLI prints a price table</span><span class="badge badge--green">verified</span></div>
-                <div class="req"><span class="req__id">CLI-002</span><span>the CLI exports the table as JSON</span><span class="badge badge--amber">needs proof</span></div>
+                <div class="req"><span class="req__id">L1.1</span><span>The menu has espresso 1.80</span><span class="badge badge--green">proved</span></div>
+                <div class="req"><span class="req__id">L1.2</span><span>The export is valid JSON</span><span class="badge badge--amber">open</span></div>
               </div>
-              <div class="panel-label panel-label--gap"><span>children</span><span>wave 2</span></div>
-              <div class="req-list"><div class="req"><span class="req__id">export</span><span>implementer · owns CLI-002</span><span class="badge badge--gray">reported done</span></div></div>
+              <div class="panel-label panel-label--gap"><span>children</span><span>1</span></div>
+              <div class="req-list"><div class="req"><span class="req__id">export</span><span>works on L1.2</span><span class="badge badge--gray">reported done</span></div></div>
               <div class="gate-write-line gate-write-line--bad">✕ The child reported done. Nothing proves it yet.</div>
             </div>
             <div class="hero-panel__stream">
               <div class="panel-label"><span>of close</span><span>exit 1</span></div>
               <div class="gate-result">
-                <span class="badge badge--red">CLOSE BLOCKED</span>
-                <p class="gate-edge">CLI-002 <span>→</span> DELIVERED, not verified</p>
+                <span class="badge badge--red">NOT CLOSED</span>
+                <p class="gate-edge">L1.2 <span>→</span> no proof</p>
                 <div class="finding">
-                  <div class="finding__block"><span class="finding__label finding__label--why">Refused</span><p class="finding__text">Binding requirements remain: CLI-002 (DELIVERED).</p></div>
-                  <div class="finding__block"><span class="finding__label finding__label--fix">Next</span><p class="finding__text">Exercise the public surface with <code>of spec --verified-contract CLI-002 --run "…"</code>. Unit tests alone do not count.</p></div>
+                  <div class="finding__block"><span class="finding__label finding__label--why">Refused</span><p class="finding__text">L1.2 has no proof. Only the user can drop a line.</p></div>
+                  <div class="finding__block"><span class="finding__label finding__label--fix">Next</span><p class="finding__text">Work on L1.2, then run its check with <code>of prove L1.2 "…"</code>. The word of a child is not proof.</p></div>
                 </div>
                 <div class="gate-ci"><span class="dot dot--blue"></span>The refusal is an exit code, not advice.</div>
               </div>
@@ -151,35 +151,35 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
 
           <div class="gate-state gate-state--good"><div class="hero-panel__body">
             <div class="hero-panel__code">
-              <div class="panel-label"><span>of progress</span><span>2/2 verified</span></div>
+              <div class="panel-label"><span>of resume</span><span>2/2 proved</span></div>
               <div class="req-list">
-                <div class="req"><span class="req__id">CLI-001</span><span>the CLI prints a price table</span><span class="badge badge--green">verified</span></div>
-                <div class="req"><span class="req__id">CLI-002</span><span>the CLI exports the table as JSON</span><span class="badge badge--green">verified</span></div>
+                <div class="req"><span class="req__id">L1.1</span><span>The menu has espresso 1.80</span><span class="badge badge--green">proved</span></div>
+                <div class="req"><span class="req__id">L1.2</span><span>The export is valid JSON</span><span class="badge badge--green">proved</span></div>
               </div>
               <div class="gate-write-line gate-write-line--good">✓ All requirement checks are green.</div>
             </div>
             <div class="hero-panel__stream">
               <div class="panel-label"><span>of close</span><span>exit 0</span></div>
               <div class="gate-result">
-                <span class="badge badge--green">RESOLVED</span>
-                <p class="gate-edge">coverage <span>→</span> 2/2 at the contract</p>
+                <span class="badge badge--green">CLOSED</span>
+                <p class="gate-edge">requirements <span>→</span> 2/2 with proof</p>
                 <div class="finding">
-                  <div class="finding__block"><span class="finding__label finding__label--fix">Recheck CLI-001</span><p class="finding__text"><code>python3 price_cli.py</code></p></div>
-                  <div class="finding__block"><span class="finding__label finding__label--fix">Recheck CLI-002</span><p class="finding__text"><code>python3 export_cli.py --format json</code></p></div>
+                  <div class="finding__block"><span class="finding__label finding__label--fix">Recheck L1.1</span><p class="finding__text"><code>python3 price.py | grep 1.80</code></p></div>
+                  <div class="finding__block"><span class="finding__label finding__label--fix">Recheck L1.2</span><p class="finding__text"><code>python3 export.py | python3 -m json.tool</code></p></div>
                 </div>
-                <div class="gate-ci"><span class="dot dot--green"></span>CLOSED &nbsp;proof=CLOSE.json</div>
+                <div class="gate-ci"><span class="dot dot--green"></span>CLOSED &nbsp;each proof ran again</div>
               </div>
             </div>
           </div></div>
 
-          <div class="hero-panel__foot"><span>the plan is on disk</span><span>only the leader changes it</span><span>close runs the proof again</span></div>
+          <div class="hero-panel__foot"><span>your words are on disk</span><span>only you can change them</span><span>close runs the proof again</span></div>
         </div>
 
         <div class="stats">
-          <div class="stat"><span class="stat__value">8</span><span class="stat__label">agent CLIs, plus any other</span></div>
+          <div class="stat"><span class="stat__value">5</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
-          <div class="stat"><span class="stat__value">1</span><span class="stat__label">leader for each plan</span></div>
-          <div class="stat"><span class="stat__value">2,207</span><span class="stat__label">tests in 1.15.1</span></div>
+          <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
+          <div class="stat"><span class="stat__value">2,232</span><span class="stat__label">tests in 1.15.2</span></div>
         </div>
       </div>
     </section>
@@ -195,11 +195,11 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
         </div>
         <div class="principles">
           <div class="card principle" data-reveal style="--d:0">
-            <span class="eyebrow">Memory</span><h3>Come back tomorrow.</h3><p>Your plan is saved in your project, in your words. Open a new chat next week, in a different app if you want. The work continues from the same step.</p>
+            <span class="eyebrow">Memory</span><h3>Come back tomorrow.</h3><p>Your request is saved in your project, in your words. Open a new chat next week, in a different app if you want. It gets the requirements, the decisions, and what the earlier sessions found.</p>
           </div><div class="card principle" data-reveal style="--d:1">
-            <span class="eyebrow">Ownership</span><h3>Many agents. One plan.</h3><p>Each agent gets one clear part. No agent can change your goal. When it finds a problem in the plan, it reports it and you decide.</p>
+            <span class="eyebrow">Ownership</span><h3>Many agents. One plan.</h3><p>Each agent gets its part and its files, and many work at the same time. Two agents cannot write the same file. No agent can change your words.</p>
           </div><div class="card principle" data-reveal style="--d:2">
-            <span class="eyebrow">A finish line</span><h3>Finished means checked.</h3><p>Each thing that you asked for has its own row and its own evidence. The work is not closed while one row is open.</p>
+            <span class="eyebrow">A finish line</span><h3>Finished means checked.</h3><p>A short request hides many requirements. Each one gets its own row, its source and its evidence. The work is not closed while one row is open.</p>
           </div>
         </div>
       </div>
@@ -211,25 +211,27 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <span class="eyebrow">Proof</span>
           <div class="sec-head__row">
             <h2>The agent said it was done. Orderfield ran it again.</h2>
-            <div class="sec-head__lead"><p>A small tool printed a price table. The work was reported as done, and it was verified. Then we broke the tool on purpose and asked Orderfield to close the job.</p><p>It did not take anyone’s word. It ran the tool again, saw the failure and refused.</p><p>In this demo a script played the agent. Each answer from Orderfield is real.</p></div>
+            <div class="sec-head__lead"><p>A small tool printed a price, and the price had its proof. Then we broke the tool on purpose and asked Orderfield to close the job.</p><p>It did not take anyone’s word. It ran the tool again, saw the failure and refused.</p><p>In this demo a person typed the commands. Each answer from Orderfield is real; the text is shorter here.</p></div>
           </div>
         </div>
         <div class="gate-proof gate-proof--first">
           <div class="card terminal" data-reveal style="--d:0">
             <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>of close</span><span class="badge badge--red">exit 1</span></div>
             <pre tabindex="0" aria-label="of close"><code>$ of close
-gate        RESOLVED
-recheck     CLI-001  python3 price_cli.py
-<span class="err">of: of close refused: evidence — CLI-001 proof command
-'python3 price_cli.py' exits 1 now; broken</span>
-fix the product, then
-of spec --verified-contract ID --run &lt;cmd&gt;</code></pre>
+<span class="err">of: NOT CLOSED: L1.1.</span>
+fails now: python3 price.py | grep 1.80
+
+[!] L1.1 The menu has espresso 1.80  [from: plan.md:2]
+[x] L1.2 The export is valid JSON    [from: plan.md:3]
+
+next   work on L1.1, then:
+       of prove LINES 'TEST COMMAND'</code></pre>
           </div>
           <div class="card note-card" data-reveal style="--d:1">
             <span class="eyebrow">What you can expect</span>
-            <p>Each public requirement needs evidence at the place where a person uses it. A test that passes is not enough.</p>
+            <p>Each requirement needs a command that passes. If only the eye can judge it, it needs the file that the agent looked at. If that file changes, the requirement opens again.</p>
             <p>At the end, every proof command runs again. One failure, and there is no close.</p>
-            <p>An empty file, or a copy of your own words, is not accepted as evidence.</p>
+            <p>With the optional loop, new reviewers that do not know the work try to break it, for as many passes as it needs.</p>
             <p>It does not promise perfect code. It promises that nobody can call the work finished while a check fails.</p>
           </div>
         </div>
@@ -249,9 +251,9 @@ of spec --verified-contract ID --run &lt;cmd&gt;</code></pre>
           <div class="card principle" data-reveal style="--d:0">
             <span class="eyebrow">For people</span><h3>Say what you want.</h3><p>You write a goal in plain language. You do not learn commands. You answer when a decision is yours, and you see what is finished and what is not.</p><div class="step-command">/of build a booking page for my studio</div>
           </div><div class="card principle" data-reveal style="--d:1">
-            <span class="eyebrow">For developers</span><h3>Read every byte.</h3><p>Plain JSON and Markdown in <code>.orderfield/</code>. Public schemas, exit codes and no packages to install. Each change to the plan goes through a log that can be checked.</p><div class="step-command">of contrast &amp;&amp; of close</div>
+            <span class="eyebrow">For developers</span><h3>Read every byte.</h3><p>Plain Markdown and one log in <code>.orderfield/</code>. Exit codes and no packages to install. <code>REQUIREMENTS.md</code> shows each requirement, its source, its state and its evidence.</p><div class="step-command">of close</div>
           </div><div class="card principle" data-reveal style="--d:2">
-            <span class="eyebrow">For AI agents</span><h3>Never guess the next step.</h3><p>One command returns the action, the reason and the exact arguments. Your scope is in your packet. A refusal says how to continue.</p><div class="step-command">of resume --json</div>
+            <span class="eyebrow">For AI agents</span><h3>Never guess the next step.</h3><p>One command prints the request, what is proved, what is open, what the earlier sessions found and the next step. A refusal says how to continue.</p><div class="step-command">of resume</div>
           </div>
         </div>
         <p class="section-note">Are you an AI agent? Start with <a href="llms.txt">llms.txt</a>. It has the contract, the commands and the links, with no design around them.</p>
@@ -268,21 +270,20 @@ of spec --verified-contract ID --run &lt;cmd&gt;</code></pre>
           </div>
         </div>
         <div class="gate-flow gate-flow--four" data-reveal>
-          <div class="card flow-card"><span class="eyebrow">01 · Order</span><h3>The brief on disk.</h3><p>Your words become requirements with IDs. The original text stays in SPEC.md.</p><span class="badge badge--blue">of init</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">02 · Pack</span><h3>Work with an owner.</h3><p>Each child gets one packet: a slice, its requirements and its paths.</p><span class="badge badge--blue">of pack</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">03 · Spawn</span><h3>Children report.</h3><p>Each child runs in its own CLI and leaves a report that the kernel validates.</p><span class="badge badge--amber">of spawn</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">04 · Close</span><h3>Proof, again.</h3><p>Close runs each proof command again. One failure refuses the close.</p><span class="badge badge--green">of close</span></div>
+          <div class="card flow-card"><span class="eyebrow">01 · Order</span><h3>Your words on disk.</h3><p>Your message stays word for word. A plan file, or the talk before it, is stored too.</p><span class="badge badge--blue">of start</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">02 · Requirements</span><h3>What it really asks.</h3><p>Each fact to check gets a row, with the plan line, page or photo that it comes from.</p><span class="badge badge--blue">of need</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">03 · Work</span><h3>Agents at the same time.</h3><p>Each child has its files and its check. Orderfield runs the check itself.</p><span class="badge badge--amber">of run</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">04 · Close</span><h3>Proof, again.</h3><p>Close runs each proof command again. One failure refuses the close.</p><span class="badge badge--green">of close</span></div>
         </div>
         <div class="gate-proof gate-proof--flip">
           <div class="card note-card" data-reveal>
-            <span class="eyebrow">No shared index</span>
-            <p>Two implementers in one checkout share one git HEAD and index. Separate paths are not enough, so the second packet is refused.</p>
-            <p>Give each child a worktree. It starts there on every adapter, and only the leader lands the work.</p>
+            <span class="eyebrow">One writer for each file</span>
+            <p>Children work at the same time in one directory. If two of them ask for the same file, the second does not start.</p>
+            <p>Two sessions can have different requests in the same project. Each one continues its own. The files that a leader edits itself are not locked.</p>
           </div>
           <div class="card terminal" data-reveal style="--d:1">
-            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>a second implementer</span><span class="badge badge--red">exit 1</span></div>
-            <pre tabindex="0" aria-label="a second implementer"><code>$ of pack --role implementer --child-id export …
-<span class="err">of: two implementers share one git HEAD/index;
-disjoint --owns-path is not enough.</span>
-of worktree add --child-id &lt;id&gt; for each implementer,
-or run them in series.</code></pre>
+            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>a second writer</span><span class="badge badge--red">exit 2</span></div>
+            <pre tabindex="0" aria-label="a second writer"><code>$ of run menu L1.4 'Build the menu.' --files src/menu.py …
+<span class="err">of: table writes src/menu.py now;
+src/menu.py collides.</span>
+Wait for it or change --files</code></pre>
           </div>
         </div>
       </div>
@@ -294,27 +295,22 @@ or run them in series.</code></pre>
           <span class="eyebrow">Live</span>
           <div class="sec-head__row">
             <h2>Know where the work is. Always.</h2>
-            <div class="sec-head__lead"><p><code>of progress</code> shows one row for each requirement and each child. <code>--follow</code> prints every change and stops when the leader has work to do.</p><p>A child is not stopped because a time estimate ran out. It is judged by signs of life.</p></div>
+            <div class="sec-head__lead"><p><code>of watch</code> shows the requirements with proof and each child, live. In Orca, the workspace card shows the same line.</p><p>A child is not stopped because a time estimate ran out. It is judged by its output.</p></div>
           </div>
         </div>
         <div class="gate-proof gate-proof--first">
           <div class="card terminal" data-reveal style="--d:0">
-            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>of progress</span><span class="badge badge--blue">running</span></div>
-            <pre tabindex="0" aria-label="of progress"><code>progress     0/2 verified · 1 in progress · 1 unassigned
-requirements
-  CLI-001  <span class="run">in progress (running)</span>  table
-           the CLI prints a price table
-  CLI-002  unassigned             -
-           the CLI exports the table as JSON
-children     wave 1: 1
-  table  implementer  running, 4s,
-         last sign 4s ago (output)  [CLI-001]</code></pre>
+            <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>of watch</span><span class="badge badge--blue">running</span></div>
+            <pre tabindex="0" aria-label="of watch"><code>of 1/3 | table 12s write src/table.py
+table    <span class="run">running</span>    12s  L1.2  write src/table.py
+menu     reported   41s  L1.1  Built the menu and its tests.
+hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre>
           </div>
           <div class="card ratchet-card" data-reveal style="--d:1">
             <span class="eyebrow">What the leader learns</span>
-            <p class="card-copy"><code>of spawn</code> returns when the child ends and reports each requirement that it owns.</p>
-            <div class="ratchet-list"><div class="ratchet-row ratchet-row--ok"><span><code>finished</code> · valid report</span><span>exit 0</span></div><div class="ratchet-row ratchet-row--new"><span><code>failed</code> · or no valid report</span><span>exit 1</span></div><div class="ratchet-row ratchet-row--new"><span><code>hung</code> · 30 min with no sign of life</span><span>stopped</span></div><div class="ratchet-row ratchet-row--known"><span><code>of stop --child-id ID</code></span><span>ends one child</span></div></div>
-            <p class="card-copy card-copy--gap">Signs of life are output, writes in the work folder, and CPU use in the process tree. Change the window with <code>--hang-seconds</code>.</p>
+            <p class="card-copy"><code>of run</code> returns when the child ends. It runs the check itself and records the result.</p>
+            <div class="ratchet-list"><div class="ratchet-row ratchet-row--ok"><span><code>reported</code> · the check passes</span><span>exit 0</span></div><div class="ratchet-row ratchet-row--new"><span><code>failed</code> · or the check fails</span><span>exit 1</span></div><div class="ratchet-row ratchet-row--new"><span><code>hung</code> · 15 min with no output</span><span>stopped</span></div><div class="ratchet-row ratchet-row--known"><span><code>of stop NAME</code></span><span>ends one child</span></div></div>
+            <p class="card-copy card-copy--gap">Change the limit with <code>--quiet-limit</code>. The memory of the machine sets how many children work at the same time.</p>
           </div>
         </div>
       </div>
@@ -326,29 +322,23 @@ children     wave 1: 1
           <span class="eyebrow">Agents</span>
           <div class="sec-head__row">
             <h2>Change the model. Keep the plan.</h2>
-            <div class="sec-head__lead"><p>The best model this month may not be the best next month. Your plan is plain files, so a mission can start in one agent and continue in another. Orderfield uses one agent CLI by default and asks you before it mixes them.</p></div>
+            <div class="sec-head__lead"><p>The best model this month may not be the best next month. Your request is plain files, so work can start in one agent and continue in another. Children use the agent and the model of your session. Orderfield asks you before it uses a different account.</p></div>
           </div>
         </div>
         <div class="principles"><div class="card principle" data-reveal style="--d:0">
-            <span class="eyebrow">Claude Code</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+            <span class="eyebrow">Claude Code</span><h3>Leads and builds.</h3><div class="harness-status"><span class="badge badge--green">children and resume</span></div>
           </div><div class="card principle" data-reveal style="--d:1">
-            <span class="eyebrow">Codex</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+            <span class="eyebrow">Codex</span><h3>Leads and builds.</h3><div class="harness-status"><span class="badge badge--green">children and resume</span></div>
           </div><div class="card principle" data-reveal style="--d:2">
-            <span class="eyebrow">Cursor</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--amber">you allow writes</span></div>
+            <span class="eyebrow">Grok</span><h3>Leads and builds.</h3><div class="harness-status"><span class="badge badge--green">children and resume</span></div>
           </div><div class="card principle" data-reveal style="--d:0">
-            <span class="eyebrow">Grok</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+            <span class="eyebrow">Antigravity (agy)</span><h3>Leads and builds.</h3><div class="harness-status"><span class="badge badge--green">children and resume</span></div>
           </div><div class="card principle" data-reveal style="--d:1">
-            <span class="eyebrow">Antigravity (agy)</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
+            <span class="eyebrow">OpenCode</span><h3>Leads and builds.</h3><div class="harness-status"><span class="badge badge--green">children and resume</span></div>
           </div><div class="card principle" data-reveal style="--d:2">
-            <span class="eyebrow">OpenCode</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--amber">you allow writes</span></div>
-          </div><div class="card principle" data-reveal style="--d:0">
-            <span class="eyebrow">Qwen</span><h3>Native adapter.</h3><div class="harness-status"><span class="badge badge--green">write access set</span></div>
-          </div><div class="card principle" data-reveal style="--d:1">
-            <span class="eyebrow">Orca</span><h3>Task transport.</h3><p>Orderfield keeps the contract; Orca runs the task.</p><div class="harness-status"><span class="badge badge--amber">you allow writes</span></div>
-          </div><div class="card principle" data-reveal style="--d:2">
-            <span class="eyebrow">Any other CLI</span><h3>Generic adapter.</h3><p>Set your own command, or paste the prompt by hand.</p><div class="harness-status"><span class="badge badge--gray">OF_AGENT</span></div>
+            <span class="eyebrow">Any other agent</span><h3>Leads the work.</h3><p>An agent that reads skills and runs a shell can lead. Its children run in one of the five.</p><div class="harness-status"><span class="badge badge--gray">reads the skill</span></div>
           </div></div>
-        <p class="section-note">“Write access set” means that Orderfield passes the documented flag that lets a child edit files. It does not skip all approvals unless you ask for that. For the others, you allow writes in the CLI itself. Orderfield can see that a CLI is installed; it cannot see that you are signed in.</p>
+        <p class="section-note">“Children and resume” means that Orderfield starts this CLI for a part of the work, and that <code>of resume</code> can read its earlier sessions on your machine. No child gets a flag that skips all approvals. Orderfield can see that a CLI is installed; it cannot see that you are signed in.</p>
       </div>
     </section>
 
@@ -358,13 +348,13 @@ children     wave 1: 1
           <span class="eyebrow">What it adds</span>
           <div class="sec-head__row">
             <h2>A plan you can hold someone to.</h2>
-            <div class="sec-head__lead"><p>A plan file keeps the text. It does not say who may change it, and it does not refuse a false “done”.</p></div>
+            <div class="sec-head__lead"><p>A plan file keeps the text. It does not say what is missing, and it does not refuse a false “done”.</p></div>
           </div>
         </div>
         <div class="table-card card" data-reveal>
           <div class="table-card__head"><span>What you get</span><span class="tag">a plan file vs Orderfield</span></div>
           <table class="compare-table"><thead><tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col">plan.md</th><th scope="col">Orderfield</th></tr></thead><tbody>
-            <tr><th scope="row">Survives a compacted chat</th><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Only the leader can change the plan</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">One owner for each requirement</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Refuses a close without evidence</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Runs the proof again at close</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Continues in a different CLI</th><td><span class="dash">by hand</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Proves that the code is correct</th><td><span class="dash">—</span></td><td><span class="dash">—</span></td></tr>
+            <tr><th scope="row">Survives a compacted chat</th><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">No agent can change your words</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">One writer for each file</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Refuses a close without evidence</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Runs the proof again at close</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Finds what earlier sessions learned</th><td><span class="dash">by hand</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Proves that the code is correct</th><td><span class="dash">—</span></td><td><span class="dash">—</span></td></tr>
           </tbody></table>
         </div>
         <p class="section-note">For a change of one or two files, stay in your session. Orderfield is worth its cost when a mission does not fit in one chat, when writers can collide, or when a public claim must be true.</p>
@@ -383,9 +373,9 @@ children     wave 1: 1
         <div class="start-grid">
           <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Use the verified commands on this page. They end with this one.</p><div class="step-command">bash install.sh --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print ok. Put ~/.local/bin on your PATH.</p><div class="step-command">of doctor</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
           <div class="card code-card" data-reveal style="--d:1">
-            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Verified install</span><span class="tag">v1.15.1</span></div>
-            <pre tabindex="0" aria-label="Install commands"><code>curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
+            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Verified install</span><span class="tag">v1.15.2</span></div>
+            <pre tabindex="0" aria-label="Install commands"><code>curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/SHA256SUMS
 grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
   &amp;&amp; bash install.sh --global --from-release</code></pre>
             <p class="card-note">The first check covers the installer. The installer then checks the release archive. On Linux, use <code>sha256sum -c -</code>.</p>
@@ -393,12 +383,12 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>
-            <span class="eyebrow">A child can</span><h3>Work and report.</h3><p>It reads its packet, edits its paths and writes one report.</p>
-            <ul><li>write in its own work folder</li><li>edit the paths that it owns</li><li>propose a change to the plan</li><li>say that the plan is wrong, with evidence</li></ul>
+            <span class="eyebrow">A child can</span><h3>Work and report.</h3><p>It reads your request, edits its files and gives one report.</p>
+            <ul><li>see the complete request</li><li>edit the files that it owns</li><li>run its own check</li><li>report what is not done</li></ul>
           </div>
           <div class="card human-card human-card--human" data-reveal style="--d:1">
-            <span class="eyebrow">Only the leader can</span><h3>Decide and close.</h3><p>The kernel refuses these commands from a child.</p>
-            <ul><li>of patch — change the plan</li><li>of pack — give work to a child</li><li>of worktree land — accept its files</li><li>of close — end the mission</li></ul>
+            <span class="eyebrow">Only the leader can</span><h3>Decide and close.</h3><p>A child does not need these commands.</p>
+            <ul><li>of amend — add your new words</li><li>of need — store a requirement</li><li>of run — give work to a child</li><li>of close — end the work</li></ul>
           </div>
         </div>
       </div>
@@ -414,13 +404,14 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           </div>
         </div>
         <div class="faq"><div class="faq__list" data-reveal>
-          <details class="faq__item" name="faq" open><summary><span>What do I type?</span><span class="faq__sign" aria-hidden="true"></span></summary><p><code>/of</code> and your goal. The agent runs the commands. You answer when it asks about the harness, the outcome or a change to the plan.</p></details>
-          <details class="faq__item" name="faq"><summary><span>What happens when the chat is compacted?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>The plan, the packets and the reports stay in <code>.orderfield/</code>. The next session runs <code>of resume</code> and does the printed next step.</p></details>
+          <details class="faq__item" name="faq" open><summary><span>What do I type?</span><span class="faq__sign" aria-hidden="true"></span></summary><p><code>/of</code> and your goal. The agent runs the commands. It asks you only when a decision is yours, for example when the quota is low.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What happens when the chat is compacted?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>The request, the requirements, the decisions and the evidence stay in <code>.orderfield/</code>. <code>of resume</code> also reads the records that Claude, Codex, Grok, agy and OpenCode keep on your machine. So a new session gets what the earlier ones found, also after a sudden cut.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What if I give it a plan, or we planned it in the chat?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Each list item of a plan file becomes a requirement, word for word. The work does not close while a line of the plan was not read. The messages before your request are stored too, and your last answer wins.</p></details>
           <details class="faq__item" name="faq"><summary><span>Does it prove my code is correct?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review.</p></details>
           <details class="faq__item" name="faq"><summary><span>Is it a sandbox?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files.</p></details>
           <details class="faq__item" name="faq"><summary><span>Does it limit tokens or cost?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It does not measure paid use. An agent CLI can spend tokens on each child, so choose the number of children with care.</p></details>
-          <details class="faq__item" name="faq"><summary><span>Can two agents write at the same time?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes, each in its own git worktree. In one shared checkout, the second implementer is refused.</p></details>
-          <details class="faq__item" name="faq"><summary><span>What if a child stops responding?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>After 30 minutes with no output, no writes and no CPU use, it is stopped as hung and the leader gets a report. A child that works in silence is not hung.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Can two agents write at the same time?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes. Each child names its files, and a second writer of the same file is refused. The files that a leader edits itself are not locked.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What if a child stops responding?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>After 15 minutes with no output, it is stopped as hung, and the leader gets the result. The leader can set a different limit.</p></details>
           <details class="faq__item" name="faq"><summary><span>Which systems does it need?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Python 3.11 or later. No pip packages. The test suite runs on macOS and Ubuntu. On Windows, CI covers one small part only.</p></details>
           <details class="faq__item" name="faq"><summary><span>When should I not use it?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost.</p></details>
         </div></div>
@@ -431,14 +422,14 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
       <div class="cta-card__grid" aria-hidden="true"></div><div class="cta-card__glow" aria-hidden="true"></div>
       <h2>What would you build<br><span class="dim">if it had to be finished?</span></h2>
       <p>Install Orderfield. Open your agent. Type <code>/of</code> and the biggest goal on your list.</p>
-      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.1/SHA256SUMS
+      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.2/SHA256SUMS
 grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
   &amp;&amp; bash install.sh --global --from-release">
             <span class="btn__cmd">Install Orderfield</span>
             <span class="copy-label">Copy</span>
           </button><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
-      <p class="cta-card__meta">1.15.1 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
+      <p class="cta-card__meta">1.15.2 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
     </div></div></section>
   </main>
 
@@ -453,7 +444,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
         </svg>
         <span class="brand__name">Orderfield</span>
-      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>1.15.1</span></div>
+      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>1.15.2</span></div>
       <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/close-is-proof.md">Close is proof</a><a href="https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md">Adapters</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
     </div>
     <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. Not a token meter.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
