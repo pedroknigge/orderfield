@@ -76,6 +76,41 @@ class Install(unittest.TestCase):
             self.assertEqual(left, [])
             self.assertEqual((self.home / ".codex/AGENTS.md").read_text().strip(), "my own rules")
 
+    def test_an_installed_copy_can_install_itself(self):
+        (self.home / ".claude").mkdir()
+        self.sh("--global")
+        before = self.files(self.home)
+        for d in (".agents", ".claude"):
+            self.sh("--global", script=self.home / d / "skills/orderfield/install.sh")
+            self.assertEqual(self.files(self.home), before)
+        self.assertEqual(list(self.d.glob("orderfield-install.*")), [])
+
+    def test_link_when_the_directory_of_an_agent_is_a_link(self):
+        (self.home / ".claude").mkdir()
+        (self.home / ".agents/skills").mkdir(parents=True)
+        (self.home / ".claude/skills").symlink_to("../.agents/skills")
+        self.sh("--global", "--link")
+        self.assertTrue((self.skill / "SKILL.md").is_file())
+
+    def test_uninstall_leaves_the_files_of_the_user(self):
+        for d in (".claude/skills/of", ".codex"):
+            (self.home / d).mkdir(parents=True)
+        (self.home / ".claude/skills/of/SKILL.md").write_text("mine")
+        self.sh("--global", "--uninstall")
+        self.assertEqual((self.home / ".claude/skills/of/SKILL.md").read_text(), "mine")
+        (self.home / ".codex/AGENTS.md").write_text("my rules\n")
+        self.sh("--global")
+        size = (self.home / ".codex/AGENTS.md").stat().st_size
+        self.sh("--global")
+        self.assertEqual((self.home / ".codex/AGENTS.md").stat().st_size, size)
+        shutil.rmtree(self.home / ".claude/skills")
+        (self.home / ".claude/skills").mkdir()
+        for n in ("orderfield", "of"):
+            (self.home / ".claude/skills" / n).symlink_to(self.home / ".agents/skills" / n)
+        self.sh("--global", "--uninstall")
+        self.assertEqual((self.home / ".codex/AGENTS.md").read_text(), "my rules\n")
+        self.assertEqual(list((self.home / ".claude/skills").iterdir()), [])
+
     def test_a_project_install_does_not_touch_the_home_directory(self):
         self.sh("--root", str(self.d / "app"))
         self.assertTrue((self.d / "app/.agents/skills/orderfield/SKILL.md").is_file())
@@ -101,6 +136,7 @@ class Install(unittest.TestCase):
         shutil.rmtree(self.skill)
         (d / "SHA256SUMS").write_text(f"{'0' * 64}  orderfield-{VERSION}.tar.gz\n")
         self.assertIn("SHA-256 mismatch", self.sh("--global", script=d / "install.sh", rc=1, **env))
+        self.assertEqual(list(self.d.glob("orderfield-install.*")), [])
         (d / "SHA256SUMS").write_text("")
         self.assertIn("no entry", self.sh("--global", script=d / "install.sh", rc=1, **env))
         env.pop("ORDERFIELD_SHA256SUMS")

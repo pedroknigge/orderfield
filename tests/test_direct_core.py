@@ -326,12 +326,67 @@ class Core(Base):
     def test_a_background_process_does_not_hold_the_proof(self):
         self.of("start", text="a\n")
         t = time.time()
-        self.of("prove", "L1", "sleep 20 & echo pass")
+        self.of("prove", "L1", "sleep 20 & test -d .")
         self.assertLess(time.time() - t, 10)
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_test_with_a_pipe_or_an_exit_inside_can_fail(self):
+        self.of("start", text="a\n")
+        (self.d / "v").write_text("1.0\n")
+        for good in ('test "$(cat v | head -1)" = 1.0', "[ $(cat v | wc -l) = 1 ]", 'bash -c "diff v <(cat v | head -1)"', "cat v | head -1\ngrep -q 1.0 v",
+                     "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok",
+                     "test -f v && echo ok", "echo a | grep a", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
+            self.of("prove", "L1", good)
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_check_can_write_its_own_temporary_file(self):
+        self.of("start", text="a\n")
+        with tempfile.TemporaryDirectory() as t:
+            for _ in range(2):
+                self.of("prove", "L1", f"echo hi > {t}/out && grep -q hi {t}/out")
+
+    @unittest.skipIf(os.name == "nt", "POSIX processes")
+    def test_no_process_of_a_check_stays(self):
+        self.of("start", text="a\n")
+        gone = lambda: subprocess.run(["ps", "-p", (self.d / "kid").read_text().strip()], capture_output=True).returncode  # noqa: E731
+        self.of("prove", "L1", "sleep 40 & echo $! > kid; test -s kid")
+        time.sleep(.2)
+        self.assertTrue(gone())
+        (self.d / "kid").unlink()
+        p = subprocess.Popen([sys.executable, OF, "prove", "L1", "echo $$ > kid; sleep 40; test -s kid"], cwd=self.d)
+        while not (self.d / "kid").exists() or not (self.d / "kid").read_text().strip():
+            time.sleep(.05)
+        p.terminate()
+        self.assertEqual(p.wait(timeout=10), 130)
+        time.sleep(.2)
+        self.assertTrue(gone())
+
+    def test_an_empty_line_list_is_refused(self):
+        self.of("start", text="a\n")
+        for spec in ("", " ", ","):
+            self.of("prove", spec, TRUE, rc=2)
+            self.of("note", spec, "context", rc=2)
+
+    @unittest.skipIf(os.name == "nt", "POSIX modes")
+    def test_an_old_field_gets_a_private_mode(self):
+        self.of("start", text="a\n")
+        for verb in (("resume",), ("prove", "L1", TRUE)):
+            (self.d / ".orderfield").chmod(0o755)
+            self.of(*verb)
+            self.assertEqual((self.d / ".orderfield").stat().st_mode & 0o777, 0o700)
+
+    def test_commands_at_the_same_time_see_one_state(self):
+        self.of("start", text="a\n")
+        with ThreadPoolExecutor(8) as x:
+            jobs = [x.submit(self.of, *(("amend",) if i % 2 else ("prove", "L1", TRUE)), text=f"more {i}\n") for i in range(16)]
+        self.assertNotIn("changed outside", "".join(j.result() for j in jobs))
+        self.assertEqual(self.of("status").count("more "), 8)
 
     def test_a_command_that_cannot_fail_is_no_proof(self):
         self.of("start", text="a\n")
-        for bad in ("true", ":", "echo ok", "exit 0", "make test 2>&1 | tail -3", "make test | tee log", "make test || true", "make test; true"):
+        for bad in ("true", ":", "echo ok", "exit 0", "make test 2>&1 | tail -3", "make test | tee log", "make test || true", "make test; true",
+                    "make test | tail -5 2>&1", "make test || true;", 'make test; echo "exit $?"', "make test || echo FAILED", "make test || exit 0",
+                    "make test | sort", "(make test | tail -5)", "make test\necho done", "test a = b &", "make test | tail && echo ok"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for good in ("echo a | grep a", "set -o pipefail; echo a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md"):
             self.of("prove", "L1", good, rc=None)

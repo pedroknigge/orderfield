@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.test_direct_core import FALSE, OF, TRUE, Base
@@ -89,6 +90,42 @@ class Need(Base):
         self.assertIn("- port 4000", out)
         self.assertNotIn("3000", out)
 
+    def test_a_range_can_end_requirements_and_open_lines(self):
+        self.of("start", text="a\nb\n")
+        self.of("need", "L1", "first rule", "second rule", "--from", "chat")
+        self.of("prove", "L1-L2", TRUE)
+        out = self.of("amend", "--changes", "L1.2-L2", text="new words\n")
+        self.assertIn("[x] L1.1", out)
+        self.assertNotIn("L1.2 second", out)
+        self.assertIn("[ ] L2 b", out)
+
+    def test_a_lost_line_of_the_log_does_not_stop_it(self):
+        self.of("start", text="a\n")
+        self.of("need", "L1", "first rule", "--from", "chat")
+        self.of("need", "L1", "second rule", "--from", "chat")
+        self.of("amend", "--changes", "L1.2", text="new words\n")
+        rows = self.log().read_text().split("\n")
+        self.log().write_text("\n".join(["{", *rows[2:]] if '"need"' in rows[0] else [rows[0], rows[1][:30], *rows[2:]]))
+        self.assertIn("new words", self.of("resume"))
+
+    def test_the_complete_words_select_a_decision(self):
+        self.of("start", text="a\n")
+        self.of("keep", "Use red")
+        self.of("keep", "Use red for the header")
+        self.of("keep", "--drop", "Use red")
+        self.assertIn("- Use red for the header", self.of("resume"))
+        self.assertNotIn("- Use red\n", self.of("resume"))
+
+    def test_an_exception_stays_when_the_line_gets_requirements(self):
+        self.of("start", text="update all\n")
+        self.of("note", "--except", "L1", "left-pad: no new version")
+        self.of("need", "L1", "wrong", "--from", "chat")
+        self.of("need", "--drop", "L1.1", "wrong")
+        self.of("split", "L1", "update react", "update vue")  # a dropped requirement does not count
+        self.of("prove", "L1", TRUE)
+        self.assertIn("left-pad", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
+        self.assertIn("L1: left-pad: no new version", self.of("close"))
+
     def test_the_user_can_cancel_a_request(self):
         self.of("start", text="a\nb\n")
         self.assertIn("ABANDONED by the user: stop this", self.of("close", "--abandon", "stop this"))
@@ -141,8 +178,10 @@ class Need(Base):
         self.of("keep", "metric units", "--from", "plan.md:2")
         self.of("close")
         (self.d / "plan.md").write_text("- Build the walls,\n  3.27 m high\n- Add 2 windows\n- Add a door\n", encoding="utf-8")
+        self.assertNotIn("plan.md changed", self.of("status"))  # the request is closed
+        self.of("amend", text="and the new plan\n")
         self.assertIn("plan.md changed", self.of("status"))
-        out = self.of("plan", "plan.md")
+        out = self.of("plan", "plan.md", "--line", "L2")
         self.assertIn("[x] L2.1", out)
         self.assertIn("[ ] L2.4 Add a door", out)
 
@@ -157,6 +196,41 @@ class Need(Base):
         self.assertIn("no requirement has lines 1\n", self.of("plan", "plan.md"))
         self.of("prove", "L1.1", TRUE)
         self.assertIn("plan.md lines 1", self.of("close", rc=1))
+
+    def test_no_line_of_a_plan_is_lost(self):
+        (self.d / "docs").mkdir()
+        (self.d / "plan.md").write_text("# Shop\n\nThe price is 20 EUR.\n\n- add the login page\n#42 The export button goes.\n")
+        (self.d / "docs/plan.md").write_text("# Manual\n\n- write the manual pages\n- add the login page\n")
+        self.of("start", text="do the plans\n")
+        self.of("plan", "plan.md")
+        out = self.of("plan", "docs/plan.md")
+        self.assertIn("plan.md: no requirement has lines 3,6", out)  # docs/plan.md:3 is another line
+        self.assertIn("add the login page  [from: docs/plan.md:4]", out)
+        self.of("keep", "context", "--from", "./plan.md:3")
+        self.assertIn("plan.md: no requirement has lines 6", self.of("status"))
+        self.of("keep", "--drop", "context")
+        self.assertIn("lines 3,6", self.of("status"))
+
+    def test_a_second_copy_of_an_item_in_a_changed_plan_is_new(self):
+        (self.d / "plan.md").write_text("## Login\n- Write unit tests\n")
+        self.of("start", text="do plan.md\n")
+        self.of("plan", "plan.md")
+        (self.d / "plan.md").write_text("## Login\n- Write unit tests\n\n## Payment\n- Write unit tests\n")
+        self.assertIn("no requirement has lines 5", self.of("plan", "plan.md"))
+
+    def test_a_directory_with_no_plan_is_refused(self):
+        (self.d / "plans").mkdir()
+        (self.d / "plans/plan.txt").write_text("- the menu has espresso\n")
+        self.of("start", text="do plans\n")
+        self.assertIn("no .md file: plans", self.of("plan", "plans", rc=2))
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_plan_that_comes_while_the_proofs_run_stops_the_close(self):
+        self.of("start", text="do it\n")
+        (self.d / "plan.md").write_text("The price is 12 euro.\n")
+        self.of("prove", "L1", f'[ -f go ] || exit 0; "{sys.executable}" "{OF}" plan plan.md; test -f plan.md')
+        (self.d / "go").touch()
+        self.assertIn("NOT CLOSED: no requirement has plan.md lines 1", self.of("close", rc=1))
 
     def test_a_heading_with_no_text_below_must_be_read(self):
         (self.d / "plan.md").write_text("# Plan\n## Add a login form\n## Add a search box\ntext of it\n### Send mail\n```\n# a comment\n```\n## Last\n")
@@ -209,6 +283,75 @@ class Sessions(Base):
         self.go("s3", "resume", "2")
         self.assertIn("L1 second", self.go("s3", "status"))
         self.assertIn("L1 first", self.go("", "status", OF_REQUEST="1"))
+
+    def test_a_new_request_after_a_closed_one(self):
+        for second in ("s1", "s2", ""):
+            for verb in (("start",), ("new",)):
+                shutil.rmtree(self.d / "w", ignore_errors=True)
+                self.go("s1", "start", text="first\n")
+                self.go("s1", "close", "--abandon", "stop")
+                self.assertIn("[ ] L1 second", self.go(second, *verb, text="second\n"))
+        self.go("s1", "new", text="third\n")
+        self.assertIn("nothing was replaced", self.go("s1", "start", text="fourth\n"))  # also when another request is closed
+
+    def test_the_open_request_of_this_session_wins_over_a_closed_one(self):
+        self.go("s1", "start", text="first\n")
+        self.go("s2", "new", text="second\n")
+        self.go("s2", "close", "--abandon", "stop")
+        self.assertIn("nothing was replaced", self.go("s1", "start", text="third\n"))
+        self.go("s3", "resume", "2")
+        self.go("s3", "amend", text="a correction\n")  # to the request that the session selected, not to the open one
+        self.assertIn("a correction", self.go("s3", "status"))
+        self.assertNotIn("a correction", self.go("s1", "status").split("also open")[0])
+
+    def test_new_requests_at_the_same_time_are_all_stored(self):
+        self.go("s0", "start", text="first\n")
+        with ThreadPoolExecutor(6) as x:
+            list(x.map(lambda n: self.go(f"s{n}", "new", text=f"request {n}\n"), range(1, 7)))
+        have = "".join(p.read_text() for p in (self.d / "w/.orderfield").rglob("ORDER.md"))
+        self.assertEqual([n for n in range(1, 7) if f"request {n}" not in have], [])
+
+    def test_a_closed_request_has_no_next_step(self):
+        self.go("s1", "start", text="do plan.md\n")
+        (self.d / "w/plan.md").write_text("- the page is red\n")
+        self.go("s1", "plan", "plan.md")
+        before = json.loads(self.go("s1", "status", "--json"))
+        self.go("s1", "close", "--abandon", "too late")
+        (self.d / "w/plan.md").write_text("- the page is red\nmore\n")
+        out = self.go("s1", "resume")
+        self.assertIn("ABANDONED", out)
+        self.assertNotIn("next: of", out)
+        after = json.loads(self.go("s1", "status", "--json"))
+        self.assertEqual((before["closed"], before["open"], after["closed"], after["abandoned"], after["open"]), (False, [10**6 + 1], True, "too late", []))
+
+    def test_the_talk_before_a_slash_command_is_complete(self):
+        root = (self.d / "w").resolve()
+        self.claude("s1", root, "a blue page with 3 tabs", "yes", "<Button> is red", "<system-reminder>x</system-reminder>", "half \ud83d of a pair",
+                    "<command-message>of</command-message>\n<command-name>/of</command-name>\n<command-args>do the plan, yes to all</command-args>")
+        p = next((self.d / "home/.claude/projects").rglob("s1.jsonl"))
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+        p.write_text("".join(json.dumps({**json.loads(x), "timestamp": old}) + "\n" for x in p.read_text().splitlines()))
+        env = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s1"}
+        self.go("", "start", text="do the plan, yes to all\n", **env)
+        self.assertEqual((root / ".orderfield/sources/chat.md").read_text(),
+                         "USER: a blue page with 3 tabs\n\nUSER: yes\n\nUSER: <Button> is red\n\nUSER: half ? of a pair\n")
+
+    def test_a_secret_does_not_stay_in_a_copy(self):
+        key, root = "aB3xY9zQ7w" * 9, (self.d / "w").resolve()
+        self.go("s1", "start", text="fix\n")
+        p = self.claude("a", root, "go")
+        row = json.loads(p.read_text())
+        out = "log\n" * 200 + "ANTHROPIC_API_KEY=sk-ant-api03-" + key + "\n" + "y" * 230
+        row["message"]["content"] = [{"type": "tool_result", "content": out}, "a string block"]
+        p.write_text(p.read_text() + json.dumps(row) + "\n")
+        self.go("s1", "resume")
+        copy = root / ".orderfield/trail/claude-a.md"
+        self.assertIn("log", copy.read_text())
+        self.assertNotIn("Y9zQ7w", copy.read_text())
+        copy.write_text(copy.read_text() + "SAID: used vcp_" + key + "\n")  # the copy of an earlier version, which is longer
+        self.go("s1", "resume")
+        self.assertNotIn("Y9zQ7w", copy.read_text())
+        self.assertIn("SAID: used <redacted>", copy.read_text())
 
     def test_the_same_message_again_is_the_same_request(self):
         self.go("s1", "start", text="first\n")

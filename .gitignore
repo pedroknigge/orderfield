@@ -8,7 +8,6 @@ __pycache__/
 .DS_Store
 .env
 .env.*
-!.env.example
 .coverage
 htmlcov/
 coverage.xml

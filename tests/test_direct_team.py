@@ -69,6 +69,11 @@ class Team(Base):
         self.assertIn("has no quota", out)
         self.assertNotIn("--with claude", self.call("team")[1])
 
+    def test_a_harness_that_gives_no_models_does_not_stop_the_list(self):
+        (self.d / "bin/codex").write_text("#!/bin/sh\nexit 1\n")
+        (self.d / "bin/codex").chmod(0o755)
+        self.assertIn("--with codex --model (its default)", self.call("team", "--all")[1])
+
     def test_a_broken_orca_blocks_nothing(self):
         exe = self.bin / "orca"
         for text in ("#!/bin/sh\necho no json\n", "#!/bin/sh\necho '[]'\n", "#!/bin/sh\nexit 3\n"):

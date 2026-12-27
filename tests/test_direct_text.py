@@ -41,7 +41,9 @@ class Redact(unittest.TestCase):
 
     def test_the_copy_on_this_machine_keeps_what_can_be_a_requirement(self):
         for text in ("write to sales@acme.com or +5491122334455; the API runs on 192.168.1.20", "password: at least 8 characters",
-                     "color token: #0af", "version 1.15.3.0", "docker run -u 1000:1000 x", "pass: 113 tests", "sk-learn-pipeline-abc-defgh"):
+                     "color token: #0af", "version 1.15.3.0", "docker run -u 1000:1000 x", "pass: 113 tests", "sk-learn-pipeline-abc-defgh",
+                     "design token: #0af123 for buttons", "the CLI has a --token option and --password sets it", "pass=113 fail=0", "if token==other:", "def f(token=None)",
+                     "the cookie: SameSite=Lax; Max-Age=31536000"):
             self.assertEqual(redact_text(text, personal=False), text)
 
     def test_common_forms_of_a_secret(self):
@@ -49,7 +51,10 @@ class Redact(unittest.TestCase):
         for text in ("DB_PASS=" + k, "PGPASSWORD=" + k, "JWT_SECRET_KEY=" + k, "{'token': '" + k + "'}", '"access_token":"' + k + '"', "clientSecret: " + k,
                      "AccountKey=" + k, "Cookie: sid=" + k, "curl -s -u admin:" + k + " http://x", "--api-key " + k, "_authToken=" + k, "npm_" + k, "gsk_" + k,
                      "whsec_" + k, "GOCSPX-" + k, "ya29." + k, f"SG.{k}.{k}", "xapp-1-" + k, "vcp_" + k, "sb_secret_" + k, "hf_" + k, "sk_live_" + k,
-                     "https://hooks.slack.com/services/T0/B0/" + k, "123456789:" + "aB3x-" * 7):
+                     "https://hooks.slack.com/services/T0/B0/" + k, "123456789:" + "aB3x-" * 7,
+                     "https://api.telegram.org/bot123456789:" + "aB3x-" * 7 + "/getMe", "Cookie: lang=en; session=" + k, "curl -uadmin:" + k, "curl --user=admin:" + k,
+                     "curl -s \\\n  -u admin:" + k, 'curl -d "{\\"password\\": \\"' + k + '\\"}"', "Authorization: ApiKey " + k, "headers['X-Api-Key'] = '" + k + "'",
+                     "-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + k + "\n-----END PGP PRIVATE KEY BLOCK-----"):
             out = redact_text(text, personal=False)
             self.assertNotIn(k, out, text)
             self.assertNotIn("aB3x", out)
@@ -57,6 +62,7 @@ class Redact(unittest.TestCase):
     def test_long_text_is_fast(self):
         t = time.time()
         redact_text("x.y_z-" * 100_000)
+        redact_text("token:" * 10_000)
         self.assertLess(time.time() - t, 5)
 
 

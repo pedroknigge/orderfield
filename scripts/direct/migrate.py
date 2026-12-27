@@ -1,20 +1,25 @@
 """of start --migrate: an open 1.x field continues in the direct engine.
 
 The new home is built beside the old one, and two renames replace it. A cut leaves the old field, or a state that the
-same command finishes. Nothing is deleted: the 1.x records are in .orderfield/1x/.
+next command finishes. Nothing is deleted: the 1.x records are in .orderfield/1x/.
 """
+import contextlib
 import json
 import os
 import re
 import shutil
+import time
+from calendar import timegm
 from pathlib import Path
 
-from direct import homes, open_1x
-from direct.core import DIR, PART, VERSION, Field, Stop, alive
+from direct import has_direct, homes, open_1x
+from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy
 
 DONE = ("verified_contract", "verified_internal")
 OWN = re.compile(r"(plan_source |plan_ingress |slaves do not |one phase at a time|keep .* coverage honest$)")  # the kernel wrote these
-GOAL = re.compile(r"(?!\[?(?:explore|cut|build|verify|deliver)\b\]?\s*:|\[(?:explore|cut|build|verify|deliver)\]|of contrast RESOLVED then of close$).*\S")
+PHASE = re.compile(r"\[?(explore|cut|build|verify|deliver)(?:\]|\s*:)", re.I)
+SEED = "of contrast RESOLVED then of close"  # the goal that the kernel wrote if the user gave none
+HERE = ("ORDER.md", "log.jsonl", "REQUIREMENTS.md", "live", "cases", "trail", "sources", "checks", "requests", "done")  # of the direct engine
 
 
 def read(path: Path) -> dict:
@@ -27,12 +32,26 @@ def read(path: Path) -> dict:
     return data
 
 
+def ours(rec: dict) -> bool:
+    """The process of this child still runs. The system can give its number to a new process."""
+    pid = int(rec["pid"])
+    if not alive(pid):
+        return False
+    try:
+        now = timegm(time.strptime(born(pid), "%a %b %d %H:%M:%S %Y"))
+        if rec.get("start_epoch"):
+            return abs(now - float(rec["start_epoch"])) < 5
+        return now - timegm(time.strptime(rec["started_at"][:19], "%Y-%m-%dT%H:%M:%S")) < 86400  # a second try keeps the first time
+    except (ValueError, KeyError, TypeError):
+        return True
+
+
 def running(old: Path) -> list[str]:
     out = []
     for p in old.glob("waves/*/spawns/*.json"):
         try:
             rec = json.loads(p.read_text(encoding="utf-8"))
-            if rec.get("pid") and not rec.get("ended_at") and alive(int(rec["pid"])):
+            if rec.get("pid") and not rec.get("ended_at") and ours(rec):
                 out.append(f"{p.stem} (process {rec['pid']})")
         except (OSError, ValueError, AttributeError):
             continue
@@ -46,7 +65,11 @@ def build(f: Field, old: Path, kept: str) -> str:
     rows = read(old / "REQUIREMENTS.json").get("requirements") if (old / "REQUIREMENTS.json").is_file() else []
     rows = [r for r in rows or [] if isinstance(r, dict) and r.get("status") != "superseded" and str(r.get("text") or "").strip()]
     texts = {" ".join(str(r["text"]).split()) for r in rows}
-    rows += [{"text": t} for t in (" ".join(str(x).split()) for x in data.get("done_when") or []) if GOAL.match(t) and t not in texts]
+    ended = data.get("done_when_closed_phases") or []
+    for t in (" ".join(str(x).split()) for x in data.get("done_when") or []):
+        if t and t != SEED and t not in texts:
+            phase = m[1].lower() if (m := PHASE.match(t)) else ""
+            rows.append({"text": t, **({"status": DONE[0], "proof_cite": f"the phase {phase} was closed"} if phase in ended else {})})
     if not mission:
         raise Stop(f"{old / 'ORDER.json'} has no mission. Nothing was changed")
     f.home.mkdir(parents=True, exist_ok=True)
@@ -74,30 +97,38 @@ def migrate() -> None:
     home = next((h for h in homes(Path.cwd()) if open_1x(h)), None)
     new = Path(str(home or Path.cwd() / DIR) + ".new")
     if not home:
-        if (new / "1x").is_dir() and not (Path.cwd() / DIR).exists():  # a cut between the two renames
-            os.rename(new, Path.cwd() / DIR)
-            print("the migration is complete now. next: of resume")
-            return
-        raise Stop("no open field of version 1 is here. next: of start")
+        if any((h / "1x").is_dir() and has_direct(h) for h in homes(Path.cwd())):
+            return print("the migration is complete. next: of resume")
+        here = any(has_direct(h) for h in homes(Path.cwd()))
+        raise Stop(f"no open field of version 1 is here. next: of {'resume' if here else 'start'}")
     olds = [p.parent for p in open_1x(home)]
     if link := next((p for p in (home, *olds, *(d / "ORDER.json" for d in olds)) if p.is_symlink()), None):
         raise Stop(f"{link} is a link to another field. Migrate {link.resolve()}, not this one")
     if live := [n for d in olds for n in running(d)]:
         raise Stop(f"a 1.x child still runs: {', '.join(live)}. Wait for it, or end that process")
+    direct = Field.all(home) if has_direct(home) else []
+    if left := [n for x in direct for n in busy(x)]:
+        raise Stop(f"{left[0]} still runs. Wait for it, or: of stop {left[0]}")
     if new.exists():
         shutil.rmtree(new)
     new.mkdir(mode=0o700)
     try:
         (new / ".gitignore").write_text("*\n", encoding="utf-8")
+        for p in (home / x for x in HERE) if direct else ():  # the requests of this engine that are here also continue
+            if p.is_dir():
+                shutil.copytree(p, new / p.name, symlinks=True)
+            elif p.is_file():
+                shutil.copy2(p, new / p.name)
         # The latest order is the last one, so that this session continues it.
         said = []
-        for n, old in enumerate(sorted(olds, key=lambda d: (d / "ORDER.json").stat().st_mtime), 1):
+        for n, old in enumerate(sorted(olds, key=lambda d: (d / "ORDER.json").stat().st_mtime), 1 + max((x.n for x in direct), default=0)):
             f = Field(new) if n == 1 else Field(new / "requests" / str(n), home.parent)
             said.append(build(f, old, (Path(DIR) / "1x" / old.relative_to(home)).as_posix()))
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
     os.rename(home, new / "1x")
-    os.rename(new, home)
+    with contextlib.suppress(FileNotFoundError):  # another command of `of` finished it: see homes()
+        os.rename(new, home)
     print("\n".join(said))
-    print(f"The 1.x records are in {DIR}/1x/. Nothing was deleted.\nnext: of resume" + (" N (the number of the request)" if len(said) > 1 else ""))
+    print(f"The 1.x records are in {DIR}/1x/. Nothing was deleted.\nnext: of resume" + (" N (the number of the request)" if len(said) + len(direct) > 1 else ""))

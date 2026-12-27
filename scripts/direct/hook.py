@@ -40,14 +40,17 @@ def hook(o) -> None:
         data = {}
     if data.get("cwd") and os.path.isdir(data["cwd"]):
         os.chdir(data["cwd"])
-    home = next(of.homes(of.Path.cwd()), None)
+    try:
+        home = next(of.homes(of.Path.cwd()), None)
+    except OSError:  # the directory was deleted
+        return
     if not home or not of.has_direct(home):
         return
     try:
         tell(o.event, home, data)
-    except (OSError, ValueError, KeyError) as e:  # a damaged field must not stop a session or a turn
+    except Exception as e:  # a damaged field must not stop a session or a turn
         if o.event == "start":
-            print(f"The Orderfield field in {home} cannot be read: {e}")
+            print(f"The Orderfield field in {home} cannot be read: {type(e).__name__} {e}")
 
 
 def tell(event: str, home: of.Path, data: dict) -> None:
@@ -57,7 +60,7 @@ def tell(event: str, home: of.Path, data: dict) -> None:
             print("More than one Orderfield request is open here. Ask the user which one, then `of resume N`:\n"
                   + "\n".join(x.title() for x in of.Field.all(home) if not x.closed()))
         return
-    f.check()
+    f = f.sound().frozen()
     events = f.events()
     code, _, _ = of.view(f)
     todo = [i for i, v in code.items() if v not in ("ok", "note")]

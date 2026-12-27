@@ -12,7 +12,6 @@ import re
 import sqlite3
 import time
 from datetime import datetime
-from itertools import islice
 from pathlib import Path
 from urllib.parse import quote
 
@@ -51,17 +50,26 @@ def tool(name: str, data) -> tuple[str, str] | None:
 
 
 def short(v) -> str:
-    """The start and the end of a tool result. An image or a structure gives nothing."""
+    """A tool result, or the parts of it that cut() needs. An image or a structure gives nothing."""
     if isinstance(v, list):
         v = "\n".join(b.get("text") or "" for b in v if isinstance(b, dict))
     v = v.strip() if isinstance(v, str) else ""
-    if "PRIVATE KEY" in v:  # the cut below can remove the end of the key, or its start
+    if "PRIVATE KEY" in v:
         v = redact_text(v, personal=False)
-    return v if len(v) <= 600 else f"{v[:300]}\n…\n{v[-300:]}"
+    return v if len(v) <= 6000 else v[:2000] + v[-4000:]
+
+
+def cut(kind: str, x: str) -> str:
+    """The text for a copy. A cut can remove the name of a secret and leave its value, so the redaction comes first."""
+    if kind != "out" or len(x) <= 600:
+        return redact_text(x, personal=False)
+    return f"{redact_text(x[:2000], personal=False)[:300]}\n…\n{redact_text(x[-4000:], personal=False)[-300:]}"
 
 
 def blocks(content, kind: str):
     for b in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
+        if not isinstance(b, dict):
+            continue
         if b.get("type") in ("text", "input_text", "output_text"):
             yield kind, b.get("text", "")
         elif b.get("type") == "thinking":
@@ -90,7 +98,7 @@ def fresh(path: Path, since: float) -> bool:
 def cwd(path: Path) -> str | None:
     """The directory where the session started."""
     with contextlib.suppress(OSError):
-        for j in islice(rows(path), 20):
+        for j in rows(path):
             p = j.get("payload")
             if d := j.get("cwd") or (p.get("cwd") if isinstance(p, dict) else None):
                 return d
@@ -214,12 +222,17 @@ def found(f: of.Field, since: float, only):
                     yield "opencode", sid, (opencode, db, sid), d == str(root)
 
 
+# What a harness writes in the place of the user. A text such as `<Button> must be blue` is of the user.
+MACHINE = re.compile(r"# AGENTS|<(?:task-notification|system-reminder|local-command-|command-|bash-|ci-monitor-event|environment_context|user_instructions|"
+                     r"INSTRUCTIONS|permissions|turn_aborted|subagent_notification|skill|user_info|git_status|project_layout|collaboration_mode)")
+
+
 def clean(text: str) -> str:
-    m = re.search(r"<(user_query|USER_REQUEST)>(.*?)</\1>", text, re.S)
+    m = re.search(r"<(user_query|USER_REQUEST|command-args)>(.*?)</\1>", text, re.S)
     return (m[2] if m else re.sub(r"<(system-reminder|ide_\w+)>.*?</\1>", "", text, flags=re.S)).strip()
 
 
-def sessions(f: of.Field, since: float | None = None, only=lambda name, sid: True) -> list[dict]:
+def sessions(f: of.Field, since: float | None = None, only=lambda name, sid: True, kinds=tuple(NAME)) -> list[dict]:
     events = f.events()
     if since is None:
         since = (events[0]["t"] if events else time.time()) - BEFORE
@@ -227,15 +240,17 @@ def sessions(f: of.Field, since: float | None = None, only=lambda name, sid: Tru
     named = re.compile(re.escape(str(f.root)) + r"(?![\w-]|\.\w)")  # not /work/app-old for /work/app
     for name, sid, (reader, *args), at_root in found(f, since, only):
         with contextlib.suppress(OSError, sqlite3.Error, ValueError, TypeError, AttributeError, KeyError):
-            items = [(t, k, clean(s) if k == "user" else s.strip()) for t, k, s in reader(*args) if t >= since and s and s.strip()]
-            items = sorted((x for x in items if x[2] and not (x[1] == "user" and x[2].startswith(("<", "# AGENTS")))), key=lambda x: x[0])
-            text = "\n".join(s for _, _, s in items)
+            # half of a surrogate pair, which a cut of the harness can leave, cannot go to a file
+            items = [(t, k, s.encode("utf-8", "replace").decode()) for t, k, s in reader(*args) if t >= since and s and s.strip()]
+            items = [(t, k, clean(s) if k == "user" else s.strip()) for t, k, s in items]
+            items = sorted((x for x in items if x[2] and not (x[1] == "user" and MACHINE.match(x[2]))), key=lambda x: x[0])
+            text = "\n".join(s if k != "out" else f"{s[:300]}\n{s[-300:]}" for _, k, s in items)
             if not items or any(c in text[:20000] for c in CHILD) or (sid not in ids and not at_root and not named.search(text)):
                 continue
             out.append({"h": name, "sid": sid, "t0": items[0][0], "t1": items[-1][0], "items": items})
     out = sorted(out, key=lambda s: s["t1"])[-KEEP:]
     for s in out:
-        s["items"] = [(t, k, redact_text(x, personal=False)) for t, k, x in s["items"]]
+        s["items"] = [(t, k, cut(k, x)) for t, k, x in s["items"] if k in kinds]
     return out
 
 
@@ -244,12 +259,12 @@ def chat(f: of.Field) -> int:
     from direct.harness import detect
     old = [p.stat().st_mtime for p in f.home.glob("done/*/log.jsonl")]  # an earlier request has its own talk
     me, name, now = of.session()[1], detect(), time.time()
-    mine = sessions(f, max(old, default=1.0) if me else max([now - 7 * 86400, *old]), only=lambda h, sid: sid == me if me else h == name)
+    mine = sessions(f, max(old, default=1.0) if me else max([now - 7 * 86400, *old]), only=lambda h, sid: sid == me if me else h == name, kinds=("user", "say"))
     rows_ = [s for s in mine if me or now - s["t1"] < BEFORE]
     if not rows_:
         return 0
     order = " ".join(f.order.read_text(encoding="utf-8").split())
-    talk = [(t, k, x) for t, k, x in rows_[-1]["items"] if k in ("user", "say") and t < now]
+    talk = [(t, k, x) for t, k, x in rows_[-1]["items"] if t < now]
     last = next((n for n in range(len(talk) - 1, -1, -1) if talk[n][1] == "user" and (order in " ".join(talk[n][2].split()) or " ".join(talk[n][2].split()) in order)), len(talk))
     talk = talk[:last]
     if not any(k == "user" for _, k, _ in talk):
@@ -266,7 +281,10 @@ def store(f: of.Field, s: dict) -> Path:
     d.mkdir(exist_ok=True)
     path = d / f"{s['h']}-{s['sid']}.md"
     body = "\n\n".join(f"[{time.strftime('%d %b %H:%M', time.localtime(t))}] {NAME[k]}: {x}" for t, k, x in s["items"])
-    if not path.exists() or path.stat().st_size < len(body.encode()):  # the harness can delete or compact its own copy
+    old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    if len(old) > len(body):  # the harness can delete or compact its own copy
+        body = redact_text(old, personal=False).rstrip("\n")  # an earlier version of `of` knew fewer forms of secrets
+    if body + "\n" != old:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with open(fd, "w", encoding="utf-8") as out:
             out.write(body + "\n")

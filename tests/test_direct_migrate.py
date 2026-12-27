@@ -35,7 +35,7 @@ class Migrate(Base):
         self.assertIn("NOT CLOSED: L1.1.", self.of("close", rc=1))
         self.of("prove", "L1.1", TRUE)
         self.assertIn("L1.2: verified in the 1.x field: log.json", self.of("close"))
-        self.assertIn("no open field of version 1", self.of("start", "--migrate", rc=2))
+        self.assertIn("next: of resume", self.of("start", "--migrate"))
 
     def test_each_open_field_becomes_a_request(self):
         self.old()
@@ -67,6 +67,32 @@ class Migrate(Base):
         self.assertTrue((home / "ORDER.json").is_file())
         self.assertFalse((self.d / ".orderfield.new").exists())
 
+    def test_the_goal_of_a_phase_goes_with_it(self):
+        self.old(done_when=["explore: the sources are read", "build: the export opens in Excel", "of contrast RESOLVED then of close"], done_when_closed_phases=["explore"])
+        self.of("start", "--migrate")
+        out = self.of("resume")
+        self.assertIn("[ ] L1.4 build: the export opens in Excel", out)
+        self.assertIn("[n] L1.3 explore: the sources are read", out)
+        self.assertNotIn("RESOLVED", out)
+
+    def test_an_open_request_of_this_engine_stays_open(self):
+        self.of("start", text="translate the page\n")
+        self.of("keep", "the page is in French")
+        self.old(".orderfield/fields/ord_2", "ship the report")
+        self.of("start", "--migrate")
+        out = self.of("resume", "1")
+        self.assertIn("translate the page", out)
+        self.assertIn("the page is in French", out)
+        self.assertIn("ship the report", self.of("resume", "2"))
+        self.assertTrue((self.d / ".orderfield/1x/fields/ord_2/ORDER.json").is_file())
+
+    @unittest.skipIf(os.name == "nt", "the system does not tell the start time")
+    def test_a_new_process_with_the_number_of_an_old_child(self):
+        home = self.old()
+        rec = {"pid": os.getpid(), "started_at": "2026-01-01T10:00:00Z"}
+        (home / "waves/001/spawns/kid.json").write_text(json.dumps(rec))
+        self.of("start", "--migrate")
+
     @unittest.skipIf(os.name == "nt", "links need a privilege")
     def test_a_link_to_another_field_is_refused(self):
         home = self.old()
@@ -79,5 +105,6 @@ class Migrate(Base):
         self.old()
         self.of("start", "--migrate")
         os.rename(self.d / ".orderfield", self.d / ".orderfield.new")
-        self.assertIn("complete now", self.of("start", "--migrate"))
+        (self.d / "src").mkdir()
+        self.assertIn("migration is complete", self.of("start", "--migrate", cwd=self.d / "src"))
         self.assertIn("L1.1 total in cents", self.of("resume"))

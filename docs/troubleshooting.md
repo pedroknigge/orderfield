@@ -27,7 +27,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 
 | Message | Reason and next step |
 |---|---|
-| `cannot fail, so it proves nothing` | Remove `\| tail`, `\|\| true` or `; true`. `of` prints only the end of the output |
+| `cannot fail, and it proves nothing` | The last command hides the result of the test: `\| tail`, `\| sort`, `\|\| true`, `; echo done`. Remove it. `of` prints only the end of the output |
 | `is in a temporary directory` | Move the check to the tests of the project, or to `.orderfield/checks/` |
 | `a requirement needs a proof` | Give a command, or a note with `--evidence FILE` |
 | `changed while the command ran` | The user added words in that time. Read the line again and prove it again |
@@ -46,6 +46,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `WROTE OUTSIDE ITS FILES` | Look at that file. Another child can have the same one |
 | `HUNG` | 15 minutes with no output and no processor time. Change this with `--quiet-limit` |
 | `did not finish, so L5 has no proof` | The check passes, but the child stopped before its report. Read its files, then `of prove` |
+| `still runs` at `of close` | A child works, or its launcher died and the child did not. Wait, or `of stop NAME` |
 | `lost` | The launcher died. `of stop NAME` ends the child, and then start it again |
 | `Codex sandbox` | A child has no network there. Use a native sub-agent, or run the command with escalation |
 

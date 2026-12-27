@@ -51,6 +51,31 @@ class Loop(Base):
         self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
+    def test_a_case_that_ends_while_it_runs_does_not_come_back(self):
+        self.plan(p1={"L1": [["for all numbers", "test -f slow || exit 1; touch started; sleep 2; exit 0"]]})
+        self.of("prove", "L1-L2", TRUE)
+        self.loop(rc=1)
+        (self.d / "slow").touch()
+        p = subprocess.Popen([sys.executable, OF, "prove", "L1", TRUE], cwd=self.d, stdout=subprocess.DEVNULL)
+        while not (self.d / "started").exists():
+            time.sleep(.05)
+        self.loop("--reject", "c1", "reads it wrong")
+        p.wait(timeout=20)
+        self.of("prove", "L1-L2", TRUE)
+        self.loop("--off", "stop")
+        self.assertIn("The loop was turned off: stop", self.of("close"))
+        self.assertNotIn('"ok": true, "case"', self.log().read_text())
+
+    def test_a_signal_ends_the_cases(self):
+        self.plan(p1={"L1": [["for all numbers", "echo $$ > kid; sleep 40; exit 0"]]})
+        self.of("prove", "L1-L2", TRUE)
+        p = subprocess.Popen([sys.executable, OF, "loop"], cwd=self.d, env=self.env, stdout=subprocess.DEVNULL)
+        while not (self.d / "kid").exists() or not (self.d / "kid").read_text().strip():
+            time.sleep(.05)
+        p.terminate()
+        self.assertEqual(p.wait(timeout=10), 130)
+        self.assertNotEqual(subprocess.run(["ps", "-p", (self.d / "kid").read_text().strip()], capture_output=True).returncode, 0)
+
     def test_only_the_line_with_a_defect_goes_again_until_it_is_clean(self):
         fixed = "test -f fixed"
         self.plan(p1={"L1": [["for all numbers", fixed]]}, p2={"L1": [["add works", fixed + "2"]]})

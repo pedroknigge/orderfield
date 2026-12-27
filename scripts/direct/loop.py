@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 
@@ -70,6 +69,8 @@ def again(f: of.Field, ids: list[int]) -> str:
         if i in ids:
             code, out = of.execute(e["cmd"], f.root, CASE_S)
             with f.lock():
+                if (i, e["case"]) not in [(j, x["case"]) for j, x in f.cases()]:
+                    continue  # the user changed the line, or the leader rejected the case, while it ran
                 f.add("proof", lines=[i], case=e["case"], cmd=e["cmd"], ok=code == 0)
             if code:
                 bad.append(f"{e['case']} still fails: {e['rule']}\n{out[-600:]}")
@@ -102,8 +103,7 @@ def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
 
 
 def loop(o) -> None:
-    f = of.Field.find()
-    f.check()
+    f = of.Field.find().sound()
     if os.name != "posix":
         raise of.Stop("the loop needs a POSIX shell")
     if o.reject:
@@ -130,8 +130,8 @@ def loop(o) -> None:
 
 
 def begin(f: of.Field, o) -> None:
-    if busy := [c["name"] for c in f.children() if c["state"] == "running"]:
-        raise of.Stop(f"{', '.join(busy)} still runs. Wait, or: of stop {busy[0]}", 1)
+    if left := of.busy(f):
+        raise of.Stop(f"{', '.join(left)} still runs. Wait, or: of stop {left[0]}", 1)
     code, _, _ = of.view(f)
     if bad := [i for i, v in code.items() if v in ("fail", "gap", "run")]:
         raise of.Stop(f"{of.spans(bad)} is not ready. Repair it and prove it; then: of loop", 1)
@@ -157,11 +157,6 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
     print(f"pass {n}: {len(teams)} reviewers for {of.spans(ids)}", flush=True)
     extra = [x for k in ("harness", "model", "effort") if (v := getattr(o, k)) for x in ({"harness": "--with"}.get(k, f"--{k}"), v)]
     procs, before = {}, len(f.events())
-
-    def interrupt(*_) -> None:
-        raise KeyboardInterrupt
-
-    old = {s: signal.signal(s, interrupt) for s in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) != signal.SIG_IGN}
     try:
         for name, g in teams.items():
             d = f"{place}/{name}"
@@ -177,9 +172,6 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
             p.wait()
         shutil.rmtree(work, ignore_errors=True)
         raise
-    finally:
-        for s, handler in old.items():
-            signal.signal(s, handler)
     if all(c == 2 for c in codes.values()):  # refused before the start, for example with a low quota
         shutil.rmtree(work, ignore_errors=True)
         raise of.Stop("no reviewer started", 2)
@@ -208,7 +200,12 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(4) as x:
-        rows = list(x.map(judge, enumerate(texts)))
+        try:
+            rows = list(x.map(judge, enumerate(texts)))
+        except KeyboardInterrupt:
+            x.shutdown(wait=False, cancel_futures=True)
+            of.abort()
+            raise
     defects = [r for r in rows if r[2] == "defect"]
     tested = {(name, found[0]) for name, found, what, *_ in rows if what in ("obeys", "defect")}
     unsure = [r for r in rows if r[2] in ("hangs", "changes")]  # an endless loop or a race in the project looks like this

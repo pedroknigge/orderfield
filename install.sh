@@ -99,6 +99,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
 cleanup_src=""
+trap '[[ -n "$cleanup_src" ]] && rm -rf "$cleanup_src"' EXIT
 
 have_local() {
   [[ -n "${SRC}" && -f "${SRC}/SKILL.md" && -f "${SRC}/scripts/of.py" ]]
@@ -288,21 +289,13 @@ copy_skill_surface() {
   done
 }
 
-# A literal `./install.sh --project` installs below its own checkout. Stage the
-# skill surface so the destination cannot recurse into the source while it is
-# being populated.
+# The destination can be below the source, or be the source: each installed copy
+# has this script. So the files go to a temporary directory first.
 if [[ "$UNINSTALL" -eq 0 && -z "$cleanup_src" ]]; then
-  case "$base/" in
-    "$SRC/"*)
-      staged_src="$(mktemp -d "${TMPDIR:-/tmp}/orderfield-install.XXXXXX")"
-      cleanup_src="$staged_src"
-      copy_skill_surface "$staged_src"
-      SRC="$staged_src"
-      ;;
-  esac
+  cleanup_src="$(mktemp -d "${TMPDIR:-/tmp}/orderfield-install.XXXXXX")"
+  copy_skill_surface "$cleanup_src"
+  SRC="$cleanup_src"
 fi
-
-trap '[[ -n "$cleanup_src" ]] && rm -rf "$cleanup_src"' EXIT
 
 alias_skill_md() {
   # Keep classic installs identical to the repository-owned npx alias surface.
@@ -333,6 +326,7 @@ copy_one() {
 link_one() {
   local dest="$1" target="$base/.agents/skills/$NAME"
   mkdir -p "$(dirname "$dest")"
+  [[ "$(dirname "$dest")" -ef "$base/.agents/skills" ]] && return 0  # a link to the generic directory
   rm -rf "$dest"
   ln -s "$target" "$dest"
   echo "linked $dest -> $target"
@@ -356,9 +350,9 @@ remove_one() {
     echo "removed $dest"
     hit=0
   fi
-  if [[ "$(basename "$dest")" == "$NAME" ]]; then
+  if [[ "$hit" -eq 0 && "$(basename "$dest")" == "$NAME" ]]; then  # another `of` skill is not ours
     alias_dest="$(dirname "$dest")/of"
-    if [[ -d "$alias_dest" ]]; then
+    if [[ -d "$alias_dest" || -L "$alias_dest" ]]; then
       rm -rf "$alias_dest"
       echo "removed $alias_dest"
     fi
@@ -444,11 +438,9 @@ write_codex_pointer() {
   touch "$agents_md"
   strip_block "$agents_md"
   {
-    echo ""
     echo "$BEGIN_MARKER"
     codex_pointer_block
     echo "$END_MARKER"
-    echo ""
   } >> "$agents_md"
   echo "pointer $agents_md"
 }

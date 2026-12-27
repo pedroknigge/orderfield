@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import hashlib
 import importlib
 import json
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 from direct import has_direct, homes, open_1x
@@ -60,6 +62,7 @@ class Field:
         self.n = int(home.name) if root else 1
         self.order, self.log = home / "ORDER.md", home / "log.jsonl"
         self.live = home / "live"
+        self.seen: list[dict] | None = None
 
     @staticmethod
     def find() -> "Field":
@@ -115,7 +118,15 @@ class Field:
                 fcntl.flock(f, fcntl.LOCK_EX)
                 yield
 
+    def frozen(self) -> "Field":
+        """The field as it is now. Another command can write while a view reads it more than one time."""
+        f = copy.copy(self)
+        f.seen = self.events()
+        return f
+
     def events(self) -> list[dict]:
+        if self.seen is not None:
+            return self.seen
         out = []
         for raw in self.log.read_text(encoding="utf-8", errors="replace").split("\n") if self.log.exists() else []:  # not splitlines: U+2028
             with contextlib.suppress(ValueError):  # a cut can leave half a line
@@ -157,8 +168,14 @@ class Field:
         os.chmod(tmp, 0o444)
         os.replace(tmp, self.order)
 
+    def sound(self) -> "Field":
+        with self.lock():  # `of amend` writes the log and then the file
+            self.check()
+        return self
+
     def check(self) -> None:
-        """The log holds each version of the order, so a changed file is restored."""
+        """The log holds each version of the order, so a changed file is restored. The caller has the lock."""
+        private(self.root / DIR)
         last = next((e for e in reversed(self.events()) if "sha" in e), None)
         if last and (not self.order.exists() or digest(self.order.read_bytes()) != last["sha"]):
             tmp = self.home / f"ORDER.{os.getpid()}.tmp"
@@ -179,7 +196,8 @@ class Field:
                 if not any("from" in p for p in out.get(i, [])):
                     out.pop(i, None)
             for i, n in map(order, e.get("ends", [])):  # new words for one requirement; the others stay
-                out[i][n - 1]["drop"] = f"changed by L{e['at']}"
+                if n <= len(out.get(i, [])):  # a damaged line of the log can lose a requirement
+                    out[i][n - 1]["drop"] = f"changed by L{e['at']}"
             if e["k"] == "split":
                 out[e["changes"][0]] = [{"text": p} for p in e["parts"]]
             elif e["k"] == "need":
@@ -192,7 +210,8 @@ class Field:
 
     def rows(self) -> list[tuple[int, str, bool]]:
         """(id, text, open to proof). A line with parts stays as their title."""
-        text, parts, out = self.order.read_text(encoding="utf-8"), self.parts(), []
+        text, parts, out = next((e["text"] for e in reversed(self.events()) if "sha" in e), None), self.parts(), []
+        text = self.order.read_text(encoding="utf-8") if text is None else text  # a damaged log
         for i, s in enumerate(text.split("\n"), 1):
             if s.strip():
                 left = [(i * PART + n, p) for n, p in enumerate(parts.get(i, []), 1) if "drop" not in p]
@@ -209,12 +228,15 @@ class Field:
 
     def plans(self) -> list[tuple[dict, list[int], bool]]:
         """(plan, its lines that no requirement and no decision names, changed on disk after it was stored)"""
-        out, events = [], self.events()
-        for n, e in {e["name"]: (n, e) for n, e in enumerate(events) if e["k"] == "plan"}.values():
+        out, events, kept = [], self.events(), self.facts()  # a decision that was removed does not count
+        last = {e["name"]: (n, e) for n, e in enumerate(events) if e["k"] == "plan"}
+        names = "|".join(map(re.escape, sorted(last, key=len, reverse=True)))  # docs/plan.md:3 is not plan.md:3
+        for n, e in last.values():
             read = set(e["read"])
-            for x in events[n:]:  # the line numbers of an earlier version are not those of this one
-                for src in (x.get("from") or "",) if x["k"] in ("need", "keep") else ():
-                    for a, b in re.findall(re.escape(e["name"]) + r":(\d+)(?:-(\d+))?", src):
+            # the line numbers of an earlier version are not those of this one
+            for x in [x for x in events[n:] if x["k"] == "need"] + [x for x in kept if x["t"] >= e["t"]]:
+                for name, a, b in re.findall(rf"(?<![\w./\\-])(?:\./)?({names}):(\d+)(?:-(\d+))?", x.get("from") or ""):
+                    if name == e["name"]:
                         read |= set(range(int(a), int(b or a) + 1))
             path = self.root / e["path"]
             out.append((e, [n for n in e["lines"] if n not in read], path.is_file() and digest(path.read_bytes()) != e["file_sha"]))
@@ -236,7 +258,7 @@ class Field:
         """What stays out of a line that has proof, and why."""
         out: dict[int, list[str]] = {}
         for e in self.events():
-            for i in [i for i in out if base(i) in e.get("changes", [])]:
+            for i in [i for i in out if base(i) in e.get("changes", []) and (i >= PART or e["k"] != "split")]:
                 del out[i]
             for i in e.get("except", []):
                 out[i] = [*(w for w in out.get(i, []) if w != e["why"]), e["why"]] if e["why"] else []
@@ -256,6 +278,8 @@ class Field:
             if not hit:
                 raise Stop(f"{part} names no line of the order")
             out += hit
+        if not out:
+            raise Stop("the line list is empty; use L3,L5-L9 or L3.1")
         return sorted(set(out))
 
     def state(self) -> tuple[dict[int, dict], dict[int, int]]:
@@ -277,7 +301,9 @@ class Field:
                 c.pop(e["case"], None)
             for i in e.get("lines", []) if e["k"] != "plan" else ():  # those are lines of the file
                 if "case" in e:
-                    cases.setdefault(i, {})[e["case"]] = {**cases.get(i, {}).get(e["case"], {}), **e}
+                    rows = cases.setdefault(i, {})
+                    if "text" in e or e["case"] in rows:  # a result can come after the end of its case
+                        rows[e["case"]] = {**rows.get(e["case"], {}), **e}
                 elif "by" in e and e.get("files"):
                     have[i] = [x for x in have.get(i, []) if x.get("files") and not clash(x["files"], e["files"])] + [e]
                 else:
@@ -324,6 +350,13 @@ class Field:
                     c["state"] = "lost"
                 out.append(c)
         return out
+
+
+def private(home: Path) -> None:
+    """The request and the talk can hold private data. An earlier version made the directory with mode 0755."""
+    with contextlib.suppress(OSError):  # the directory of another user
+        if os.name == "posix" and home.stat().st_mode & 0o077:
+            home.chmod(0o700)
 
 
 def base(i: int) -> int:
@@ -374,16 +407,21 @@ def born(pid: int) -> str:
     if os.name != "posix":
         return ""
     try:
-        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout.strip()
+        return " ".join(subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                       env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout.split())
     except OSError:
         return ""
 
 
 def same(pid: int, when: str) -> bool:
     """The process is alive, and its number was not given to a new process."""
-    now = born(pid) if pid else ""
-    return bool(pid) and alive(pid) and now in ("", when)
+    return bool(pid) and alive(pid) and born(pid) in ("", when)
+
+
+def busy(f: Field) -> list[str]:
+    """The children that still work, also if their launcher ended."""
+    rows = [c for c in f.children() if c["state"] in ("running", "lost")]
+    return [c["name"] for c in rows if c["state"] == "running" or importlib.import_module("direct.run").orphan(c)]
 
 
 def ranges(ns: list[int]) -> str:
@@ -401,32 +439,72 @@ def spans(ids) -> str:
     return ",".join(label(a) if a == b else f"{label(a)}-{label(b)}" for a, b in out)
 
 
+FILTER = {"tail", "head", "cat", "tee", "less", "more", "sort", "uniq", "wc", "nl", "tr", "cut", "column", "fold", "rev"}
+
+
+def blind(cmd: str) -> str:
+    """The last command of `cmd`, if it hides the exit code of what comes before it. Empty: the command can fail."""
+    s = re.sub(r"\\.", "x", cmd, flags=re.S)
+    s = re.sub(r"""'[^']*'|"[^"]*"|`[^`]*`""", "x", s)
+    while (t := re.sub(r"\$\(\([^()]*\)\)|\$\([^()]*\)", "x", s)) != s:
+        s = t
+    s = re.sub(r"(?m)(^|\s)#.*$", "", s)
+    s = re.sub(r"&>>?\s*\S+|\d*[<>]+&?\s*[^\s;|&()]+", " ", s)
+    s = re.sub(r"[\s;)}]+$", "", s)
+    steps = re.split(r"(\|\||&&|\|&?|;|&|\n)", s)
+    while True:
+        last, op = steps[-1].strip(" \t({"), steps[-2] if len(steps) > 1 else ""
+        word = (last.split() or [""])[0]
+        if op == "&" and not last:
+            return "&"
+        if op.startswith("|") and op != "||" and word in FILTER:
+            return "" if "pipefail" in cmd else last
+        if word not in ("true", ":", "echo", "printf") and last != "exit 0":
+            return ""
+        if op != "&&":  # `test && echo ok` has the exit code of the test
+            before = "".join(steps[:-1])  # `grep x f && exit 1; exit 0` can fail
+            return "" if op in (";", "\n") and re.search(r"\bset -\w*e|\bexit [1-9$]", before) else last
+        steps = steps[:-2]
+
+
 def lasting(cmd: str, root: Path) -> None:
     """Refuse a command that cannot fail, or that cannot run again at close, perhaps on another day and by another agent."""
-    tail = re.search(r"\|\s*(tail|head|cat|tee|less|more)\b[^|;&]*$|(\|\|\s*(?:true|:)|;\s*(?:true|:|exit 0))\s*$", cmd)
-    if tail and "pipefail" not in cmd:
-        raise Stop(f"the exit code of this command is that of `{tail[0].strip('|; ').strip()}`, not that of the test, so it cannot fail. "
-                   "Remove that part; `of` prints only the end of the output")
-    if re.fullmatch(r"\s*(true|:|exit 0|echo\b[^|;&]*)\s*", cmd):
-        raise Stop(f"`{cmd.strip()}` cannot fail, so it proves nothing. Give a command that fails while the line is not done")
+    if hides := blind(cmd):
+        raise Stop(f"the exit code of this command is that of `{hides}`, so it cannot fail, and it proves nothing. "
+                   "The test itself must be the last command; `of` prints only the end of the output")
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
+    made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
     for word in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
+        if word in made:
+            continue
         path = Path(word).resolve()
         if path.is_file() and not path.is_relative_to(root) and any(path.is_relative_to(t) for t in tmp):
             raise Stop(f"{word} is in a temporary directory, so the proof cannot run again later. "
                        f"Move it to the tests of the project or to {root / DIR / 'checks'}")
 
 
-def shell(cmd: str, root: Path) -> tuple[bool, str]:
-    code, out = execute(cmd, root)
+RUNNING: set[int] = set()  # the checks of this process
+
+
+def abort() -> None:
+    """End the checks that run in other threads."""
+    for pid in list(RUNNING) if os.name == "posix" else ():
+        with contextlib.suppress(OSError):
+            os.killpg(pid, signal.SIGKILL)
+
+
+def shell(cmd: str, root: Path, started=lambda pid: None) -> tuple[bool, str]:
+    code, out = execute(cmd, root, started=started)
     return code == 0, out
 
 
-def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S) -> tuple[int, str]:
+def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda pid: None) -> tuple[int, str]:
     """(exit code, output). The output goes to a file: a pipe stays open while a background process has it."""
     with tempfile.TemporaryFile() as f:
         p = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=os.name == "posix")
+        RUNNING.add(p.pid)
         try:
+            started(p.pid)
             code = p.wait(timeout=limit)
         except BaseException as e:
             with contextlib.suppress(OSError):
@@ -435,6 +513,10 @@ def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S) -> tuple[int, st
             if not isinstance(e, subprocess.TimeoutExpired):
                 raise
             code = -1
+        if os.name == "posix":  # what the check left in the background
+            with contextlib.suppress(OSError):
+                os.killpg(p.pid, signal.SIGKILL)
+        RUNNING.discard(p.pid)
         f.seek(0)
         out = f.read().decode("utf-8", "replace").strip()
     return code, out if code != -1 else f"{out[-2000:]}\nno result after {limit} s".strip()
@@ -479,13 +561,14 @@ def tell_host(f: Field) -> None:
 
 def table(f: Field) -> None:
     """REQUIREMENTS.md: the same state for people. The log is the source; each command writes this file again."""
+    f = f.frozen()
     code, now, _ = view(f)
     left = f.excepts()
     word = {"open": "open", "ok": "proved", "fail": "FAILS", "note": "seen", "gap": "NOT DONE", "run": "in work"}
     out = ["# Requirements", "", "`of` writes this file. The words of the user are in ORDER.md.", ""]
     for i, text, leaf in f.rows():
         if not leaf:
-            out += ["", f"**{label(i)}** {text}", ""]
+            out += ["", f"**{label(i)}** {text}" + "".join(f" (stays out: {w})" for w in left.get(i, [])), ""]
             continue
         e = now.get(i, {})
         how = f"`{e['cmd']}`" if e.get("cmd") else e.get("why", "")
@@ -500,6 +583,7 @@ def table(f: Field) -> None:
 
 
 def show(f: Field) -> None:
+    f = f.frozen()
     code, now, changed = view(f)
     table(f)
     left = f.excepts()
@@ -512,10 +596,10 @@ def show(f: Field) -> None:
         if hide and i >= PART and len(text) > 240:
             text = text[:240] + "…"
         extra = f"   <- changed by L{changed[i]}; the later line wins" if i in changed else ""
+        extra += "".join(f"   (stays out: {w})" for w in left.get(i, []))
         if not leaf:
             print(f"    {label(i)} {text}{extra}")
             continue
-        extra += "".join(f"   (stays out: {w})" for w in left.get(i, []))
         if code[i] == "open" and i in now:
             extra += f"   ({stale(f.root, now[i])} changed after you looked at it; look again)"
         if code[i] in ("note", "gap"):
@@ -542,10 +626,11 @@ def show(f: Field) -> None:
         if x.n != f.n and x.events() and not x.closed():
             print(f"also open here, for another session: {x.title()}. Do not work on it. Its children write: "
                   + (", ".join(p for c in x.children() if c["state"] == "running" for p in c["files"]) or "nothing now"))
-    unread = [(e, left) for e, left, _ in f.plans() if left]
+    plans = [] if end else f.plans()
+    unread = [(e, left) for e, left, _ in plans if left]
     for e, left in unread:
         print(f"plan   {e['name']}: no requirement has lines {ranges(left)}")
-    for e in [e for e, _, moved in f.plans() if moved]:
+    for e in [e for e, _, moved in plans if moved]:
         print(f"plan   {e['path']} changed after it was stored. next: of plan {e['path']}")
     talk = f.home / "sources/chat.md"
     if end:
@@ -591,42 +676,43 @@ def start(o) -> None:
     if old := [p for h in homes(Path.cwd()) for p in open_1x(h)]:
         raise Stop(f"an open field of version 1 is here: {old[0]}. next: of start --migrate")
     text = message()
-    home.mkdir(mode=0o700, exist_ok=True)  # the request and the talk can hold private data
+    home.mkdir(mode=0o700, exist_ok=True)
+    private(home)
     f, sid = Field(home), session()[1]
-    if f.events():
-        rows = Field.all(home)
-        mine = Field.select(home, sid)
-        same_text = next((x for x in rows if not x.closed() and next((e["text"] for e in x.events() if e["k"] == "start"), "") == text), None)
-        used = bool(mine and sid and any(e.get("sid") == sid for e in mine.events()))
-        if same_text:
-            f = same_text
-        elif o.new or (free := next((x for x in rows if x.closed()), None)) is None:
+    with f.lock():  # one lock for the number of the request and its first event
+        if f.events():
+            rows = Field.all(home)
+            mine = Field.select(home, sid)
             others = [x for x in rows if not x.closed()]
-            if o.new and others:
-                n = max(x.n for x in rows) + 1
-                (home / "requests" / str(n)).mkdir(parents=True)
-                f = Field(home / "requests" / str(n), home.parent)
-            elif used or not sid and len(others) == 1:
+            same_text = next((x for x in others if next((e["text"] for e in x.events() if e["k"] == "start"), "") == text), None)
+            used = bool(mine and sid and any(e.get("sid") == sid for e in mine.events()))
+            if same_text:
+                f = same_text
+            elif used and (mine.closed() or not o.new) or not o.new and not sid and len(others) == 1:
                 f = mine
+            elif len(others) < len(rows):
+                f = next(x for x in rows if x.closed())
+            elif o.new:
+                n = max(x.n for x in rows) + 1
+                (home / "requests" / str(n)).mkdir(parents=True, exist_ok=True)
+                f = Field(home / "requests" / str(n), home.parent)
             else:
                 raise Stop("another session has an open request here:\n" + "\n".join(x.title() for x in others)
                            + "\nTo continue it: of resume. For a different request at the same time: of start --new", 3)
-        else:
-            f = mine if used and mine.closed() else free
-    with f.lock():
-        if f.closed():
-            if any(c["state"] == "running" for c in f.children()):
-                raise Stop("a child of the closed request still runs; wait for it or stop it")
-            f.archive()
-        if f.events():  # a second session, or a restart after a cut
-            f.check()
-            if o.loop:
-                f.add("loop", loop=True)
-            print("a field exists here; nothing was replaced. New words from the user: of amend\n")
-        else:
-            if not (home / ".gitignore").exists():
-                (home / ".gitignore").write_text("*\n", encoding="utf-8")
-            f.write_order(text, "start", v=VERSION, **({"loop": True} if o.loop else {}))
+        with f.lock() if f.n > 1 else contextlib.nullcontext():
+            if f.closed():
+                if left := busy(f):
+                    raise Stop(f"{left[0]}, a child of the closed request, still runs. Wait for it, or: of stop {left[0]}")
+                f.archive()
+            if f.events():  # a second session, or a restart after a cut
+                f.check()
+                if o.loop:
+                    f.add("loop", loop=True)
+                print("a field exists here; nothing was replaced. New words from the user: of amend\n")
+            else:
+                if not (home / ".gitignore").exists():
+                    (home / ".gitignore").write_text("*\n", encoding="utf-8")
+                f.write_order(text, "start", v=VERSION, **({"loop": True} if o.loop else {}))
     os.environ["OF_REQUEST"] = str(f.n)
     if not (f.home / "sources/chat.md").exists():
         from direct import trail
@@ -650,9 +736,11 @@ def amend(o) -> None:
         else:
             at = old.count("\n") + 3
             whole, ends, parts = set(), set(), f.parts()
-            for word in re.split(r"[,\s]+", o.changes or ""):
+            if o.changes is not None:
+                f.pick(o.changes)  # refuse a bad list
+            for word in filter(None, re.split(r"[,\s]+", o.changes or "")):
                 for i in f.pick(word):
-                    one = "." in word and "from" in parts[base(i)][order(i)[1] - 1]
+                    one = i >= PART and "." in word and "from" in parts[base(i)][order(i)[1] - 1]
                     ends.add(i) if one else whole.add(base(i))
             gone = [i for i in f.lines() if i >= PART and base(i) in whole and "from" in parts[base(i)][order(i)[1] - 1]]
             f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=sorted(whole),
@@ -703,9 +791,9 @@ def plan(o) -> None:
     from direct.items import items
     f, files = Field.find(), []
     for p in map(Path, o.files):
-        files += sorted(p.rglob("*.md")) if p.is_dir() else [p]
+        files += (sorted(p.rglob("*.md")) or [p]) if p.is_dir() else [p]
     if bad := [str(p) for p in files if not p.is_file()]:
-        raise Stop(f"no such file: {', '.join(bad)}")
+        raise Stop(f"no such file, or a directory with no .md file: {', '.join(bad)}. Give the files of the plan")
     with f.lock():
         f.check()
         text = {i: s for i, s, _ in f.rows() if i < PART}
@@ -715,18 +803,23 @@ def plan(o) -> None:
             name = rel.replace("\\", "/")
             to = base(f.pick(o.line)[0]) if o.line else next((i for i, s in text.items() if p.name in s or str(o.files[0]) in s), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
-            copy, known = f.home / "sources" / name.replace("/", "__"), set()
-            for e, left, _ in f.plans() if copy.is_file() else ():  # what was read in the earlier version, and did not change
+            store, known, plans = f.home / "sources" / name.replace("/", "__"), Counter(), f.plans()
+            for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
                 if e["name"] == name:
-                    was = copy.read_text(encoding="utf-8", errors="replace").split("\n")
-                    known = {was[n - 1].strip() for n in e["lines"] if n not in left and n <= len(was)}
-            copy.write_bytes(data)
+                    was = store.read_text(encoding="utf-8", errors="replace").split("\n")
+                    known = Counter(was[n - 1].strip() for n in e["lines"] if n not in left and n <= len(was))
+            store.write_bytes(data)
             found, text_ = items(body), body.split("\n")
-            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*(#|```|~~~)", s)]
+            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*(#{1,6}\s|```|~~~)", s)]
             lines = sorted(lines + bare_headings(text_))
-            read = {n for _, a, b in found for n in range(a, b + 1)} | {n for n in lines if text_[n - 1].strip() in known}
+            read = {n for _, a, b in found for n in range(a, b + 1)}
+            for n in lines:
+                if known[s := text_[n - 1].strip()] > 0:  # a second copy of a known line is new
+                    known[s] -= 1
+                    read.add(n)
             f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read))
-            have = {x["text"].casefold() for x in f.parts().get(to, [])}  # also the dropped ones: they stay out
+            other = tuple(f"{e['name']}:" for e, _, _ in plans if e["name"] != name)  # the same item of another plan is other work
+            have = {x["text"].casefold() for x in f.parts().get(to, []) if not other or not x.get("from", "").startswith(other)}  # also the dropped ones: they stay out
             for t, a, b in found:
                 if t.casefold() not in have:
                     f.add("need", to=to, needs=[t], **{"from": f"{name}:{a}" + (f"-{b}" if b > a else "")})
@@ -738,6 +831,7 @@ def keep(o) -> None:
     with f.lock():
         if o.drop:
             hit = [e["text"] for e in f.facts() if text and text in e["text"]]
+            hit = [text] if text in hit else hit
             if len(set(hit)) != 1:
                 raise Stop(f"{len(set(hit))} decisions have these words; give the words of one: of keep --drop 'WORDS'")
             f.add("unkeep", text=hit[0])
@@ -757,7 +851,7 @@ def split(o) -> None:
         ids = {base(i) for i in f.pick(o.line)}
         if len(ids) != 1 or len(parts) < 2 or not all(parts):
             raise Stop("give one line and two or more parts: of split L1 'PART' 'PART'")
-        if any("from" in p for p in f.parts().get(min(ids), [])):
+        if any("from" in p and "drop" not in p for p in f.parts().get(min(ids), [])):
             raise Stop(f"{o.line} has requirements; add one with: of need {o.line} 'REQUIREMENT'")
         if busy := [c["name"] for c in f.children() if c["state"] == "running" and ids & {base(i) for i in c["lines"]}]:
             raise Stop(f"{busy[0]} works on {o.line} now")
@@ -776,13 +870,14 @@ def resume(o) -> None:
     with f.lock():
         f.check()
         sid = session()[1]
-        if o.verb == "resume" and sid and "OF_CHILD" not in os.environ and not f.closed() and (o.request or not any(e.get("sid") == sid for e in f.events())):
-            f.add("join")
+        if o.verb == "resume" and sid and "OF_CHILD" not in os.environ and (o.request or not f.closed() and not any(e.get("sid") == sid for e in f.events())):
+            f.add("join")  # `of amend` goes to the request that the user selected, also if it is closed
     if o.json:
-        (code, now, changed), left = view(f), f.excepts()
-        return print(json.dumps({"root": str(f.root), "lines": [
+        f = f.frozen()
+        (code, now, changed), left, end = view(f), f.excepts(), f.end()
+        return print(json.dumps({"root": str(f.root), "closed": bool(end), "abandoned": (end or {}).get("why"), "lines": [
             {"id": i, "name": label(i), "text": s, "state": code[i], "changed_by": changed.get(base(i)), "stays_out": left.get(i, [])} for i, s in f.lines().items()],
-            "open": [i for i, v in code.items() if v not in ("ok", "note")], "children": f.children()}, ensure_ascii=False))
+            "open": [i for i, v in code.items() if v not in ("ok", "note") and not end], "children": f.children()}, ensure_ascii=False))
     show(f)
     out = ""
     with contextlib.suppress(OSError):  # no git
@@ -796,8 +891,7 @@ def resume(o) -> None:
 
 
 def prove(o) -> None:
-    f = Field.find()
-    f.check()
+    f = Field.find().sound()
     before = len(f.events())
     ids = f.pick(o.lines)
     lasting(o.command, f.root)
@@ -818,9 +912,9 @@ def prove(o) -> None:
 
 def note(o) -> None:
     f = Field.find()
-    f.check()
-    ids = f.pick(o.lines)
     with f.lock():
+        f.check()
+        ids = f.pick(o.lines)
         why = " ".join(o.why.split())
         seen = {}
         for p in o.evidence or []:
@@ -840,19 +934,20 @@ def note(o) -> None:
 
 
 def close(o) -> None:
-    f = Field.find()
-    f.check()
+    f = Field.find().sound()
     if o.abandon is not None:
         why = " ".join(o.abandon.split())
         if not why or os.environ.get("OF_CHILD"):
             raise Stop("only the user can abandon a request: of close --abandon 'the words of the user'")
-        if busy := [c["name"] for c in f.children() if c["state"] == "running"]:
-            raise Stop(f"{', '.join(busy)} still runs. First: of stop {busy[0]}")
+    if left := busy(f):
+        raise Stop(f"{', '.join(left)} still runs. Wait for it, or: of stop {left[0]}")
+    if o.abandon is not None:
         with f.lock():
             f.add("closed", why=why)
         tell_host(f)
         return show(f)
-    code, now, _ = view(f)
+    before = len(f.events())
+    code, now, _ = view(f.frozen())
     bad = [i for i, v in code.items() if v not in ("ok", "note")]
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:
         show(f)
@@ -868,16 +963,18 @@ def close(o) -> None:
             ok, out = shell(cmd, f.root)
             if not ok:
                 with f.lock():
-                    for i, e in rows:
-                        if e["cmd"] == cmd:
+                    have = {(i, e["case"]) for i, e in f.cases()}
+                    for i, e in rows:  # not for words that changed, or a case that was rejected, while it ran
+                        if e["cmd"] == cmd and not f.moved(before, [i]) and ("case" not in e or (i, e["case"]) in have):
                             f.add("proof", lines=[i], cmd=cmd, ok=False, **{k: e[k] for k in ("by", "files", "case") if k in e})
                             bad.append(i)
                 print(f"fails now: {cmd}\n{out[-1500:]}")
     with f.lock():  # the user can add a line while the proofs run
         looked = {i: now[i] for i, v in code.items() if v == "note"}
-        code, now, _ = view(f)  # a proof can write the file that a note names; the note was good when the proofs began
+        code, now, _ = view(f.frozen())  # a proof can write the file that a note names; the note was good when the proofs began
         bad += [i for i, v in code.items() if v not in ("ok", "note") and not (v == "open" and i in looked and now.get(i) == looked[i])]
-        if not bad:
+        late = [f"{e['name']} lines {ranges(x)}" for e, x, _ in f.plans() if x]  # a plan that came while the proofs ran
+        if not bad and not late:
             f.add("closed")
     table(f)
     if bad:
@@ -885,19 +982,22 @@ def close(o) -> None:
         if out := [i for i, why in f.excepts().items() if why and i in bad and code[i] == "open"]:
             print(f"{spans(out)}: the exception is stored. The rest of the line still needs a proof: of prove {spans(out)} 'TEST COMMAND'")
         raise Stop(f"NOT CLOSED: {spans(set(bad))}. Only the user can drop a line (of amend).", 1)
+    if late:
+        raise Stop(f"NOT CLOSED: no requirement has {'; '.join(late)}", 1)
     tell_host(f)
     print("CLOSED. Tell the user which lines have no executable proof:")
     seen: dict[str, list[int]] = {}
     left: dict[str, list[int]] = {}
+    titles = {i for i, _, _ in f.rows()}
     for i, w in f.excepts().items():
-        for why in w if i in code else []:
+        for why in w if i in titles else []:
             left.setdefault(why, []).append(i)
     for i, e in now.items():
         if e["k"] == "note" and i in code:
             seen.setdefault(e["why"] + "".join(f" ({p})" for p in e.get("seen", {})), []).append(i)
     print("\n".join(f"  {spans(v)}: {k}" for k, v in seen.items()) or "  none")
-    if off := [e["why"] for e in f.events() if e["k"] == "loop" and not e["loop"]]:
-        print(f"The loop was turned off: {off[-1]}")
+    if (last := next((e for e in reversed(f.events()) if "loop" in e), {})).get("loop") is False:
+        print(f"The loop was turned off: {last['why']}")
     if rejected := [e for e in f.events() if e["k"] == "reject"]:
         print("Tell the user which findings of the loop you rejected, and why:")
         print("\n".join(f"  {e['case']}: {e['why']}" for e in rejected))
@@ -991,6 +1091,13 @@ def main(argv=None) -> None:
     o = parser(argv[0] if argv else "").parse_args(argv)
     if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook"):
         raise Stop(f"{child} is a child, and only the leader changes the field or posts. Put it in your report")
+
+    def interrupt(*_) -> None:  # so that a check, which has its own process group, ends with `of`
+        raise KeyboardInterrupt
+
+    for s in (getattr(signal, x) for x in ("SIGTERM", "SIGHUP") if hasattr(signal, x)):
+        if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps its meaning
+            signal.signal(s, interrupt)
     try:
         o.fn(o)
     except KeyboardInterrupt:

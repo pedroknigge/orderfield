@@ -108,7 +108,7 @@ def models(name: str) -> list[str]:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
         text = ask(HARNESS[name].binary, name == "codex")
         if name == "codex":
-            rows = next(j["result"]["data"] for j in map(json.loads, text.splitlines()) if j.get("id") == 2)
+            rows = next((j["result"]["data"] for j in map(json.loads, text.splitlines()) if j.get("id") == 2), [])
             rows = [(not m.get("isDefault"), m["id"]) for m in rows if not m.get("hidden")]
         elif name == "grok":
             rows = [(not m[2], m[1]) for m in re.finditer(r"(?m)^\s+[*-]\s+([\w./:-]+)(\s+\(default\))?\s*$", text) if m[1] != "default"]

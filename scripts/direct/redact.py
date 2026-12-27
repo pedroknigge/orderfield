@@ -6,22 +6,27 @@ requirement. A match with only short lower-case words is a name (`sk-learn-pipel
 import re
 
 HIDDEN = "<redacted>"
-PREFIX = re.compile(r"\b(?:(?:sk|xai|gsk|pplx|hf|glpat|npm|whsec|vc[pkia]|sbp|sb_secret|dop_v1|GOCSPX|github_pat|gh[oprsu]|[sr]k_(?:live|test)|xox[a-z]|xapp)[-_]"
+PREFIX = re.compile(r"(?:\b|(?<=/bot))(?:(?:sk|xai|gsk|pplx|hf|glpat|npm|whsec|vc[pkia]|sbp|sb_secret|dop_v1|GOCSPX|github_pat|gh[oprsu]|[sr]k_(?:live|test)|xox[a-z]|xapp)[-_]"
                     r"[A-Za-z0-9_\-]{16,}|ya29\.[A-Za-z0-9_\-]{16,}|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}|AIza[A-Za-z0-9_\-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}"
                     r"|\d{8,10}:[A-Za-z0-9_\-]{35}|eyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+)")
-PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
+PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S)
+QUOTE = r"(?:\\?[\"'])?"  # also as JSON in a string
 KEY = (r"(?:api[_-]?key|(?:access|private|secret|account)[_-]?key|token|secret|passw(?:or)?d|passphrase|(?<![A-Za-z])pass|pgpass|pwd|authorization|cookie)"
-       r"[\"']?")
+       + QUOTE + r"\]?")
+FLAG = re.compile(r"(?i)((?<!\S)--(?:[a-z\-]{1,30}-)?(?:api-key|token|secret|password|passphrase)\s+)[^\s-]\S*")
 VALUES = (  # the name stays, the value goes
-    re.compile(r"(?i)(\bauthorization[\"']?\s*[:=]\s*[\"']?(?:basic|digest|ntlm|negotiate|bearer|token)\s+)[^\s\"']+"),
+    re.compile(rf"(?i)(\bauthorization{QUOTE}\]?\s*[:=]\s*{QUOTE}(?:(?:basic|digest|ntlm|negotiate|bearer|token)\s+|[a-z][\w\-]*\s+(?=[^\s\"']*\d)(?=[^\s\"']{{8}})))[^\s\"'\\]+"),
+    # all cookies of a line, if one of them has the form of a secret
+    re.compile(rf"(?i)(\bcookie{QUOTE}\]?\s*[:=]\s*{QUOTE})(?=[^\n\"']*=(?!\d+\b)(?=[^\s;\"']{{0,200}}\d)[^\s;\"']{{8}})[^\n\"'\\]+"),
     re.compile(r"(?i)(\bbearer\s+)(?=\S*\d)[A-Za-z0-9._\-+/=]{8,}"),
     re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]{0,20}://[^/\s@:]{0,100}:)[^/\s@]+(?=@)"),  # the password in a URL
     re.compile(r"(\bhooks\.slack\.com/services/)[^\s\"']+"),
     # quoted; or directly after "="; or six characters with a digit, so that "password: at least 8 characters" stays
-    re.compile(rf"(?i)({KEY}(?:\s*[:=]\s*(?=[\"'])|=(?=[^\s\"'])|\s*[:=]\s*(?=[^\s,;\"']*\d)(?=[^\s,;\"']{{6}})))"
-               r"(?!<redacted>)(?:\"[^\"\n]+\"|'[^'\n]+'|[^\s,;\"'&]+)"),
-    re.compile(r"(?i)((?<!\S)--(?:[a-z\-]{1,30}-)?(?:api-key|token|secret|password|passphrase)\s+)[^\s-]\S*"),
-    re.compile(r"(\bcurl\b[^\n|;]{0,300}?\s(?:-u|--user)\s+[\"']?[^\s:\"']+:)[^\s\"']+"),
+    # but not a comparison, a color, a count or an empty value
+    re.compile(rf"(?i)({KEY}(?:\s*[:=]\s*(?=\\?[\"'])|=(?=[^\s\"'])|\s*[:=]\s*(?=[^\s,;\"'\d]{{0,200}}\d)(?=[^\s,;\"']{{6}})))"
+               r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})\b)(?:\\\"[^\"\n]+\"|\"[^\"\n]+\"|'[^'\n]+'|[^\s,;\"'&]+)"),
+    FLAG,
+    re.compile(r"(\bcurl\b(?:[^\n|;]|\\\n){0,300}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']+:)[^\s\"']+"),
 )
 WORDS = ("key", "token", "secret", "pass", "pwd", "auth", "cookie", "bearer", "://", "slack", "curl")  # no rule of VALUES matches without one
 PERSONAL = re.compile("|".join((
@@ -37,6 +42,7 @@ def redact_text(text: str, personal: bool = True) -> str:
     text = PEM.sub(f"-----BEGIN PRIVATE KEY----- {HIDDEN}", text)
     low = text.lower()
     for rule in VALUES if any(w in low for w in WORDS) else ():
-        text = rule.sub(lambda m: m[1] + HIDDEN, text)
+        # "a --password sets the login": in a copy for this machine, one plain word is a word
+        text = rule.sub(lambda m: m[0] if rule is FLAG and not personal and re.search(r"\s[a-z]+$", m[0]) else m[1] + HIDDEN, text)
     text = PREFIX.sub(lambda m: HIDDEN if re.search(r"[A-Z0-9]|[a-z]{16}", m[0][4:]) else m[0], text)
     return PERSONAL.sub(HIDDEN, text) if personal else text

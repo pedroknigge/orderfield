@@ -66,6 +66,12 @@ class Hook(Base):
         self.assertIn("cannot be read", self.hook("start"))
         self.assertEqual(self.hook("stop"), "")
 
+    @unittest.skipIf(os.name == "nt", "a directory in use cannot be deleted")
+    def test_a_deleted_directory_does_not_stop_a_session(self):
+        cmd = f'mkdir gone && cd gone && rmdir ../gone && echo "{{}}" | "{sys.executable}" "{OF}" hook stop'
+        r = subprocess.run(["sh", "-c", cmd], cwd=self.d, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
     def test_line_that_failed_after_close_is_reported(self):
         self.as_session("start", text="a\n")
         self.as_session("prove", "L1", f'"{sys.executable}" -c "import os; raise SystemExit(os.path.exists(\'bad\'))"')
