@@ -1,0 +1,49 @@
+"""The two readers of free text: the items of a plan, and what must not leave the machine."""
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from direct.items import items  # noqa: E402
+from direct.redact import redact_text  # noqa: E402
+
+
+class Items(unittest.TestCase):
+    def test_an_item_keeps_its_wrapped_lines(self):
+        self.assertEqual(items("- [x] first item that\n  wraps here\n  - nested item one\n1. numbered item\n2) with a bracket\n"),
+                         [("first item that wraps here", 1, 2), ("nested item one", 3, 3), ("numbered item", 4, 4), ("with a bracket", 5, 5)])
+
+    def test_code_rules_bold_text_and_labels_are_no_items(self):
+        self.assertEqual(items("```\n- in a block\n```\n---\n**bold** paragraph\n- a\n- ```sh\n  - in a block\n  ```\n~~~~\n- x y z here\n~~~\n~~~~\n"), [])
+
+    def test_a_heading_with_an_identifier_is_an_item(self):
+        self.assertEqual([t for t, _, _ in items("# Plan\n## REQ-002 Login works\n## P0 — first\n### C5. Check it\n## SHA-256 sums\n## R1: Alpha\n")],
+                         ["REQ-002 Login works", "C5. Check it", "R1: Alpha"])
+
+    def test_the_same_item_counts_one_time(self):
+        self.assertEqual(len(items("- the same item\n- The same item\n")), 1)
+
+
+class Redact(unittest.TestCase):
+    def test_secrets_go(self):
+        for text, secret in (("Authorization: Basic dXNlcjpwYXNz", "dXNl"), ('{"password": "hunter two"}', "hunter"), ("DB_PASSWORD=abc123", "abc123"),
+                             ("mysql://root:hunter2@localhost/x", "hunter2"), ("curl --token abcdef x", "abcdef"),
+                             ('export AWS_SECRET_ACCESS_KEY="abc/def"', "abc/def"), ("authorization: Bearer abc.def.ghi12345", "abc.def"),
+                             ("ghp_" + "a1" * 18, "a1a1"), ("AKIA" + "ABCD" * 4, "ABCDABCD"), ("me@example.com", "example"), ("+5491122334455", "549112"),
+                             ("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n", "MIIabc")):
+            self.assertNotIn(secret, redact_text(text), text)
+
+    def test_normal_text_stays(self):
+        for text in ("the token is good", "git@github.com:o/r.git", "max_tokens: 500", "sk-learn-pipeline-abc", "version 1.2.3", "2026-12-27 19:51:06"):
+            self.assertEqual(redact_text(text), text)
+
+    def test_long_text_is_fast(self):
+        t = time.time()
+        redact_text("x.y_z-" * 100_000)
+        self.assertLess(time.time() - t, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -32,6 +32,39 @@ class Need(Base):
         self.assertIn("[x] L1.1", out)
         self.assertIn("NOT CLOSED: L1.2", self.of("close", rc=1))
 
+    def test_new_is_start_new_and_a_closed_request_says_so(self):
+        self.of("start", text="a\n")
+        out = self.of("new", text="b\n")
+        self.assertIn("also open here, for another session: request 1", out)
+        os.environ["OF_REQUEST"] = "2"  # this environment has no session id
+        self.addCleanup(os.environ.pop, "OF_REQUEST")
+        self.of("prove", "L1", TRUE)
+        self.of("close")
+        out = self.of("resume", "2")
+        self.assertIn("\nCLOSED ", out)
+        self.assertIn("next   nothing; this request is closed", out)
+
+    def test_a_closed_request_with_a_stored_talk_has_no_next_step(self):
+        self.of("start", text="do it\n")
+        (self.d / ".orderfield/sources").mkdir()
+        (self.d / ".orderfield/sources/chat.md").write_text("USER: plan\n")
+        with open(self.log(), "a") as f:
+            f.write('{"t": 1, "k": "chat", "messages": 1}\n')
+        self.assertIn("Store what the user asked", self.of("resume"))
+        self.of("prove", "L1", TRUE)
+        self.of("close")
+        out = self.of("resume")
+        self.assertIn("next   nothing; this request is closed", out)
+        self.assertNotIn("Store what", out)
+
+    def test_the_user_can_cancel_a_request(self):
+        self.of("start", text="a\nb\n")
+        self.assertIn("ABANDONED by the user: stop this", self.of("close", "--abandon", "stop this"))
+        self.assertIn("next   nothing", self.of("resume"))
+        self.of("start", text="c\n")
+        self.assertTrue((self.d / ".orderfield/done/1/ORDER.md").exists())
+        self.assertIn("only the user", self.of("close", "--abandon", " ", rc=2))
+
     def test_a_requirement_needs_evidence_and_a_changed_file_opens_it(self):
         self.of("start", text="a\n")
         self.of("need", "L1", "the sofa is red", "--from", "photo 3")

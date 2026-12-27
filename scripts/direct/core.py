@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -270,14 +271,18 @@ class Field:
     def cases(self) -> list[tuple[int, dict]]:
         return [(i, e) for i, x in self.state()[0].items() for e in x["all"] if "case" in e]
 
-    def closed(self) -> bool:
-        out = False
+    def end(self) -> dict | None:
+        """The event that closed the request, if nothing opened it again."""
+        out = None
         for e in self.events():
             if e["k"] == "closed":
-                out = True
+                out = e
             elif e["k"] in ("start", "amend", "split", "need", "plan", "gap", "loop") or e.get("ok") is False:
-                out = False
+                out = None
         return out
+
+    def closed(self) -> bool:
+        return self.end() is not None
 
     def archive(self) -> None:
         """Keep a closed request in done/, so that its proofs do not run again for the next one."""
@@ -482,6 +487,9 @@ def show(f: Field) -> None:
     if hide:
         n = len(hide & set(todo))
         print(f"  … not shown: {n} open, {len(hide) - n} with proof or a note. All are in {(f.home / 'REQUIREMENTS.md').relative_to(f.root)}")
+    if end := f.end():
+        why = f"ABANDONED by the user: {end['why']}" if end.get("why") else "CLOSED"
+        print(f"\n{why}   {time.strftime('%d %b %Y %H:%M', time.localtime(end['t']))}")
     print(f"\n{len(code) - len(todo)}/{len(code)} lines have proof or a note")
     for c in f.children():
         if c["state"] == "running" or not c.get("review"):
@@ -503,7 +511,9 @@ def show(f: Field) -> None:
     for e in [e for e, _, moved in f.plans() if moved]:
         print(f"plan   {e['path']} changed after it was stored. next: of plan {e['path']}")
     talk = f.home / "sources/chat.md"
-    if unread:
+    if end:
+        print(f"next   {CLOSED_HINT}")
+    elif unread:
         name, left = unread[0][0]["name"], unread[0][1]
         print(f"next   read lines {ranges(left)} of {name}. Then: of need {label(unread[0][0]['to'])} --from {name}:{left[0]} 'REQUIREMENT', "
               f"or, if they demand nothing: of keep 'context' --from {name}:{left[0]}-{left[-1]}")
@@ -515,7 +525,7 @@ def show(f: Field) -> None:
     elif todo:
         print(f"next   work on {spans(todo)}, then: of prove LINES 'TEST COMMAND'")
     else:
-        print("next   " + (CLOSED_HINT if f.closed() else "of loop" if on and dirty else "of close"))
+        print("next   " + ("of loop" if on and dirty else "of close"))
 
 
 # --- verbs ---------------------------------------------------------------
@@ -628,7 +638,7 @@ def need(o) -> None:
 
 def plan(o) -> None:
     """Each list item of a plan becomes a requirement, word for word. The other lines wait for an agent that reads them."""
-    from of.spec import RequirementScan
+    from direct.items import items
     f, files = Field.find(), []
     for p in map(Path, o.files):
         files += sorted(p.rglob("*.md")) if p.is_dir() else [p]
@@ -644,18 +654,11 @@ def plan(o) -> None:
             to = base(f.pick(o.line)[0]) if o.line else next((i for i, s in text.items() if p.name in s or str(o.files[0]) in s), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
             (f.home / "sources" / name.replace("/", "__")).write_bytes(data)
-            scan = RequirementScan(body)
-            scan.headings = True
-            for start_, end_, raw in scan.spans:
-                if raw.strip().startswith("#"):
-                    scan.add_heading(raw.strip().lstrip("#").strip(), start_, end_)
-            scan.fallback()
-            items = [(x["text"], x["source"]["spec_line_start"], x["source"]["spec_line_end"]) for _, _, x in scan.pending]
+            found = items(body)
             lines = [n for n, s in enumerate(body.split("\n"), 1) if re.search(r"\w", s) and not re.match(r"\s*(#|```|~~~)", s)]
-            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=[n for _, a, b in items for n in range(a, b + 1)])
+            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=[n for _, a, b in found for n in range(a, b + 1)])
             have = {x["text"].casefold() for x in f.parts().get(to, [])}
-            for t, a, b in items:
-                t = re.sub(r"^\[[ xX]\]\s*", "", t)
+            for t, a, b in found:
                 if t.casefold() not in have:
                     f.add("need", to=to, needs=[t], **{"from": f"{name}:{a}" + (f"-{b}" if b > a else "")})
     show(f)
@@ -760,6 +763,16 @@ def note(o) -> None:
 def close(o) -> None:
     f = Field.find()
     f.check()
+    if o.abandon is not None:
+        why = " ".join(o.abandon.split())
+        if not why or os.environ.get("OF_CHILD"):
+            raise Stop("only the user can abandon a request: of close --abandon 'the words of the user'")
+        if busy := [c["name"] for c in f.children() if c["state"] == "running"]:
+            raise Stop(f"{', '.join(busy)} still runs. First: of stop {busy[0]}")
+        with f.lock():
+            f.add("closed", why=why)
+        tell_host(f)
+        return show(f)
     code, now, _ = view(f)
     bad = [i for i, v in code.items() if v not in ("ok", "note")]
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:
@@ -829,7 +842,11 @@ def watch(o) -> None:
         time.sleep(1)
 
 
-def parser() -> argparse.ArgumentParser:
+MODULES = {"run": "run", "stop": "run", "team": "team", "loop": "loop", "hook": "hook", "issue": "issue"}
+
+
+def parser(first: str = "") -> argparse.ArgumentParser:
+    """All verbs, or only what the first word needs: each module costs time in each command."""
     p = argparse.ArgumentParser(prog="of", description=__doc__.split("\n")[0],
                                 epilog="For a field from 1.14 or earlier (ORDER.json): references/kernel-1x.md.")
     p.add_argument("--version", action="version", version=VERSION)
@@ -843,7 +860,10 @@ def parser() -> argparse.ArgumentParser:
     a = verb("start", start, "store the user's message from stdin; a closed request goes to .orderfield/done")
     a.add_argument("--loop", action="store_true", help="close only after new reviewers find no defect in each line")
     a.add_argument("--migrate", action="store_true", help="continue the open 1.x field that is here in this engine; reads no message")
-    a.add_argument("--new", action="store_true", help="a different request, while another session has one open here")
+    a.add_argument("--new", action="store_true", help="a different request, while another one is open here")
+    a = verb("new", start, "the same as of start --new")
+    a.add_argument("--loop", action="store_true", help="as in of start")
+    a.set_defaults(new=True, migrate=False)
     a = verb("amend", amend, "add a later message from stdin; it wins over earlier lines")
     a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes; they open again")
     a = verb("need", need, "store the requirements that a line of the user, or its source, demands; each needs a proof")
@@ -870,14 +890,13 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--gap", action="store_true", help="the line is NOT done; close refuses")
     g.add_argument("--except", dest="out", action="store_true",
                    help="WHY names what stays out of a line that has proof; close prints it. An empty WHY removes it")
-    verb("close", close, "run each proof again; refuse while one line is open")
+    a = verb("close", close, "run each proof again; refuse while one line is open")
+    a.add_argument("--abandon", metavar="WHY", help="only if the user cancels the request: close it with no proof, and keep its records")
     a = verb("watch", watch, "live view for the user")
     a.add_argument("--line", action="store_true", help="one line, for a status line")
-    from direct import hook, loop, run, team
-    run.register(verb)
-    team.register(verb)
-    loop.register(verb)
-    hook.register(verb)
+    core = first in s.choices
+    for name in dict.fromkeys([MODULES[first]] if first in MODULES else [] if core else MODULES.values()):
+        importlib.import_module(f"direct.{name}").register(verb)
     return p
 
 
@@ -885,7 +904,8 @@ def main(argv=None) -> None:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    o = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    o = parser(argv[0] if argv else "").parse_args(argv)
     try:
         o.fn(o)
     except KeyboardInterrupt:

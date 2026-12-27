@@ -11,7 +11,6 @@ import re
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
 from direct import core as of
 
@@ -172,6 +171,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
             path.unlink()
         return name, found, {0: "obeys", 1: "defect"}.get(code, "broken"), case, text, out
 
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(4) as x:
         rows = list(x.map(judge, enumerate(texts)))
     defects = [r for r in rows if r[2] == "defect"]

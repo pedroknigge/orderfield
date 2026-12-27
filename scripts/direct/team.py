@@ -10,10 +10,10 @@ import json
 import os
 import re
 import shutil
-import sqlite3
+import signal
 import subprocess
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from direct.harness import HARNESS, detect
@@ -27,9 +27,11 @@ def limit() -> int:
     """Children at the same time: one for each 4 GB of memory of the machine, from 2 to 16."""
     if (n := os.environ.get("OF_MAX_CHILDREN", "")).isdigit() and int(n):
         return int(n)
-    from of.host_ram import HostRam
-    total = HostRam.measure().get("ram_total_gb")
-    return max(2, min(16, int(total // 4))) if total else 4
+    try:
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (AttributeError, ValueError, OSError):  # Windows
+        total = 16
+    return max(2, min(16, round(total) // 4))
 
 
 def transcript(root: Path, pattern: str) -> str:
@@ -43,6 +45,7 @@ def transcript(root: Path, pattern: str) -> str:
 
 def current(name: str) -> tuple[str, str]:
     """(model, effort) of the session that runs this command. Empty: the harness uses the default of the user."""
+    import sqlite3
     home, env = Path.home(), os.environ
     with contextlib.suppress(OSError, ValueError, TypeError, sqlite3.Error):
         if name == "claude" and (sid := env.get("CLAUDE_CODE_SESSION_ID")):
@@ -102,10 +105,47 @@ def models(name: str) -> list[str]:
             path = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "opencode/model.json"
             recent = [f"{m['providerID']}/{m['modelID']}" for m in json.loads(path.read_text(encoding="utf-8"))["recent"]]
             return recent[:5]
-    from of.model_discovery import discover
-    rows = [m for m in discover(name, 10)["models"] if m["model_id"] != "default"]
-    rows.sort(key=lambda m: not m.get("is_default"))
-    return [m["model_id"] for m in rows[:5]]
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        text = ask(HARNESS[name].binary, name == "codex")
+        if name == "codex":
+            rows = next(j["result"]["data"] for j in map(json.loads, text.splitlines()) if j.get("id") == 2)
+            rows = [(not m.get("isDefault"), m["id"]) for m in rows if not m.get("hidden")]
+        elif name == "grok":
+            rows = [(not m[2], m[1]) for m in re.finditer(r"(?m)^\s+[*-]\s+([\w./:-]+)(\s+\(default\))?\s*$", text) if m[1] != "default"]
+        else:
+            rows = [(False, m) for m in re.findall(r"(?m)^([\w./:-]+)\t", text)]
+        return [m for _, m in sorted(rows, key=lambda r: r[0])[:5]]
+    return []
+
+
+def ask(binary: str, server: bool) -> str:
+    """The list of models that a harness prints. Codex gives it only in its server protocol, and has no end of input."""
+    calls = ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "orderfield", "version": "2"}, "capabilities": {}}},
+             {"method": "initialized", "params": {}}, {"id": 2, "method": "model/list", "params": {"limit": 100, "includeHidden": False}})
+    p = subprocess.Popen([shutil.which(binary) or binary, "app-server" if server else "models"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", start_new_session=os.name == "posix")
+    limit_, out = threading.Timer(10, kill, (p,)), []
+    limit_.start()
+    try:
+        if server:
+            p.stdin.write("".join(json.dumps(c) + "\n" for c in calls))
+            p.stdin.flush()
+        else:
+            p.stdin.close()
+        for line in p.stdout:
+            out.append(re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line))
+            if server and '"id":2' in line.replace(" ", ""):
+                break
+    finally:
+        limit_.cancel()
+        kill(p)
+        p.wait()
+    return "".join(out)
+
+
+def kill(p: subprocess.Popen) -> None:
+    with contextlib.suppress(OSError):
+        os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
 
 
 def refuse(name: str, model: str, chosen: bool) -> str:
@@ -128,6 +168,7 @@ def team(o) -> None:
         return print("next      start the children here; do not ask the user")
     others = [n for n, h in HARNESS.items() if n != name and shutil.which(h.binary) and known.get(n, (0, 0))[0] < LOW]
     others.sort(key=lambda n: known.get(n, (LOW, 0))[0])
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(5) as x:
         lists = list(x.map(models, others))
     if not others:

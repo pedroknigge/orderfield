@@ -196,7 +196,7 @@ def clean(text: str) -> str:
 
 
 def sessions(f: of.Field, since: float | None = None) -> list[dict]:
-    from of.redact import redact_text
+    from direct.redact import redact_text
     events = f.events()
     if since is None:
         since = (events[0]["t"] if events else time.time()) - BEFORE
