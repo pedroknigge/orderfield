@@ -273,7 +273,8 @@ sleep 20
 
     def test_the_check_of_a_dead_launcher_is_found(self):
         p = self.child(check="echo $$ > kid; sleep 40; test -s kid", wait=False, ready="check:")
-        while not (self.d / "kid").exists() or not (self.d / "kid").read_text().strip():
+        live = self.d / ".orderfield/live/a.json"  # the launcher saves the number of the check some milliseconds after its start
+        while not (self.d / "kid").exists() or (self.d / "kid").read_text().strip() != str(json.loads(live.read_text())["pid"]):
             time.sleep(.05)
         p.send_signal(signal.SIGKILL)
         p.wait()
