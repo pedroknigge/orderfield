@@ -2,7 +2,7 @@
 
 > Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
 
-Version: 1.15.3. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
+Version: 2.0.0. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
 
 ## When to use it
 
@@ -17,11 +17,11 @@ Do not use it for a change of one or two files, or for work that one session can
 A person decides to install. The installer adds the skill for each supported agent in the home directory.
 
 ```
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.3/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v1.15.3/SHA256SUMS
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.0/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.0/SHA256SUMS
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c - \
   && bash install.sh --global --from-release
-of doctor
+of --version
 ```
 
 ## If you lead the work
@@ -34,7 +34,8 @@ of doctor
 - `of prove LINES 'CMD'` records a proof. `of note LINE 'what you see' --evidence FILE` is for what only the eye can judge.
 - `of loop` starts new reviewers, only if the user asks for it.
 - `of close` runs each proof again and exits 1 while something is open.
-- A field with `.orderfield/ORDER.json` is from 1.14 or earlier. `of start --migrate` moves an open one to this engine. The contract of the old engine is `references/kernel-1x.md`.
+- A field with `.orderfield/ORDER.json` is from version 1. `of start --migrate` moves an open one to this version.
+- A defect of `of` itself: show the user the report, and ask. `of issue 'TITLE'` posts only with the code that it prints. The repository is public.
 
 ## If you are a child
 
@@ -49,9 +50,9 @@ of doctor
 
 ## Docs
 
-- [README](https://github.com/pedroknigge/orderfield/blob/main/README.md): product surface and first close
+- [README](https://github.com/pedroknigge/orderfield/blob/main/README.md): what it is and how to install it
 - [Leader skill](https://github.com/pedroknigge/orderfield/blob/main/SKILL.md)
 - [Architecture](https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md)
-- [Adapters](https://github.com/pedroknigge/orderfield/blob/main/references/adapters.md) of the 1.x kernel
-- [Close is proof](https://github.com/pedroknigge/orderfield/blob/main/docs/close-is-proof.md)
+- [Troubleshooting](https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md)
+- [Principles](https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md)
 - [Security policy](https://github.com/pedroknigge/orderfield/blob/main/SECURITY.md)

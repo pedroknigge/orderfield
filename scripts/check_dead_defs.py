@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEF_DIRS = ("scripts",)
-REF_DIRS = ("scripts", "tests", "evals")
+REF_DIRS = ("scripts", "tests")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
 ALLOW_NAMES = frozenset(

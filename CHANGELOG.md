@@ -1,12 +1,32 @@
 # Changelog
 
-History is slow. The product is not allowed to invent a past.
+The first section is the current version. Old sections do not change.
 
-This log matches `VERSION`. The first `## X.Y.Z` heading is the current line. `## Unreleased` above it is not a cut. Bullets stay code-backed.
+## 2.0.0
 
-Do not rewrite shipped notes to excuse a new regime.
+One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, and the engine that 1.15 added does all the work. The installed Python went from 48,273 to about 2,900 lines. The last release with the old kernel is `v1.15.3`.
 
-A cut, a resume, a different model — the line you tagged is still the line. The results do not have to change.
+**Before you update:** an open 1.x field moves with `of start --migrate`. If a 1.x child runs, wait for it first. The old records stay in `.orderfield/1x/`.
+
+- **Defects of `of` (new here):** `of issue 'TITLE'` prints the report, similar open issues and a code. It posts only with that code, after the user says yes. A child cannot post. `SKILL.md` tells the agent when to propose it.
+- **The end of a request:** `of close --abandon 'why'` ends a request that the user cancelled. `of resume` says CLOSED or ABANDONED, with the date, and gives no next step.
+- **`of new`** is `of start --new`.
+- **Corrections:** `of need --drop` takes a list and ranges. `of keep --drop` removes a wrong decision. `of loop --off` stops the loop. A dropped requirement can come back.
+- **Behavior change: `of amend --changes L1.2`** ends only that requirement. Before, it removed all requirements of the line, and `of close` did not say so. `--changes L1` opens all of them again.
+- **Behavior change: a check that cannot fail is refused:** `true`, `echo`, `... | tail`, `... || true`. The exit code of a pipe is that of its last command, so a red test was a proof.
+- **Behavior change: a child that did not finish proves nothing,** also if its check passes. An existing test suite is green before the work starts.
+- **Behavior change: an unknown harness is not a guess.** `of run` asks for `--with`, because another harness is a different account.
+- **Loop:** each requirement needs its own clean pass. A case that hangs, or that changes from run to run, does not make a line clean. New words of the user during a pass go to the next pass. One loop runs at a time.
+- **Children:** a silent child that uses the processor is not stopped, and a sleep of the machine does not count. During its check a child keeps its files. `of` tells what a child wrote outside its files, and if it changed nothing. A background process of a check does not hold `of` for 15 minutes, and no process stays.
+- **Plans:** a changed plan is read again only where it changed. A heading with no text below it is named. Two plans with the same name do not hide each other.
+- **Earlier sessions:** the talk before the request also works in agy. Words from another project with a similar path stay out. A record that cannot be read does not stop `of`. More forms of secrets are removed from the copies, and e-mail addresses or numbers in a request stay.
+- **Speed:** the processor time went from 429 to 244 ms for `of start`, and from 313 to 162 ms for `of resume`, on the machine of the author.
+- **Hooks:** no message at the end of each turn after a stored gap. A damaged field does not stop a session.
+- **Security:** the field has mode 0700. [SECURITY.md](SECURITY.md) says what is read and stored.
+- **Install:** `--uninstall` after `--link` left links that point to nothing.
+- **Not here any more:** `of doctor` (use `of --version` and `of team --all`), the worktree helper, lessons across projects, the dashboard, the event stream in JSON, and Cursor, Qwen Code and Orca as children. They can lead.
+- **Not proven:** the engine was not run on Windows by a person. The loop ran to its end on two projects.
+- **Proof:** `tests/test_direct_*.py`, `tests/test_packaging.py`.
 
 ## 1.15.3
 

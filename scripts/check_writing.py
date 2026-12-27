@@ -65,18 +65,18 @@ NORMATIVE_MARKDOWN = (
     "AGENTS.md",
     "SKILL.md",
     "of/SKILL.md",
-    "references/kernel-1x.md",
-    "CHILD.md",
     "README.md",
-    "references/skill-appendix.md",
-    "references/adapters.md",
-    "docs/context-control.md",
-    "docs/harness-budget-handoff.md",
+    "PRINCIPLES.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "DEPENDENCIES.md",
+    "docs/architecture.md",
+    "docs/roadmap.md",
+    "docs/troubleshooting.md",
     "docs/glossary.md",
     "docs/design/writing-standard.md",
 )
-NORMATIVE_GLOBS = ("references/verbs/*.md",)
-PYTHON_GLOBS = ("scripts/of/**/*.py", "scripts/direct/*.py", "scripts/of.py")
+PYTHON_GLOBS = ("scripts/direct/*.py", "scripts/of.py")
 
 _AVOID_RES = tuple(
     (
@@ -445,12 +445,7 @@ def python_violations(rel: str, source: str) -> list[Violation]:
 
 
 def _markdown_files(root: Path) -> list[str]:
-    files = [rel for rel in NORMATIVE_MARKDOWN if (root / rel).is_file()]
-    for pattern in NORMATIVE_GLOBS:
-        files.extend(
-            path.relative_to(root).as_posix() for path in sorted(root.glob(pattern))
-        )
-    return files
+    return [rel for rel in NORMATIVE_MARKDOWN if (root / rel).is_file()]
 
 
 def _python_files(root: Path) -> list[str]:
