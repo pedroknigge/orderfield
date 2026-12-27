@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import time
 from calendar import timegm
 from pathlib import Path
@@ -15,7 +16,6 @@ from pathlib import Path
 from direct import has_direct, homes, open_1x
 from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy
 
-DONE = ("verified_contract", "verified_internal")
 OWN = re.compile(r"(plan_source |plan_ingress |slaves do not |one phase at a time|keep .* coverage honest$)")  # the kernel wrote these
 PHASE = re.compile(r"\[?(explore|cut|build|verify|deliver)(?:\]|\s*:)", re.I)
 SEED = "of contrast RESOLVED then of close"  # the goal that the kernel wrote if the user gave none
@@ -58,18 +58,47 @@ def running(old: Path) -> list[str]:
     return out
 
 
+def verified(r: dict, left: dict[str, str]) -> bool:
+    """What 1.x accepted at its close: a check inside is not one of the public surface, and a pair needs its two sides."""
+    if r.get("proof_worktree") in left:
+        return False
+    return (r.get("status") == "verified_contract" and not (r.get("pair") and not r.get("pair_checked"))
+            or r.get("status") == "verified_internal" and r.get("surface") == "internal")
+
+
+def worktrees(old: Path, root: Path) -> dict[str, str]:
+    """{child: worktree} with work that the project does not have."""
+    def git(*a) -> str:  # with no hook and no program from the configuration of that worktree
+        r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *a], capture_output=True, text=True, errors="replace")
+        return r.stdout.strip()
+    try:
+        trees = json.loads((old / "work/worktrees.json").read_text(encoding="utf-8"))["trees"]
+        out = {}
+        for name, t in trees.items():
+            if t.get("path") and os.path.isdir(t["path"]):
+                dirty = [x for x in git("-C", t["path"], "status", "--porcelain").splitlines() if "__pycache__" not in x and DIR not in x]
+                head = git("-C", t["path"], "rev-parse", "HEAD")
+                if dirty or head and any(x.startswith("+") for x in git("-C", str(root), "cherry", "HEAD", head).splitlines()):
+                    out[name] = t["path"]
+        return out
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def build(f: Field, old: Path, kept: str) -> str:
     """Write one 1.x order as a request. A line of the 1.x index stays word for word."""
     data = read(old / "ORDER.json")
     mission = " ".join(str(data.get("mission") or "").split())
     rows = read(old / "REQUIREMENTS.json").get("requirements") if (old / "REQUIREMENTS.json").is_file() else []
     rows = [r for r in rows or [] if isinstance(r, dict) and r.get("status") != "superseded" and str(r.get("text") or "").strip()]
+    soft = [r for r in rows if r.get("binding") is False]  # these never stopped the close of 1.x
+    rows, left = [r for r in rows if r.get("binding") is not False], worktrees(old, f.root)
     texts = {" ".join(str(r["text"]).split()) for r in rows}
     ended = data.get("done_when_closed_phases") or []
     for t in (" ".join(str(x).split()) for x in data.get("done_when") or []):
         if t and t != SEED and t not in texts:
             phase = m[1].lower() if (m := PHASE.match(t)) else ""
-            rows.append({"text": t, **({"status": DONE[0], "proof_cite": f"the phase {phase} was closed"} if phase in ended else {})})
+            rows.append({"text": t, **({"status": "verified_contract", "proof_cite": f"the phase {phase} was closed"} if phase in ended else {})})
     if not mission:
         raise Stop(f"{old / 'ORDER.json'} has no mission. Nothing was changed")
     f.home.mkdir(parents=True, exist_ok=True)
@@ -77,7 +106,7 @@ def build(f: Field, old: Path, kept: str) -> str:
     if rows:
         f.add("need", to=1, needs=[" ".join(str(r["text"]).split()) for r in rows], **{"from": "1.x SPEC"})
     for n, r in enumerate(rows, 1):
-        if r.get("status") in DONE:
+        if verified(r, left):
             f.add("note", lines=[PART + n], why=f"verified in the 1.x field: {r.get('proof_cite') or r.get('id')}")
     f.add("keep", text=f"This request comes from the 1.x field {data.get('id')}. Its complete text is {kept}/SPEC.md, and its records "
                        f"are in {kept}/. A path .orderfield/... in those records is now below {DIR}/1x/.", **{"from": "of start --migrate"})
@@ -89,8 +118,12 @@ def build(f: Field, old: Path, kept: str) -> str:
     for b in data.get("backlog") or []:
         if isinstance(b, dict) and b.get("text") and not b.get("done"):
             f.add("keep", text=f"a step that is not done: {' '.join(str(b['text']).split())}", **{"from": "1.x backlog"})
-    done = sum(r.get("status") in DONE for r in rows)
-    return f"request {f.n}: {len(rows)} requirements, {done} verified in 1.x, {len(rows) - done} open. {mission[:80]}"
+    more = [f"{len(soft)} advisory (not binding) requirements of 1.x are not in the list. They are in {kept}/REQUIREMENTS.json; the user decides"] if soft else []
+    more += [f"the worktree {p} of the 1.x child {n} has work that is not in the project" for n, p in left.items()]
+    for text in more:
+        f.add("keep", text=text, **{"from": "of start --migrate"})
+    done = sum(verified(r, left) for r in rows)
+    return "\n  ".join([f"request {f.n}: {len(rows)} requirements, {done} verified in 1.x, {len(rows) - done} open. {mission[:80]}", *more])
 
 
 def migrate() -> None:

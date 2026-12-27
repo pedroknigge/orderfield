@@ -335,7 +335,8 @@ class Core(Base):
         (self.d / "v").write_text("1.0\n")
         for good in ('test "$(cat v | head -1)" = 1.0', "[ $(cat v | wc -l) = 1 ]", 'bash -c "diff v <(cat v | head -1)"', "cat v | head -1\ngrep -q 1.0 v",
                      "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok",
-                     "test -f v && echo ok", "echo a | grep a", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
+                     "test -f v && echo ok", "echo a | grep a", "echo a | awk '{exit $1 != \"a\"}'", "if test -f v; then echo ok; else exit 1; fi",
+                     "for f in v; do test -f $f || exit 1; done", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
             self.of("prove", "L1", good)
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
@@ -386,7 +387,9 @@ class Core(Base):
         self.of("start", text="a\n")
         for bad in ("true", ":", "echo ok", "exit 0", "make test 2>&1 | tail -3", "make test | tee log", "make test || true", "make test; true",
                     "make test | tail -5 2>&1", "make test || true;", 'make test; echo "exit $?"', "make test || echo FAILED", "make test || exit 0",
-                    "make test | sort", "(make test | tail -5)", "make test\necho done", "test a = b &", "make test | tail && echo ok"):
+                    "make test | sort", "(make test | tail -5)", "make test\necho done", "make test | sed -n '$p'", "make test | awk '{print}'",
+                    "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
+                    "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for good in ("echo a | grep a", "set -o pipefail; echo a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md"):
             self.of("prove", "L1", good, rc=None)

@@ -72,6 +72,11 @@ class Hook(Base):
         r = subprocess.run(["sh", "-c", cmd], cwd=self.d, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
 
+    def test_silent_after_the_user_cancelled(self):
+        self.as_session("start", text="a\n")
+        self.as_session("close", "--abandon", "stop")
+        self.assertEqual(self.hook("start") + self.hook("stop"), "")
+
     def test_line_that_failed_after_close_is_reported(self):
         self.as_session("start", text="a\n")
         self.as_session("prove", "L1", f'"{sys.executable}" -c "import os; raise SystemExit(os.path.exists(\'bad\'))"')

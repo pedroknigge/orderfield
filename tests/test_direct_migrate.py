@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 import unittest
 
 from tests.test_direct_core import TRUE, Base
@@ -66,6 +67,27 @@ class Migrate(Base):
         self.assertIn("Nothing was changed", self.of("start", "--migrate", rc=2))
         self.assertTrue((home / "ORDER.json").is_file())
         self.assertFalse((self.d / ".orderfield.new").exists())
+
+    def test_only_what_1x_accepted_is_verified(self):
+        home = self.old()
+        tree = self.d / "kid"
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", *a], cwd=self.d, check=True, capture_output=True)  # noqa: E731
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        git("worktree", "add", "--detach", str(tree))
+        (tree / "price.py").write_text("x")
+        (home / "work").mkdir()
+        (home / "work/worktrees.json").write_text(json.dumps({"trees": {"kid": {"path": str(tree)}, "gone": {"path": "/nonexistent"}}}))
+        rows = [dict(text="inner check of the surface", status="verified_internal", surface="contract"), dict(text="half a pair", status="verified_contract", pair=True),
+                dict(text="work of the child", status="verified_contract", proof_worktree="kid"), dict(text="inner part", status="verified_internal", surface="internal"),
+                dict(text="a dark theme would be nice", status="unowned", binding=False)]
+        (home / "REQUIREMENTS.json").write_text(json.dumps({"requirements": rows}))
+        out = self.of("start", "--migrate")
+        self.assertIn("4 requirements, 1 verified in 1.x, 3 open", out)
+        self.assertIn(f"the worktree {tree} of the 1.x child kid has work", out)
+        self.assertNotIn("nonexistent", out)
+        self.assertIn("1 advisory (not binding) requirements", self.of("resume"))
+        self.assertIn("[n] L1.4 inner part", self.of("resume"))
 
     def test_the_goal_of_a_phase_goes_with_it(self):
         self.old(done_when=["explore: the sources are read", "build: the export opens in Excel", "of contrast RESOLVED then of close"], done_when_closed_phases=["explore"])

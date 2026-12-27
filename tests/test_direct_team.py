@@ -74,6 +74,12 @@ class Team(Base):
         (self.d / "bin/codex").chmod(0o755)
         self.assertIn("--with codex --model (its default)", self.call("team", "--all")[1])
 
+    def test_the_list_has_this_harness_and_an_unknown_one_asks(self):
+        self.assertIn("--with claude --model sonnet", self.call("team", "--all")[1])
+        out = self.call("team", OF_HARNESS="")[1]
+        self.assertIn("ASK THE USER", out)
+        self.assertNotIn("do not ask", out)
+
     def test_a_broken_orca_blocks_nothing(self):
         exe = self.bin / "orca"
         for text in ("#!/bin/sh\necho no json\n", "#!/bin/sh\necho '[]'\n", "#!/bin/sh\nexit 3\n"):

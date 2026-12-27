@@ -52,7 +52,7 @@
 - **One writer for each file.** One lock for all requests protects the start of a child. `of run` compares its files with those of each child that works.
 - **A child is no proof.** The launcher runs the check. If the child did not finish, a check that passes is not recorded.
 - **No child stays.** The launcher ends the process tree of the child, also after a signal. If the launcher dies, `of resume` shows the child as lost, and `of stop` ends it. `of close` and `of start` refuse while such a child works.
-- **No process of a check stays.** A check has its own process group, and the group ends with the check.
+- **The processes of a check end with it.** A check has its own process group, and `of` ends that group.
 - **A child has only what it needs.** It gets no flag that skips approvals. The shell runs only its check, but not in Codex: there the sandbox limits writes to the project. In Claude and OpenCode, the edit tools write only its files.
 
 ## Limits
@@ -60,6 +60,8 @@
 - A process of the same user can change all of this. It is not a sandbox.
 - The files that a leader edits itself are not locked.
 - `of` can see that a CLI is installed. It cannot see that the user is signed in.
+- A check can start a service in a session of its own (a daemon). That service stays, because other programs can use it.
+- `of` refuses the usual forms of a check that cannot fail. It does not understand each shell command.
 - `of` looks at the processes of a child each 2 seconds. A tool that starts another process and ends in less time can leave it.
 - The sign of life of a child is its output or its processor time. After 15 minutes with neither, it is stopped.
 - The records of a harness have no public format. If a new version changes them, `of resume` finds less, and the field stays correct.

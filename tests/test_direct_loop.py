@@ -93,6 +93,7 @@ class Loop(Base):
         self.of("prove", "L1-L2", TRUE)
         self.assertIn("NOT CLOSED: the loop is on", self.of("close", rc=1))
         self.assertIn("c1  L1  for all numbers", self.loop(rc=1))
+        self.assertIn("L1 **FAILS**", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
         self.assertIn("c1 still fails", self.of("prove", "L1", TRUE, rc=1))  # another command does not hide the case
         self.loop(rc=1)
         (self.d / "fixed").touch()

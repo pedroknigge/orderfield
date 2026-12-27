@@ -13,23 +13,45 @@ One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, an
 - **`of new`** is `of start --new`.
 - **Corrections:** `of need --drop` takes a list and ranges. `of keep --drop` removes a wrong decision. `of loop --off` stops the loop. A dropped requirement can come back.
 - **Behavior change: `of amend --changes L1.2`** ends only that requirement. Before, it removed all requirements of the line, and `of close` did not say so. `--changes L1` opens all of them again.
-- **Behavior change: a check that cannot fail is refused:** `true`, `echo`, `... | tail`, `... | sort`, `... || true`, `... ; echo done`. The exit code of a pipe is that of its last command, so a red test was a proof. A pipe inside `$(...)` and `... && exit 1; exit 0` can fail, so they are accepted.
+- **Behavior change: a check that cannot fail is refused,** in the usual forms: `true`, `echo`, `... | tail`, `... | sort`, `... || true`, `... ; echo done`. The exit code of a pipe is that of its last command, so a red test was a proof. A pipe inside `$(...)` and `... && exit 1; exit 0` can fail, so they are accepted.
 - **Behavior change: a child that did not finish proves nothing,** also if its check passes. An existing test suite is green before the work starts.
 - **Behavior change: an unknown harness is not a guess.** `of run` asks for `--with`, because another harness is a different account.
 - **Loop:** each requirement needs its own clean pass. A case that hangs, or that changes from run to run, does not make a line clean. New words of the user during a pass go to the next pass. One loop runs at a time.
-- **Children:** a silent child that uses the processor is not stopped, and a sleep of the machine does not count. During its check a child keeps its files. `of` tells what a child wrote outside its files, and if it changed nothing. A background process of a check does not hold `of` for 15 minutes, and no process of a check stays. If a launcher dies, `of stop` also ends its tools and its check, and `of close` refuses while they work.
+- **Children:** a silent child that uses the processor is not stopped, and a sleep of the machine does not count. During its check a child keeps its files. `of` tells what a child wrote outside its files, and if it changed nothing. A background process of a check does not hold `of` for 15 minutes, and no process in the group of a check stays. If a launcher dies, `of stop` also ends its tools and its check, and `of close` refuses while they work.
 - **Plans:** a changed plan is read again only where it changed. A heading with no text below it is named. Two plans with the same name do not hide each other. The same item in two plans is work for each one. A directory with no `.md` file is refused.
 - **Earlier sessions:** the talk before the request also works in agy. Words from another project with a similar path stay out. A record that cannot be read does not stop `of`. More forms of secrets are removed from the copies, and e-mail addresses or numbers in a request stay.
 - **Speed:** the processor time went from 429 to 244 ms for `of start`, and from 313 to 162 ms for `of resume`, on the machine of the author.
 - **Hooks:** no message at the end of each turn after a stored gap. A damaged field does not stop a session.
 - **Requests at the same time:** many sessions can use `of new` in the same moment. A correction goes to the request that `of resume N` selected, also if it is closed.
-- **Migration:** a goal of a 1.x phase comes too, and a request of this engine that is in the same place stays open. The number of an old process does not stop it.
+- **Migration:** a goal of a 1.x phase comes too, and a request of this engine that is in the same place stays open. The number of an old process does not stop it. A requirement is verified only if 1.x accepted it for its close. `of` names a worktree with work that the project does not have, and the count of advisory requirements.
 - **Security:** the field has mode 0700, also if an earlier version made it. [SECURITY.md](SECURITY.md) says what is read and stored.
 - **Install:** `install.sh` in an installed copy deleted that copy. `--link` deleted the generic copy if the directory of an agent was a link to it. `--uninstall` left links that point to nothing, and removed another skill with the name `of`.
-- **Not here any more:** `of doctor` (use `of --version` and `of team --all`), the worktree helper, lessons across projects, the dashboard, and the event stream in JSON. `of gc` and `of retain` too: you can delete `.orderfield/done`, `.orderfield/trail` and `.orderfield/1x` yourself.
-- **Not here any more, as children:** Cursor, Qwen Code, Orca, and each other CLI (`OF_AGENT`). They can lead. `OF_HARNESS` and `--with` select one of the five that can be a child.
+- **Not here any more, or with another name:** the table below has each command and setting of 1.x.
 - **Not proven:** the engine was not run on Windows by a person. The loop ran to its end on two projects.
 - **Proof:** `tests/test_direct_*.py`, `tests/test_packaging.py`.
+
+### From 1.x to 2.0.0
+
+| In 1.x | In 2.0.0 |
+|---|---|
+| `init`, `spec`, `patch` | `of start`, `of need`, `of plan`, `of amend`, `of keep` |
+| `new`, `fields`, `--field`, `OF_FIELD`, `OF_SESSION_ID` | `of new`, `of resume N`, `OF_REQUEST`. A field inside another one (`--parent`) is gone |
+| `spawn`, `stop`, `progress`, `pulse`, `wave` | `of run`, `of stop`, `of watch`. The limit in time (`--timeout`) is gone; `--quiet-limit` stays |
+| `phase`, `pack`, `unpack`, `render`, `collect`, `integrate`, `next-wave`, roles | Gone, with no replacement. One request, and one child for each part |
+| Roles `verifier` and `adversary`, consent for them | `of loop` |
+| `contrast`, `close --checklist`, `spec-diff`, `CLOSE.json` | `of resume` shows what is open, and `of close` runs each proof again |
+| `handoff`, `checkpoint` | Not necessary. `of resume` reads the disk and the records of the earlier sessions |
+| Handoff mode: a prompt that you paste in any agent. `OF_AGENT`: any other CLI as a child. Cursor, Qwen Code and Orca as children | Gone. A child is Claude, Codex, Grok, agy or OpenCode. Any agent with a shell can lead |
+| `learn` | `of keep`, for one request. Lessons across projects are gone |
+| `worktree` | Gone. Children work in one directory, on different files. Use `git worktree` yourself |
+| `detect`, `models`, `doctor`, `OF_ADAPTER` | `of team --all`, `of --version`, `OF_HARNESS`. The repair of a field is not necessary: the log is the source |
+| `retain`, `gc` | Gone. You can delete `.orderfield/done`, `.orderfield/trail` and `.orderfield/1x` |
+| `validate`, `eval`, JSON schemas, the signature of the files (WAL, HMAC) | Gone. `log.jsonl` is one file that is only added to, with no signature |
+| `migrate` | `of start --migrate` |
+| `issue` | `of issue` |
+| `--json` and `OF_JSON` (events), `OF_NOTIFY_CMD` (your command after a child or a close), the dashboard | Gone. `of resume --json` and `of status --json` give the state. A harness hook can call your command |
+| `OF_TRUST`, `OF_SPAWN_ENV`, `OF_SPAWN_MCP`, `OF_SPAWN_FREE_MODELS`, `--dry-run` | Gone. The permissions of a child are fixed. A child has your environment, and Grok and agy load your MCP servers. OpenCode uses a free model only if you name it |
+| `OF_DEBUG` | Gone. An error of `of` always prints its traceback |
 
 ## 1.15.3
 

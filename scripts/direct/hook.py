@@ -64,7 +64,7 @@ def tell(event: str, home: of.Path, data: dict) -> None:
     events = f.events()
     code, _, _ = of.view(f)
     todo = [i for i, v in code.items() if v not in ("ok", "note")]
-    if not todo and f.closed():
+    if f.closed():
         return
     if event == "start":
         head = (f"An open Orderfield field is in {f.root}: {len(code) - len(todo)} of {len(code)} lines have proof. "

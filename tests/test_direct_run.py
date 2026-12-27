@@ -33,7 +33,7 @@ if mode == "busy":  # silent, but at work
 if mode == "short":  # many processes, one after the other
     import subprocess
     t = time.time()
-    while time.time() - t < 8: subprocess.run([sys.executable, "-c", "import time; t = time.process_time()\\nwhile time.process_time() - t < .4: pass"])
+    while time.time() - t < 12: subprocess.run([sys.executable, "-c", "import time; t = time.process_time()\\nwhile time.process_time() - t < 1: pass"])
 if mode == "pipe":  # the tool is in its own group, and the harness ends on its closed pipe
     import subprocess
     open("kid", "w").write(str(subprocess.Popen(["sleep", "40"], stdout=subprocess.DEVNULL, start_new_session=True).pid))
@@ -255,7 +255,7 @@ sleep 20
             self.assertTrue(self.kid_is_gone(), sig)
 
     def test_many_short_processes_are_work(self):
-        rc, out = self.child("--quiet-limit", "4", mode="short")
+        rc, out = self.child("--quiet-limit", "8", mode="short")  # two looks or more in each window, also on a slow computer
         self.assertEqual(rc, 0, out)
 
     def test_a_tool_that_lives_longer_than_its_harness_is_found(self):

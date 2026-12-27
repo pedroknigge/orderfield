@@ -108,6 +108,25 @@ class Need(Base):
         self.log().write_text("\n".join(["{", *rows[2:]] if '"need"' in rows[0] else [rows[0], rows[1][:30], *rows[2:]]))
         self.assertIn("new words", self.of("resume"))
 
+    def test_the_same_words_after_the_work_are_new_words(self):
+        self.of("start", text="a\n")
+        self.of("amend", text="the header is wrong\n")
+        self.assertIn("nothing was added", self.of("amend", text="the header is wrong\n"))
+        self.of("prove", "L1-L3", TRUE)
+        self.of("close")
+        self.assertIn("[ ] L5 the header is wrong", self.of("amend", text="the header is wrong\n"))
+
+    def test_a_closed_request_stays_as_it_was(self):
+        self.of("start", text="a\n")
+        (self.d / "render.png").write_text("1")
+        self.of("note", "L1", "it is grey", "--evidence", "render.png")
+        self.of("close")
+        (self.d / "render.png").write_text("2")
+        out = self.of("resume")
+        self.assertIn("[n] L1", out)
+        self.assertNotIn("look again", out)
+        self.assertIn("NOT CLOSED: L1", self.of("close", rc=1))  # a new close looks at it
+
     def test_the_complete_words_select_a_decision(self):
         self.of("start", text="a\n")
         self.of("keep", "Use red")
@@ -143,6 +162,9 @@ class Need(Base):
         self.assertIn("red, as in photo 3 (render.png)", self.of("close"))
         self.assertIn("**seen** the sofa is red", (self.d / ".orderfield/REQUIREMENTS.md").read_text(encoding="utf-8"))
         (self.d / "render.png").write_bytes(b"2")
+        self.assertIn("[n] L1.1", self.of("status"))  # a closed request stays as it was
+        self.of("close", rc=1)
+        self.of("amend", text="b\n")
         self.assertIn("[ ] L1.1", self.of("status"))
 
     def test_a_dropped_requirement_is_told_at_the_end_and_keeps_its_number(self):
@@ -299,6 +321,7 @@ class Sessions(Base):
         self.go("s2", "new", text="second\n")
         self.go("s2", "close", "--abandon", "stop")
         self.assertIn("nothing was replaced", self.go("s1", "start", text="third\n"))
+        self.assertIn("another session has an open request", self.go("s3", "start", text="third\n", rc=3))
         self.go("s3", "resume", "2")
         self.go("s3", "amend", text="a correction\n")  # to the request that the session selected, not to the open one
         self.assertIn("a correction", self.go("s3", "status"))
@@ -352,6 +375,13 @@ class Sessions(Base):
         self.go("s1", "resume")
         self.assertNotIn("Y9zQ7w", copy.read_text())
         self.assertIn("SAID: used <redacted>", copy.read_text())
+
+    def test_a_lost_order_file_of_another_request(self):
+        self.go("s1", "start", text="first\n")
+        self.go("s2", "new", text="second\n")
+        (self.d / "w/.orderfield/requests/2/ORDER.md").unlink()
+        self.assertIn("request 2: second", self.go("s1", "resume"))
+        self.assertIn("request 2: second", self.go("s3", "resume", rc=3))
 
     def test_the_same_message_again_is_the_same_request(self):
         self.go("s1", "start", text="first\n")

@@ -218,6 +218,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
         for _, (i, rule, why), _, case, text, _ in defects:
             f.add("proof", lines=[i], ok=False, case=case, cmd=command(f, case), rule=rule, why=why, text=text)
         f.add("pass", clean=clean, looked=ids, defects=len(defects), tried=len(rows))
+    of.table(f)
     print(f"\npass {n}: {len(rows)} cases, {len(defects)} defects, {sum(r[2] not in ('obeys', 'defect') for r in rows)} not valid")
     for _, (i, rule, why), _, case, _, out in defects:
         print(f"\n{case}  {of.label(i)}  {rule}\n    {why}\n    {command(f, case)}\n    " + "\n    ".join(out[-500:].splitlines()))

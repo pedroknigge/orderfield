@@ -97,8 +97,13 @@ class Field:
         live = [f for f in rows if f.events() and not f.closed()]
         return live[0] if len(live) == 1 else None if live else rows[0]
 
+    def text(self) -> str:
+        """The words of the user. The log has them; the file is for people."""
+        text = next((e["text"] for e in reversed(self.events()) if "sha" in e), None)
+        return self.order.read_text(encoding="utf-8") if text is None else text  # a damaged log
+
     def title(self) -> str:
-        text = next((x.strip() for x in self.order.read_text(encoding="utf-8").split("\n") if x.strip()), "")
+        text = next((x.strip() for x in self.text().split("\n") if x.strip()), "")
         return f"request {self.n}: {text[:100]}"
 
     @contextlib.contextmanager
@@ -210,9 +215,8 @@ class Field:
 
     def rows(self) -> list[tuple[int, str, bool]]:
         """(id, text, open to proof). A line with parts stays as their title."""
-        text, parts, out = next((e["text"] for e in reversed(self.events()) if "sha" in e), None), self.parts(), []
-        text = self.order.read_text(encoding="utf-8") if text is None else text  # a damaged log
-        for i, s in enumerate(text.split("\n"), 1):
+        parts, out = self.parts(), []
+        for i, s in enumerate(self.text().split("\n"), 1):
             if s.strip():
                 left = [(i * PART + n, p) for n, p in enumerate(parts.get(i, []), 1) if "drop" not in p]
                 out.append((i, s.strip(), not left))
@@ -439,7 +443,14 @@ def spans(ids) -> str:
     return ",".join(label(a) if a == b else f"{label(a)}-{label(b)}" for a, b in out)
 
 
-FILTER = {"tail", "head", "cat", "tee", "less", "more", "sort", "uniq", "wc", "nl", "tr", "cut", "column", "fold", "rev"}
+FILTER = {"tail", "head", "cat", "tee", "less", "more", "sort", "uniq", "wc", "nl", "tr", "cut", "column", "fold", "rev", "sed", "awk"}
+QUIET = {"true", ":", "echo", "printf"}  # these do not fail
+
+
+def word(step: str) -> str:
+    """The program of a step, with no variable and no directory before it."""
+    names = [x for x in step.split() if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env")]
+    return names[0].rsplit("/", 1)[-1] if names else ""
 
 
 def blind(cmd: str) -> str:
@@ -454,12 +465,25 @@ def blind(cmd: str) -> str:
     steps = re.split(r"(\|\||&&|\|&?|;|&|\n)", s)
     while True:
         last, op = steps[-1].strip(" \t({"), steps[-2] if len(steps) > 1 else ""
-        word = (last.split() or [""])[0]
-        if op == "&" and not last:
+        if op == "&" and last in ("", "wait"):
             return "&"
-        if op.startswith("|") and op != "||" and word in FILTER:
-            return "" if "pipefail" in cmd else last
-        if word not in ("true", ":", "echo", "printf") and last != "exit 0":
+        if op.startswith("|") and op != "||" and word(last) in FILTER:
+            return "" if "pipefail" in cmd or word(last) in ("sed", "awk") and re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) else last
+        if last in ("fi", "done"):  # with only messages in it, or with nothing true, its exit code is 0
+            body, inside = [], False
+            for x in map(str.strip, steps[-3::-2]):  # from the end to `if`, `for` or `while`
+                body.append(x)
+                if re.match(r"(if|for|while|until|case)\b", x):
+                    break
+            for x in reversed(body):
+                if m := re.match(r"(then|else|do)\b\s*", x):
+                    inside, x = True, x[m.end():]
+                elif re.match(r"(if|elif|for|while|until)\b", x):
+                    inside = False
+                if inside and x and word(x) not in QUIET and x != "exit 0":
+                    return ""
+            return last
+        if word(last) not in QUIET and last != "exit 0":
             return ""
         if op != "&&":  # `test && echo ok` has the exit code of the test
             before = "".join(steps[:-1])  # `grep x f && exit 1; exit 0` can fail
@@ -524,13 +548,15 @@ def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda p
 
 # --- views ---------------------------------------------------------------
 
-def view(f: Field) -> tuple[dict[int, str], dict[int, dict], dict[int, int]]:
+def view(f: Field, strict: bool = False) -> tuple[dict[int, str], dict[int, dict], dict[int, int]]:
+    """(state, evidence, later line) of each line. A closed request stays as it was at its close, if not `strict`."""
     now, changed = f.state()
+    past = not strict and f.closed()
     busy = {i: c["name"] for c in f.children() if c["state"] == "running" for i in c["lines"]}
     code = {}
     for i in f.lines():
         e = now.get(i)
-        code[i] = "run" if i in busy else "open" if not e or stale(f.root, e) else {"note": "note", "gap": "gap"}.get(
+        code[i] = "run" if i in busy else "open" if not e or not past and stale(f.root, e) else {"note": "note", "gap": "gap"}.get(
             e["k"], "ok" if e.get("ok") else "fail")
     return code, now, changed
 
@@ -690,7 +716,7 @@ def start(o) -> None:
                 f = same_text
             elif used and (mine.closed() or not o.new) or not o.new and not sid and len(others) == 1:
                 f = mine
-            elif len(others) < len(rows):
+            elif not others:
                 f = next(x for x in rows if x.closed())
             elif o.new:
                 n = max(x.n for x in rows) + 1
@@ -731,7 +757,8 @@ def amend(o) -> None:
         f.check()
         old = f.order.read_text(encoding="utf-8").rstrip("\n")
         last = next((e for e in reversed(f.events()) if "sha" in e), {})
-        if not o.changes and text == last.get("msg", last.get("text")):  # the same command, sent again
+        later = {e["k"] for e in f.events() if e["t"] > last.get("t", 0)}  # the same words after some work: the user says it again
+        if not o.changes and not later & {"proof", "note", "gap", "closed"} and text == last.get("msg", last.get("text")):  # the same command, sent again
             print("the order already holds this message; nothing was added\n")
         else:
             at = old.count("\n") + 3
@@ -952,7 +979,7 @@ def close(o) -> None:
         tell_host(f)
         return show(f)
     before = len(f.events())
-    code, now, _ = view(f.frozen())
+    code, now, _ = view(f.frozen(), strict=True)
     bad = [i for i, v in code.items() if v not in ("ok", "note")]
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:
         show(f)
@@ -976,7 +1003,7 @@ def close(o) -> None:
                 print(f"fails now: {cmd}\n{out[-1500:]}")
     with f.lock():  # the user can add a line while the proofs run
         looked = {i: now[i] for i, v in code.items() if v == "note"}
-        code, now, _ = view(f.frozen())  # a proof can write the file that a note names; the note was good when the proofs began
+        code, now, _ = view(f.frozen(), strict=True)  # a proof can write the file that a note names; the note was good when the proofs began
         bad += [i for i, v in code.items() if v not in ("ok", "note") and not (v == "open" and i in looked and now.get(i) == looked[i])]
         late = [f"{e['name']} lines {ranges(x)}" for e, x, _ in f.plans() if x]  # a plan that came while the proofs ran
         if not bad and not late:

@@ -164,18 +164,19 @@ def team(o) -> None:
     here = quota(name, model)
     print(f"children  at most {limit()} at the same time (memory of this machine); `of run` holds the others")
     print(f"here      {name or 'no harness'} {' '.join(filter(None, (model or 'default model', effort)))}: {left(here)}")
-    if not o.all and not (here and here[0] >= LOW):
+    if name and not o.all and not (here and here[0] >= LOW):
         return print("next      start the children here; do not ask the user")
     others = [n for n, h in HARNESS.items() if n != name and shutil.which(h.binary) and known.get(n, (0, 0))[0] < LOW]
     others.sort(key=lambda n: known.get(n, (LOW, 0))[0])
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(5) as x:
-        lists = list(x.map(models, others))
-    if not others:
+        mine, *lists = x.map(lambda n: models(n) if n else [], [name, *others])
+    offer = name and not (here and here[0] >= 100)
+    if not others and not (offer and o.all):
         return print("next      no other harness has quota; do the work yourself, or wait")
     print("\nASK THE USER one question before you start a child: which harness and which model?")
-    if here and here[0] < 100:
-        print(f"  {name:<9} {left(here):<28} --with {name}")
+    if offer:
+        print(f"  {name:<9} {left(here):<28} --with {name} --model {' | '.join(mine) or '(its default)'}")
     for n, list_ in zip(others, lists):
         print(f"  {n:<9} {left(known.get(n)):<28} --with {n} --model {' | '.join(list_) or '(its default)'}")
     print("Without --model, a harness uses its default. Use the answer for all children of this request.\n"
