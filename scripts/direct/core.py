@@ -929,8 +929,13 @@ def note(o) -> None:
             f.add("except", **{"except": ids}, why=why)
         else:
             f.add("gap" if o.gap else "note", lines=ids, why=why, **({"seen": seen} if seen else {}))
+    from direct import loop
+    bad = "" if o.gap or o.out else loop.again(f, ids)
+    if bad:
+        print(bad)
     table(f)
     print(f"{'stays out of' if o.out else 'not done' if o.gap else 'noted'} {spans(ids)}   {status_line(f)}")
+    raise SystemExit(1 if bad else 0)
 
 
 def close(o) -> None:

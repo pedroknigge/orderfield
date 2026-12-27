@@ -66,6 +66,15 @@ class Loop(Base):
         self.assertIn("The loop was turned off: stop", self.of("close"))
         self.assertNotIn('"ok": true, "case"', self.log().read_text())
 
+    def test_a_note_also_runs_the_cases_of_its_line(self):
+        self.plan(p1={"L1": [["for all numbers", "test -f fixed"]]})
+        self.of("prove", "L1-L2", TRUE)
+        self.loop(rc=1)
+        self.assertIn("c1 still fails", self.of("note", "L1", "looked at it", rc=1))
+        (self.d / "fixed").touch()
+        self.of("note", "L1", "looked at it")
+        self.assertIn("[n] L1", self.of("resume"))
+
     def test_a_signal_ends_the_cases(self):
         self.plan(p1={"L1": [["for all numbers", "echo $$ > kid; sleep 40; exit 0"]]})
         self.of("prove", "L1-L2", TRUE)
