@@ -554,7 +554,7 @@ def show(f: Field) -> None:
         name, left = unread[0][0]["name"], unread[0][1]
         print(f"next   read lines {ranges(left)} of {name}. Then: of need {label(unread[0][0]['to'])} --from {name}:{left[0]} 'REQUIREMENT', "
               f"or, if they demand nothing: of keep 'context' --from {name}:{left[0]}-{left[-1]}")
-    elif talk.is_file() and not f.parts() and (bare := f.bare()):
+    elif talk.is_file() and not f.parts() and (bare := [i for i in f.bare() if i in todo]):
         print(f"next   the request is short, and the talk before it is in {talk.relative_to(f.root)}. Store what the user asked and accepted there: "
               f"of need {label(bare[0])} --from chat 'REQUIREMENT' 'REQUIREMENT' ...")
     elif bare := [i for i in f.bare() if code[i] == "open"]:

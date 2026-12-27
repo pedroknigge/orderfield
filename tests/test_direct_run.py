@@ -13,6 +13,7 @@ FAKE = '''#!{py}
 import json, os, sys, time
 text = sys.stdin.read()
 open("prompt.txt", "w").write(text)
+open("pwd.txt", "w").write(os.environ["PWD"])
 say = lambda **k: print(json.dumps(k), flush=True)
 say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Write", "input": {{"file_path": "/x/a.py"}}}}]}})
 say(type="system", subtype="permission_denied", tool_name="Bash")
@@ -185,6 +186,15 @@ print(json.dumps(dict(type="result", is_error=False, result="ok", usage={{}})))
             alive = x.submit(self.child, "--quiet-limit", "3", name="b", lines="L3", files="b.py", mode="alive")
             self.assertEqual(busy.result()[0], 0, busy.result()[1])
             self.assertIn("HUNG", alive.result()[1])
+
+    def test_a_project_behind_a_link_has_one_path(self):
+        self.child()  # the permission rules of a harness have the real path, so a child must not see the link
+        link = self.d.parent / (self.d.name + "-link")
+        link.symlink_to(self.d)
+        self.addCleanup(link.unlink)
+        env = {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "OF_HARNESS": "claude", "PWD": str(link)}
+        subprocess.run([sys.executable, OF, "run", "l", "L2", "x", "--files", "a.py", "--check", TRUE], cwd=link, env=env, capture_output=True)
+        self.assertEqual((self.d / "pwd.txt").read_text(), str(self.d))
 
     def test_an_unknown_harness_asks_the_user(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "GROK", "GEMINI", "ANTIGRAVITY", "OPENCODE", "OF_", "AGY"))}

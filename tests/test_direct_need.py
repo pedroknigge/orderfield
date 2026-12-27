@@ -232,6 +232,8 @@ class Sessions(Base):
         self.assertIn("next   the request is short", out)
         talk = (self.d / "w/.orderfield/sources/chat.md").read_text(encoding="utf-8")
         self.assertEqual(talk, "USER: the sofa must be blue\n\nSAID: Plan: also a red door\n")
+        self.go("s1", "note", "L1", "nothing more is in the talk")
+        self.assertIn("next   of close", self.go("s1", "status"))
         self.assertNotIn("the request is short", self.go("s1", "need", "L1", "a blue sofa", "--from", "chat"))
 
     def claude(self, sid, root, *said, cwd=None):

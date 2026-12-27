@@ -226,7 +226,7 @@ def run(o) -> None:
         o.command = simple(f, o)
         text = review(f, o, ids) if o.review else prompt(f, o, ids)
         env = {k: v for k, v in os.environ.items() if k not in h.drop_env and not k.startswith(HOST_ENV)}
-        env.update(h.env(o, f.root), OF_CHILD=o.name)
+        env.update(h.env(o, f.root), OF_CHILD=o.name, PWD=str(f.root))  # not a link to it: a permission rule has the real path
         argv = h.argv(exe, o, f.root, text)
         p = subprocess.Popen(argv, cwd=f.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",

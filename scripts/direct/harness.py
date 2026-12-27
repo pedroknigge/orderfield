@@ -214,7 +214,9 @@ class Agy(Harness):
     binary = "agy"
 
     def argv(self, exe, o, root, text):
-        rules = {"toolPermission": "request-review", "permissions": {"allow": [f"command({o.command})"]}}
+        # agy allows a write in the complete project; no rule can limit it to a list of files (tested with 1.6.4).
+        files = [f"write_file({Path(root) / x})" for x in o.files]
+        rules = {"toolPermission": "request-review", "permissions": {"allow": [f"command({o.command})", *files], "deny": [f"write_file({Path(root) / '.orderfield'})"]}}
         return ([exe, "--no-server", "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits",
                  "--settings", json.dumps(rules)]
                 + (["--model", o.model] if o.model else []) + (["--effort", o.effort] if o.effort else []))
