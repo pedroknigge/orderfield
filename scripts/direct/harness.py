@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+import re
 from pathlib import Path
 
 
@@ -28,6 +28,13 @@ def step(tool: str, data) -> str:
     return tool
 
 
+def wrote(tool: str, data) -> list[str]:
+    """The file that an edit tool changes. A shell command does not tell its files."""
+    if not re.search(r"edit|write|replace|create|patch", tool, re.I) or not isinstance(data, dict):
+        return []
+    return [str(data[k]) for k in ("file_path", "filePath", "path", "target_file", "TargetFile", "AbsolutePath") if data.get(k)][:1]
+
+
 class Harness:
     binary = ""
     drop_env: tuple = ()
@@ -45,7 +52,7 @@ class Harness:
         return text
 
     def read(self, line) -> dict:
-        """{step, denied, report, error, last, cost}: only the keys that the line gives."""
+        """{step, wrote, denied, report, error, last, cost}: only the keys that the line gives."""
         raise NotImplementedError
 
     def tail(self, path: Path) -> str:
@@ -98,7 +105,8 @@ class OpenCode(Harness):
         edit = [rule("edit", r) for x in o.files for r in ((x, x + "/*") if x != "." else ("*",))]
         rules = [rule("*", "*", "deny"), rule("read", "*"), rule("glob", "*"), rule("grep", "*"), *edit,
                  rule("edit", ".orderfield/*", "deny"), rule("external_directory", "*", "deny"), rule("shell", o.command)]
-        return {"OPENCODE_CONFIG_CONTENT": json.dumps(
+        # With no model, OpenCode can select a free one, and those train on the text that they get.
+        return {**({} if o.model else {"OPENCODE_DISABLE_FREE_MODELS": "1"}), "OPENCODE_CONFIG_CONTENT": json.dumps(
             {"agents": {"ofchild": {"mode": "primary", "description": "one slice", "permissions": rules}}})}
 
     def argv(self, exe, o, root, text):
@@ -162,7 +170,8 @@ class Codex(Harness):
             c = x.get("command", "")
             return {"step": step("Shell", {"command": c.split(" -lc ", 1)[-1].strip("'\"")})}
         elif t == "item.started" and kind == "file_change":
-            return {"step": "Edit " + ", ".join(os.path.basename(c["path"]) for c in x.get("changes", []))[:100]}
+            paths = [c["path"] for c in x.get("changes", [])]
+            return {"step": "Edit " + ", ".join(map(os.path.basename, paths))[:100], "wrote": paths}
         return {}
 
 
@@ -197,7 +206,7 @@ class Grok(Harness):
         refused = ((call.get("result") or {}).get("spawnError") or {}).get("error", "")
         if "approve" in refused:
             return {"denied": step(name, args)}
-        return {"step": step(name, args)} if j.get("subtype") == "started" else {}
+        return {"step": step(name, args), "wrote": wrote(name, args)} if j.get("subtype") == "started" else {}
 
 
 class Agy(Harness):
@@ -206,7 +215,7 @@ class Agy(Harness):
 
     def argv(self, exe, o, root, text):
         rules = {"toolPermission": "request-review", "permissions": {"allow": [f"command({o.command})"]}}
-        return ([exe, "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits",
+        return ([exe, "--no-server", "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits",
                  "--settings", json.dumps(rules)]
                 + (["--model", o.model] if o.model else []) + (["--effort", o.effort] if o.effort else []))
 
@@ -219,7 +228,7 @@ class Agy(Harness):
             r = j["result"]
             u = r.get("usage") or {}
             text = r.get("response") or ""
-            return {"report": text or "The run ended with no report.", "error": r.get("status") != "SUCCESS" or not text,
+            return {"report": text or str(r.get("error") or "The run ended with no report."), "error": r.get("status") != "SUCCESS" or not text,
                     "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
         x = j.get("step_update") or {}
         if x.get("step_type") != "tool":
@@ -228,18 +237,18 @@ class Agy(Harness):
         what = step(x.get("tool_name", "tool"), info.get("parameters"))
         if "permission" in str((info.get("error") or {}).get("message")):
             return {"denied": what}
-        return {"step": what} if x.get("state") == "ACTIVE" else {}
+        return {"step": what, "wrote": wrote(x.get("tool_name", ""), info.get("parameters"))} if x.get("state") == "ACTIVE" else {}
 
 
 HARNESS: dict[str, Harness] = {"claude": Claude(), "codex": Codex(), "grok": Grok(), "agy": Agy(), "opencode": OpenCode()}
 
 
 def detect() -> str:
-    """The harness that runs this command, else the first one on PATH."""
+    """The harness that runs this command. Empty: not known, and another one uses a different account of the user."""
     if os.environ.get("OF_HARNESS"):
         return os.environ["OF_HARNESS"]
     for name, key in (("opencode", "OPENCODE"), ("grok", "GROK_AGENT"), ("agy", "ANTIGRAVITY_AGENT"),
                       ("codex", "CODEX_THREAD_ID"), ("claude", "CLAUDECODE")):
         if os.environ.get(key):
             return name
-    return next((n for n, h in HARNESS.items() if shutil.which(h.binary)), "")
+    return ""

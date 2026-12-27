@@ -10,7 +10,6 @@ import unittest
 from tests.test_direct_core import OF, TRUE, Base
 from tests.test_direct_run import FAKE
 
-INPROCESS_OPT_OUT = True  # real processes and a fake PATH
 
 
 @unittest.skipIf(os.name == "nt", "uses a POSIX script as a fake harness")

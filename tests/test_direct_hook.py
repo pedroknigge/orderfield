@@ -6,7 +6,6 @@ import unittest
 
 from tests.test_direct_core import OF, TRUE, Base
 
-INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
 
 
 class Hook(Base):
@@ -52,6 +51,20 @@ class Hook(Base):
             top, self.d = self.d, self.d / name
             self.assertEqual(self.hook("start") + self.hook("stop"), "")
             self.d = top
+
+    def test_stop_is_silent_after_a_stored_gap(self):
+        self.as_session("start", text="a\nb\n")
+        self.as_session("note", "--gap", "L2", "the user must give the key")
+        self.assertIn("L1-L2 have no proof", self.hook("stop"))
+        self.as_session("prove", "L1", TRUE)
+        self.assertEqual(self.hook("stop"), "")
+
+    def test_a_damaged_field_does_not_stop_a_session(self):
+        self.as_session("start", text="a\n")
+        self.log().write_text("")
+        (self.d / ".orderfield/ORDER.md").unlink()
+        self.assertIn("cannot be read", self.hook("start"))
+        self.assertEqual(self.hook("stop"), "")
 
     def test_line_that_failed_after_close_is_reported(self):
         self.as_session("start", text="a\n")

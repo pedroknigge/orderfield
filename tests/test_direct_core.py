@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,6 @@ TRUE, FALSE = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "raise Sy
 
 SESSION = {k: os.environ.get(k) for k in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID")}
 
-INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
 
 
 class Base(unittest.TestCase):
@@ -23,7 +23,7 @@ class Base(unittest.TestCase):
         self.d = Path(t.name).resolve()
 
     def of(self, *a, text=None, rc=0, cwd=None):
-        env = {k: v for k, v in os.environ.items() if v != SESSION.get(k)}  # not the session that runs the tests
+        env = {k: v for k, v in os.environ.items() if v != SESSION.get(k) and not k.startswith("OF_CHILD")}  # not the session that runs the tests
         r = subprocess.run([sys.executable, OF, *a], cwd=cwd or self.d, input=text or "", text=True, encoding="utf-8", capture_output=True, env=env)
         if rc is not None:
             self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
@@ -115,8 +115,11 @@ class Core(Base):
     def test_a_v1_field_is_not_touched(self):
         (self.d / ".orderfield").mkdir()
         (self.d / ".orderfield/ORDER.json").write_text("{}")
-        self.assertIn("1.x field", self.of("start", text="a\n", rc=2))
-        self.assertIn("ORDER.id is required", self.of("resume", rc=1))  # the 1.x kernel answers
+        self.assertIn("next: of start --migrate", self.of("start", text="a\n", rc=2))
+        self.assertIn("next: of start --migrate", self.of("resume", rc=2))
+        (self.d / ".orderfield/ORDER.json").write_text('{"spec_closed": true}')
+        self.assertIn("is closed (version 1). next: of start", self.of("resume", rc=3))
+        self.of("start", text="a\n")
 
     def test_field_is_ignored_by_git(self):
         subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
@@ -153,10 +156,10 @@ class Core(Base):
 
     def test_start_does_not_hide_an_open_1x_field(self):
         p = self.put_1x("fields/ord_1/ORDER.json")
-        self.assertIn("open 1.x field", self.of("start", text="a\n", rc=2))
+        self.assertIn("open field of version 1", self.of("start", text="a\n", rc=2))
         sub = self.d / "sub"
         sub.mkdir()
-        self.assertIn("open 1.x field", self.of("start", text="a\n", rc=2, cwd=sub))
+        self.assertIn("open field of version 1", self.of("start", text="a\n", rc=2, cwd=sub))
         p.write_text(json.dumps({"spec_closed": True}))
         self.of("start", text="a\n")
         self.assertIn("0/1 lines", self.of("resume"))
@@ -299,6 +302,84 @@ class Core(Base):
         self.assertIn("[x] L1", self.of("amend", text="b\n"))
         self.assertIn("nothing was replaced", self.of("start", text="c\n"))
 
+    def test_a_range_of_requirements_stays_in_its_line(self):
+        self.of("start", text="a\nb\nc\nd\n")
+        self.of("need", "L1", "r1", "r2", "r3", "r4", "r5")
+        self.assertIn("proved L1.2-L1.4 ", self.of("prove", "L1.2-4", TRUE))
+        self.assertIn("proved L1.5,L2 ", self.of("prove", "L1.5-L2", TRUE))
+
+    def test_a_cut_inside_a_letter_does_not_lose_the_field(self):
+        self.of("start", text="añade\n")
+        with open(self.log(), "ab") as f:
+            f.write('{"k": "note", "why": "ñ'.encode()[:-1])
+        self.of("prove", "L1", TRUE)
+        self.assertIn("[x] L1 añade", self.of("resume"))
+
+    def test_a_field_above_is_the_field_of_a_subdirectory(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        self.of("start", text="first\n")
+        (self.d / "src").mkdir()
+        self.assertIn("a field exists here", self.of("start", text="second\n", cwd=self.d / "src"))
+        self.assertFalse((self.d / "src/.orderfield").exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_background_process_does_not_hold_the_proof(self):
+        self.of("start", text="a\n")
+        t = time.time()
+        self.of("prove", "L1", "sleep 20 & echo pass")
+        self.assertLess(time.time() - t, 10)
+
+    def test_a_command_that_cannot_fail_is_no_proof(self):
+        self.of("start", text="a\n")
+        for bad in ("true", ":", "echo ok", "exit 0", "make test 2>&1 | tail -3", "make test | tee log", "make test || true", "make test; true"):
+            self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
+        for good in ("echo a | grep a", "set -o pipefail; echo a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md"):
+            self.of("prove", "L1", good, rc=None)
+        self.assertNotIn("cannot fail", self.of("prove", "L1", "echo a | grep a"))
+
+    def test_a_proof_that_writes_the_evidence_of_a_note_can_close(self):
+        self.of("start", text="render\nlook at it\n")
+        self.of("prove", "L1", f'"{sys.executable}" -c "import time; open(\'out.png\', \'w\').write(str(time.time_ns()))"')
+        self.of("note", "L2", "it is grey", "--evidence", "out.png")
+        self.assertIn("CLOSED", self.of("close"))
+        self.of("amend", text="one more\n")
+        self.assertIn("out.png changed after you looked at it", self.of("status"))
+        self.assertIn("NOT CLOSED: L2,L4", self.of("close", rc=1))
+
+    def test_a_damaged_log_line_is_ignored(self):
+        self.of("start", text="a\n")
+        with open(self.log(), "ab") as f:
+            f.write(b'12\n[1]\n{"no": "kind"}\n')
+        self.assertIn("[ ] L1 a", self.of("resume"))
+
+    def test_the_engine_needs_only_its_own_files(self):
+        root = Path(OF).parents[1]
+        (self.d / "copy/scripts").mkdir(parents=True)
+        shutil.copytree(root / "scripts/direct", self.d / "copy/scripts/direct", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(OF, self.d / "copy/scripts/of.py")
+        shutil.copy(root / "VERSION", self.d / "copy/VERSION")
+        (self.d / "plan.md").write_text("- one item here\n")
+        for args in (["start"], ["plan", "plan.md"], ["resume"], ["team"], ["hook", "start"], ["--help"]):
+            r = subprocess.run([sys.executable, self.d / "copy/scripts/of.py", *args], cwd=self.d, input="do plan.md\n", capture_output=True, text=True)
+            self.assertEqual((r.returncode, "Traceback" in r.stderr), (0, False), r.stderr)
+
+    @unittest.skipIf(os.name == "nt", "modes are of POSIX")
+    def test_only_the_user_can_read_the_field(self):
+        self.of("start", text="a\n")
+        self.assertEqual((self.d / ".orderfield").stat().st_mode & 0o777, 0o700)
+
+    def test_a_child_changes_nothing(self):
+        self.of("start", text="a\nb\n")
+        os.environ["OF_CHILD"] = "kid"
+        self.addCleanup(os.environ.pop, "OF_CHILD", None)
+        env = {**os.environ}
+        for a in (("note", "L1", "x"), ("close",), ("amend",), ("issue", "x"), ("loop",)):
+            r = subprocess.run([sys.executable, OF, *a], cwd=self.d, input="x", text=True, capture_output=True, env=env)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("kid is a child", r.stderr)
+        r = subprocess.run([sys.executable, OF, "resume"], cwd=self.d, text=True, capture_output=True, env=env)
+        self.assertIn("0/2 lines", r.stdout)
+
     def test_status_help_and_version_are_from_this_engine(self):
         version = (Path(OF).parents[1] / "VERSION").read_text().strip()
         self.assertEqual(self.of("--version").strip(), version)
@@ -309,12 +390,6 @@ class Core(Base):
         self.assertIn("verbatim", self.of("--help"))
         self.assertIn("invalid choice", self.of("init", "--mission", "x", rc=2))
         self.assertFalse((self.d / ".orderfield/ORDER.json").exists())
-
-    def test_status_and_help_in_a_1x_field_are_from_the_1x_kernel(self):
-        self.of("init", "--mission", "x")
-        self.assertIn("lifecycle", self.of("--help"))
-        self.assertNotIn("of start", self.of("status"))
-
 
 if __name__ == "__main__":
     unittest.main()

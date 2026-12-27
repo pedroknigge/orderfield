@@ -13,8 +13,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -70,7 +72,9 @@ class Field:
             os.environ["OF_REQUEST"] = str(f.n)  # for the children and the reviewers
             return f
         if home:
-            raise Stop(f"{home} is a 1.x field; `of start --migrate` moves it to this engine")
+            if open_1x(home):
+                raise Stop(f"{home} is a field of version 1. next: of start --migrate")
+            raise Stop("the request here is closed (version 1). next: of start <<'EOF' (the user's message, verbatim)", 3)
         raise Stop("no field here. next: of start <<'EOF' (the user's message, verbatim)", 3)
 
     @staticmethod
@@ -113,10 +117,16 @@ class Field:
 
     def events(self) -> list[dict]:
         out = []
-        for raw in self.log.read_text(encoding="utf-8").split("\n") if self.log.exists() else []:  # not splitlines: U+2028
+        for raw in self.log.read_text(encoding="utf-8", errors="replace").split("\n") if self.log.exists() else []:  # not splitlines: U+2028
             with contextlib.suppress(ValueError):  # a cut can leave half a line
-                out.append(json.loads(raw))
+                if isinstance(e := json.loads(raw), dict) and "k" in e:
+                    out.append(e)
         return out
+
+    def moved(self, before: int, ids) -> set[int]:
+        """Which of `ids` the user changed after event number `before`."""
+        new = {i for e in self.events()[before:] for i in (*e.get("changes", []), *e.get("ends", []))}
+        return {i for i in ids if i in new or base(i) in new}
 
     def add(self, kind: str, **data) -> None:
         name, sid = session()
@@ -134,8 +144,7 @@ class Field:
     def record(self, before: int, ids: list[int], **data) -> list[int]:
         """Add a proof, but not for a line that the user changed after event number `before`. Returns those lines."""
         with self.lock():
-            moved = {i for e in self.events()[before:] for i in e.get("changes", [])}
-            late = {i for i in ids if base(i) in moved}
+            late = self.moved(before, ids)
             if keep := [i for i in ids if i not in late]:
                 self.add("proof", lines=keep, **data)
         return sorted(late)
@@ -161,12 +170,16 @@ class Field:
     def parts(self) -> dict[int, list[dict]]:
         """What is below each line of the user: the parts of a split, or the requirements that an agent found in it.
 
-        New words of the user for the line remove them. A dropped requirement keeps its number.
+        New words of the user for the line remove its parts, and open its requirements again. A dropped requirement
+        keeps its number.
         """
         out: dict[int, list[dict]] = {}
         for e in self.events():
             for i in e.get("changes", []):
-                out.pop(i, None)
+                if not any("from" in p for p in out.get(i, [])):
+                    out.pop(i, None)
+            for i, n in map(order, e.get("ends", [])):  # new words for one requirement; the others stay
+                out[i][n - 1]["drop"] = f"changed by L{e['at']}"
             if e["k"] == "split":
                 out[e["changes"][0]] = [{"text": p} for p in e["parts"]]
             elif e["k"] == "need":
@@ -197,9 +210,9 @@ class Field:
     def plans(self) -> list[tuple[dict, list[int], bool]]:
         """(plan, its lines that no requirement and no decision names, changed on disk after it was stored)"""
         out, events = [], self.events()
-        for e in {e["name"]: e for e in events if e["k"] == "plan"}.values():
+        for n, e in {e["name"]: (n, e) for n, e in enumerate(events) if e["k"] == "plan"}.values():
             read = set(e["read"])
-            for x in events:
+            for x in events[n:]:  # the line numbers of an earlier version are not those of this one
                 for src in (x.get("from") or "",) if x["k"] in ("need", "keep") else ():
                     for a, b in re.findall(re.escape(e["name"]) + r":(\d+)(?:-(\d+))?", src):
                         read |= set(range(int(a), int(b or a) + 1))
@@ -208,7 +221,13 @@ class Field:
         return out
 
     def facts(self) -> list[dict]:
-        return [e for e in self.events() if e["k"] == "keep"]
+        out: list[dict] = []
+        for e in self.events():
+            if e["k"] == "keep":
+                out.append(e)
+            elif e["k"] == "unkeep":
+                out = [x for x in out if x["text"] != e["text"]]
+        return out
 
     def lines(self) -> dict[int, str]:
         return {i: s for i, s, leaf in self.rows() if leaf}
@@ -231,6 +250,8 @@ class Field:
                 raise Stop(f"bad line list {spec!r}; use L3,L5-L9 or L3.1")
             a = (int(m[1]), int(m[2] or 0))
             b = (int(m[3]), int(m[4] or PART)) if m[3] else (a[0], a[1] or PART)
+            if m[2] and m[3] and not m[4] and "L" not in part.upper().split("-")[1]:  # L1.2-4 is L1.2-L1.4
+                b = (a[0], int(m[3]))
             hit = [i for i in have if a <= order(i) <= b]
             if not hit:
                 raise Stop(f"{part} names no line of the order")
@@ -254,7 +275,7 @@ class Field:
                 changed.update(dict.fromkeys(e.get("changes", []), e["at"]))
             for c in cases.values() if e["k"] == "reject" else ():
                 c.pop(e["case"], None)
-            for i in e.get("lines", []):
+            for i in e.get("lines", []) if e["k"] != "plan" else ():  # those are lines of the file
                 if "case" in e:
                     cases.setdefault(i, {})[e["case"]] = {**cases.get(i, {}).get(e["case"], {}), **e}
                 elif "by" in e and e.get("files"):
@@ -381,8 +402,13 @@ def spans(ids) -> str:
 
 
 def lasting(cmd: str, root: Path) -> None:
-    """A proof runs again at close, perhaps on another day and by another agent. A file in a temporary directory is gone then."""
-    import tempfile
+    """Refuse a command that cannot fail, or that cannot run again at close, perhaps on another day and by another agent."""
+    tail = re.search(r"\|\s*(tail|head|cat|tee|less|more)\b[^|;&]*$|(\|\|\s*(?:true|:)|;\s*(?:true|:|exit 0))\s*$", cmd)
+    if tail and "pipefail" not in cmd:
+        raise Stop(f"the exit code of this command is that of `{tail[0].strip('|; ').strip()}`, not that of the test, so it cannot fail. "
+                   "Remove that part; `of` prints only the end of the output")
+    if re.fullmatch(r"\s*(true|:|exit 0|echo\b[^|;&]*)\s*", cmd):
+        raise Stop(f"`{cmd.strip()}` cannot fail, so it proves nothing. Give a command that fails while the line is not done")
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
     for word in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
         path = Path(word).resolve()
@@ -397,12 +423,21 @@ def shell(cmd: str, root: Path) -> tuple[bool, str]:
 
 
 def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S) -> tuple[int, str]:
-    try:
-        r = subprocess.run(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, errors="replace", timeout=limit)
-    except subprocess.TimeoutExpired:
-        return -1, f"no result after {limit} s"
-    return r.returncode, (r.stdout + r.stderr).strip()
+    """(exit code, output). The output goes to a file: a pipe stays open while a background process has it."""
+    with tempfile.TemporaryFile() as f:
+        p = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=os.name == "posix")
+        try:
+            code = p.wait(timeout=limit)
+        except BaseException as e:
+            with contextlib.suppress(OSError):
+                os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
+            p.wait()
+            if not isinstance(e, subprocess.TimeoutExpired):
+                raise
+            code = -1
+        f.seek(0)
+        out = f.read().decode("utf-8", "replace").strip()
+    return code, out if code != -1 else f"{out[-2000:]}\nno result after {limit} s".strip()
 
 
 # --- views ---------------------------------------------------------------
@@ -481,6 +516,8 @@ def show(f: Field) -> None:
             print(f"    {label(i)} {text}{extra}")
             continue
         extra += "".join(f"   (stays out: {w})" for w in left.get(i, []))
+        if code[i] == "open" and i in now:
+            extra += f"   ({stale(f.root, now[i])} changed after you looked at it; look again)"
         if code[i] in ("note", "gap"):
             extra += f"   ({'NOT DONE: ' if code[i] == 'gap' else 'by hand: '}{now[i]['why']})"
         print(f"{'  ' if i >= PART else ''}{MARK[code[i]]} {label(i)} {text}{extra}")
@@ -550,11 +587,11 @@ def start(o) -> None:
     if o.migrate:
         from direct.migrate import migrate
         return migrate()
-    home = Path.cwd() / DIR
+    home = next((h for h in homes(Path.cwd()) if has_direct(h)), Path.cwd() / DIR)
     if old := [p for h in homes(Path.cwd()) for p in open_1x(h)]:
-        raise Stop(f"an open 1.x field is here: {old[0]}. `of start --migrate` moves it to this engine")
+        raise Stop(f"an open field of version 1 is here: {old[0]}. next: of start --migrate")
     text = message()
-    home.mkdir(exist_ok=True)
+    home.mkdir(mode=0o700, exist_ok=True)  # the request and the talk can hold private data
     f, sid = Field(home), session()[1]
     if f.events():
         rows = Field.all(home)
@@ -583,6 +620,8 @@ def start(o) -> None:
             f.archive()
         if f.events():  # a second session, or a restart after a cut
             f.check()
+            if o.loop:
+                f.add("loop", loop=True)
             print("a field exists here; nothing was replaced. New words from the user: of amend\n")
         else:
             if not (home / ".gitignore").exists():
@@ -610,7 +649,16 @@ def amend(o) -> None:
             print("the order already holds this message; nothing was added\n")
         else:
             at = old.count("\n") + 3
-            f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=sorted({base(i) for i in f.pick(o.changes)}) if o.changes else [])
+            whole, ends, parts = set(), set(), f.parts()
+            for word in re.split(r"[,\s]+", o.changes or ""):
+                for i in f.pick(word):
+                    one = "." in word and "from" in parts[base(i)][order(i)[1] - 1]
+                    ends.add(i) if one else whole.add(base(i))
+            gone = [i for i in f.lines() if i >= PART and base(i) in whole and "from" in parts[base(i)][order(i)[1] - 1]]
+            f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=sorted(whole),
+                          **({"ends": sorted(i for i in ends if base(i) not in whole)} if ends else {}))
+            if gone:
+                print(f"{spans(gone)} are open again. If the new words end one of them: of need --drop {label(gone[0])} 'why'\n")
     show(f)
     print(NEED_HINT)
     print(SPLIT_HINT)
@@ -622,18 +670,32 @@ def need(o) -> None:
     with f.lock():
         f.check()
         if o.drop:
-            ids = f.pick(o.line)
-            if len(ids) != 1 or "." not in o.line or not texts[0]:
-                raise Stop("give one requirement and the reason: of need --drop L1.4 'why'")
-            f.add("drop", id=ids[0], text=f.lines()[ids[0]], why=" ".join(texts))
+            ids, have = f.pick(o.line), f.lines()
+            if any(i < PART for i in ids) or "." not in o.line or not texts[0]:
+                raise Stop("give requirements and the reason: of need --drop L1.4,L1.6 'why'")
+            for i in ids:
+                f.add("drop", id=i, text=have[i], why=" ".join(texts))
         else:
             ids = {base(i) for i in f.pick(o.line)}
             if len(ids) != 1 or not all(texts):
                 raise Stop("give one line of the user: of need L1 --from SOURCE 'REQUIREMENT' ...")
-            have = {p["text"].casefold() for p in f.parts().get(min(ids), [])}
+            have = {p["text"].casefold() for p in f.parts().get(min(ids), []) if "drop" not in p}
             if new := [t for t in dict.fromkeys(texts) if t.casefold() not in have]:
                 f.add("need", to=min(ids), needs=new, **{"from": o.source or ""})
     show(f)
+
+
+def bare_headings(text: list[str]) -> list[int]:
+    """Headings with nothing below them: there the heading itself can be the requirement."""
+    out, last, fence = [], (0, 0), False
+    for n, s in enumerate([*text, "# "], 1):
+        fence ^= bool(re.match(r"\s*(```|~~~)", s))
+        m = None if fence else re.match(r"(#{1,6})\s", s)
+        if m and last[0] >= len(m[1]):
+            out.append(last[1])
+        if s.strip():
+            last = (len(m[1]), n) if m else (0, 0)
+    return out
 
 
 def plan(o) -> None:
@@ -650,14 +712,21 @@ def plan(o) -> None:
         for p in files:
             data, rel = p.read_bytes(), os.path.relpath(p, f.root)
             body = data.decode("utf-8", "replace")
-            name = rel.replace("\\", "/") if not rel.startswith("..") else p.name
+            name = rel.replace("\\", "/")
             to = base(f.pick(o.line)[0]) if o.line else next((i for i, s in text.items() if p.name in s or str(o.files[0]) in s), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
-            (f.home / "sources" / name.replace("/", "__")).write_bytes(data)
-            found = items(body)
-            lines = [n for n, s in enumerate(body.split("\n"), 1) if re.search(r"\w", s) and not re.match(r"\s*(#|```|~~~)", s)]
-            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=[n for _, a, b in found for n in range(a, b + 1)])
-            have = {x["text"].casefold() for x in f.parts().get(to, [])}
+            copy, known = f.home / "sources" / name.replace("/", "__"), set()
+            for e, left, _ in f.plans() if copy.is_file() else ():  # what was read in the earlier version, and did not change
+                if e["name"] == name:
+                    was = copy.read_text(encoding="utf-8", errors="replace").split("\n")
+                    known = {was[n - 1].strip() for n in e["lines"] if n not in left and n <= len(was)}
+            copy.write_bytes(data)
+            found, text_ = items(body), body.split("\n")
+            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*(#|```|~~~)", s)]
+            lines = sorted(lines + bare_headings(text_))
+            read = {n for _, a, b in found for n in range(a, b + 1)} | {n for n in lines if text_[n - 1].strip() in known}
+            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read))
+            have = {x["text"].casefold() for x in f.parts().get(to, [])}  # also the dropped ones: they stay out
             for t, a, b in found:
                 if t.casefold() not in have:
                     f.add("need", to=to, needs=[t], **{"from": f"{name}:{a}" + (f"-{b}" if b > a else "")})
@@ -665,11 +734,19 @@ def plan(o) -> None:
 
 
 def keep(o) -> None:
-    f = Field.find()
+    f, text = Field.find(), " ".join(o.text.split())
     with f.lock():
-        f.add("keep", text=" ".join(o.text.split()), **{"from": o.source or ""})
+        if o.drop:
+            hit = [e["text"] for e in f.facts() if text and text in e["text"]]
+            if len(set(hit)) != 1:
+                raise Stop(f"{len(set(hit))} decisions have these words; give the words of one: of keep --drop 'WORDS'")
+            f.add("unkeep", text=hit[0])
+        elif text:
+            f.add("keep", text=text, **{"from": o.source or ""})
+        else:
+            raise Stop("the decision is empty")
     table(f)
-    print(f"kept   {status_line(f)}")
+    print(f"{'removed' if o.drop else 'kept'}   {status_line(f)}")
 
 
 def split(o) -> None:
@@ -699,7 +776,7 @@ def resume(o) -> None:
     with f.lock():
         f.check()
         sid = session()[1]
-        if o.verb == "resume" and sid and not f.closed() and (o.request or not any(e.get("sid") == sid for e in f.events())):
+        if o.verb == "resume" and sid and "OF_CHILD" not in os.environ and not f.closed() and (o.request or not any(e.get("sid") == sid for e in f.events())):
             f.add("join")
     if o.json:
         (code, now, changed), left = view(f), f.excepts()
@@ -707,8 +784,10 @@ def resume(o) -> None:
             {"id": i, "name": label(i), "text": s, "state": code[i], "changed_by": changed.get(base(i)), "stays_out": left.get(i, [])} for i, s in f.lines().items()],
             "open": [i for i, v in code.items() if v not in ("ok", "note")], "children": f.children()}, ensure_ascii=False))
     show(f)
-    ok, out = shell("git status --short -uall", f.root)
-    files = [x for x in out.splitlines() if x and not x[3:].strip('"').startswith(OWN)] if ok else []
+    out = ""
+    with contextlib.suppress(OSError):  # no git
+        out = subprocess.run(["git", "status", "--short", "-uall"], cwd=f.root, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    files = [x for x in out.splitlines() if not x[3:].strip('"').startswith(OWN)]
     if files:
         print("\nuncommitted files:\n" + "\n".join(files[:60]) + (f"\n… {len(files) - 60} more" if len(files) > 60 else ""))
     if o.verb == "resume" and not f.closed():
@@ -795,8 +874,9 @@ def close(o) -> None:
                             bad.append(i)
                 print(f"fails now: {cmd}\n{out[-1500:]}")
     with f.lock():  # the user can add a line while the proofs run
-        code, now, _ = view(f)
-        bad += [i for i, v in code.items() if v not in ("ok", "note")]
+        looked = {i: now[i] for i, v in code.items() if v == "note"}
+        code, now, _ = view(f)  # a proof can write the file that a note names; the note was good when the proofs began
+        bad += [i for i, v in code.items() if v not in ("ok", "note") and not (v == "open" and i in looked and now.get(i) == looked[i])]
         if not bad:
             f.add("closed")
     table(f)
@@ -816,6 +896,8 @@ def close(o) -> None:
         if e["k"] == "note" and i in code:
             seen.setdefault(e["why"] + "".join(f" ({p})" for p in e.get("seen", {})), []).append(i)
     print("\n".join(f"  {spans(v)}: {k}" for k, v in seen.items()) or "  none")
+    if off := [e["why"] for e in f.events() if e["k"] == "loop" and not e["loop"]]:
+        print(f"The loop was turned off: {off[-1]}")
     if rejected := [e for e in f.events() if e["k"] == "reject"]:
         print("Tell the user which findings of the loop you rejected, and why:")
         print("\n".join(f"  {e['case']}: {e['why']}" for e in rejected))
@@ -848,7 +930,7 @@ MODULES = {"run": "run", "stop": "run", "team": "team", "loop": "loop", "hook": 
 def parser(first: str = "") -> argparse.ArgumentParser:
     """All verbs, or only what the first word needs: each module costs time in each command."""
     p = argparse.ArgumentParser(prog="of", description=__doc__.split("\n")[0],
-                                epilog="For a field from 1.14 or earlier (ORDER.json): references/kernel-1x.md.")
+                                epilog="An open field from 1.x (ORDER.json): of start --migrate.")
     p.add_argument("--version", action="version", version=VERSION)
     s = p.add_subparsers(dest="verb", required=True, metavar="VERB")
 
@@ -875,6 +957,7 @@ def parser(first: str = "") -> argparse.ArgumentParser:
     a.add_argument("--line", help="the line of the user that asks for this plan")
     a = verb("keep", keep, "store a decision or a finding that the next agent and the children need")
     a.add_argument("text"), a.add_argument("--from", dest="source")
+    a.add_argument("--drop", action="store_true", help="remove the decision that has these words, because it is wrong or changed")
     a = verb("split", split, "give each rule or step of one line its own proof; the user's words stay")
     a.add_argument("line"), a.add_argument("parts", nargs="+", metavar="PART")
     for name in ("resume", "status"):
@@ -906,6 +989,8 @@ def main(argv=None) -> None:
             stream.reconfigure(encoding="utf-8", errors="replace")
     argv = sys.argv[1:] if argv is None else argv
     o = parser(argv[0] if argv else "").parse_args(argv)
+    if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook"):
+        raise Stop(f"{child} is a child, and only the leader changes the field or posts. Put it in your report")
     try:
         o.fn(o)
     except KeyboardInterrupt:

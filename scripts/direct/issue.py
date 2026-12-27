@@ -54,8 +54,6 @@ def issue(o) -> None:
         return print(similar(o.search))
     if not o.title:
         raise Stop("give a title, and the text on stdin: of issue 'TITLE' <<'EOF'")
-    if child := os.environ.get("OF_CHILD"):
-        raise Stop(f"{child} is a child, and a child posts nothing. Put the defect in your report")
     title, body = clean(" ".join(o.title.split())), clean(message()).strip()
     if len(title) > 200 or len(body.encode()) > LIMIT:
         raise Stop("the report is too long: 200 characters for the title, 32 KB for the text")

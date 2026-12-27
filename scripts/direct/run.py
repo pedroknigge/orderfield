@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,8 @@ from direct import team
 from direct.harness import HARNESS, detect
 
 QUIET_LIMIT_S = 900
+LINGER_S = 120  # after the final message, for a harness that ends by itself
+BUSY_S = 30  # a silent child is at work if it used 5% of one processor in this time
 GRACE_S = 1
 HOST_ENV = ("ORCA_PANE", "ORCA_AGENT", "ORCA_TAB")  # a child must not change the state of the leader's pane
 
@@ -84,22 +87,33 @@ def simple(f: of.Field, o) -> str:
     return f"sh {path.relative_to(f.root)}"
 
 
-def tree(pid: int, known: dict[int, str]) -> None:
-    """Add the process, its group and all its descendants to `known`, each with its start time.
+def seconds(t: str) -> float:
+    """The CPU time that ps prints: 1-02:03:04, 02:03:04 or 3:04.05"""
+    day, _, rest = t.rpartition("-")
+    out = 0.0
+    for part in rest.split(":"):
+        out = out * 60 + float(part)
+    return out + int(day or 0) * 86400
+
+
+def tree(pid: int, known: dict[int, str]) -> float:
+    """Add the process, its group and all its descendants to `known`, each with its start time. Returns their CPU time.
 
     Harnesses start tools in other process groups, and a tool can live longer than its parent.
     """
     known.setdefault(pid, of.born(pid))
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,lstart="], capture_output=True, text=True,
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,time=,lstart="], capture_output=True, text=True,
                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout
     except OSError:  # no ps: only the group is known
-        return
-    rows = [(int(a), int(b), int(g), " ".join(when)) for a, b, g, *when in map(str.split, out.splitlines())]
+        return 0
+    table = [x for x in map(str.split, out.splitlines()) if len(x) > 4]
+    rows = [(int(a), int(b), int(g), " ".join(when)) for a, b, g, _, *when in table]
     family = [a for a, _, g, when in rows if g == pid or known.get(a) in ("", when)]
     for parent in family:  # grows while it runs
         family += [a for a, b, _, _ in rows if b == parent and a not in family]
     known.update({a: known.get(a) or when for a, _, _, when in rows if a in family})
+    return sum(seconds(x[3]) for x in table if int(x[0]) in family)
 
 
 def end(pid: int, known: dict[int, str], sig) -> None:
@@ -124,12 +138,12 @@ def save(path: Path, c: dict) -> None:
 
 def claim(f: of.Field, o, ids: list[int], name: str, places: int) -> dict | None:
     """Refuse a second writer before a process starts. None: no free place now."""
-    with f.lock():
+    with of.Field(f.root / of.DIR).lock():  # one lock for all requests, because they share the files
         f.live.mkdir(exist_ok=True)
-        for c in [c for x in of.Field.all(f.root / of.DIR) for c in x.children()]:  # also those of other sessions
+        for x, c in [(x, c) for x in of.Field.all(f.root / of.DIR) for c in x.children()]:  # also those of other sessions
             if c["state"] not in ("running", "lost") or (c["state"] == "lost" and not orphan(c)):
                 continue
-            if c["name"] == o.name and (f.live / f"{o.name}.json").exists():
+            if c["name"] == o.name and x.n == f.n:
                 raise of.Stop(f"{o.name} is still running")
             for a in o.files:
                 for b in c["files"]:
@@ -177,6 +191,8 @@ def run(o) -> None:
     ids = f.pick(o.lines)
     of.lasting(o.check, f.root)
     name = o.harness or detect()
+    if not name:
+        raise of.Stop(f"this harness is not known. Ask the user which one the children can use, because it is a different account: --with {'|'.join(HARNESS)}")
     if name not in HARNESS:
         raise of.Stop(f"no headless harness {name!r}; use --with {'|'.join(HARNESS)}")
     h = HARNESS[name]
@@ -234,17 +250,23 @@ def run(o) -> None:
 
         for job in (read, feed):
             threading.Thread(target=job, daemon=True).start()
-        shown = saved = told = time.time()
+        shown = saved = told = tick = busy = time.time()
+        used, outside = 0.0, set()
         while True:
             try:
                 line = q.get(timeout=1)
             except queue.Empty:
                 line = None if p.poll() is not None else ""  # a tool can hold the pipe after the harness ended
             now = time.time()
+            if now - tick > 10:  # the machine slept; the child did not work in that time
+                c["seen"] += now - tick
+                busy += now - tick
+            tick = now
             if line is None:
                 break
             if line:
-                c["seen"] = now
+                if '"keep_alive"' not in line[:200]:
+                    c["seen"] = now
                 raw.write(line)
                 raw.flush()
                 ev = h.read(line)
@@ -252,6 +274,11 @@ def run(o) -> None:
                     c["last"], shown = ev["step"], now
                     say(ev["step"])
                     saved = 0
+                for x in ev.get("wrote") or ():
+                    rel = os.path.relpath(f.root / x, f.root)
+                    if not rel.startswith("..") and rel not in outside and not any(of.overlap(rel, y) for y in o.files):
+                        outside.add(rel)
+                        say(f"WROTE OUTSIDE ITS FILES: {rel}")
                 if ev.get("denied"):
                     c["denied"] += 1
                     say(f"PERMISSION DENIED: {ev['denied']}")
@@ -270,8 +297,14 @@ def run(o) -> None:
                 of.tell_host(f)
             if now - saved >= 2:
                 saved = now
-                tree(p.pid, known)
+                cpu = tree(p.pid, known)
+                if now - busy >= min(BUSY_S, o.quiet_limit / 2):
+                    if cpu - used >= (now - busy) * 0.05:
+                        c["seen"] = now
+                    used, busy = cpu, now
                 save(path, c)
+            if state == "reported" and now - c["seen"] >= min(LINGER_S, o.quiet_limit):
+                break
             if now - c["seen"] >= o.quiet_limit:
                 state = "hung"
                 break
@@ -279,6 +312,9 @@ def run(o) -> None:
             report = h.tail(f.live / f"{o.name}.out")
     except KeyboardInterrupt:
         state = "stopped"
+    except BaseException:
+        o.review = True  # an error of `of`: no check after it
+        raise
     finally:
         for s in old:  # a second signal must not stop the cleanup
             signal.signal(s, signal.SIG_IGN)
@@ -302,28 +338,56 @@ def run(o) -> None:
             end(p.pid, known, getattr(signal, "SIGKILL", signal.SIGTERM))
             p.wait()
         raw.close()
-        c.update(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], report=report[:6000], **cost)
+        final = dict(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], report=report[:6000], **cost)
+        check = state != "stopped" and not o.review
+        # During the check the child still has its lines and its files, and `of stop` can end it.
+        c.update({"last": f"check: {o.check}"[:200], "seen": time.time()} if check else final)
         save(path, c)
         for s, handler in old.items():
-            signal.signal(s, handler)
+            signal.signal(s, interrupt if check else handler)
     if state == "stopped":
         say("stopped")
         raise SystemExit(130)
     if o.review:  # `of loop` reads the cases; the word of a reviewer is no proof
         say(f"{state.upper()}" + (f": {c['last']}" if state != "reported" else ""))
         raise SystemExit(0 if state == "reported" else 1)
-    ok, out = of.shell(o.check, f.root)
-    late = f.record(before, ids, cmd=o.check, ok=ok, by=o.name, files=o.files, harness=name, child=state, s=round(c["t1"] - t0, 1), **cost)
+    try:
+        ok, out = of.shell(o.check, f.root)
+    except KeyboardInterrupt:
+        c.update(final, state="stopped")
+        save(path, c)
+        say("stopped during its check")
+        raise SystemExit(130)
+    late = []
+    if state == "reported" or not ok:  # a check that passes before the work proves nothing
+        late = f.record(before, ids, cmd=o.check, ok=ok, by=o.name, files=o.files, harness=name, child=state, s=round(final["t1"] - t0, 1), **cost)
+    c.update(final)
+    save(path, c)
+    for s, handler in old.items():
+        signal.signal(s, handler)
     of.tell_host(f)
     if not ok:
         print(out[-2000:])
     if report.strip():
         print(report.strip()[:3000])
     say(f"{state.upper()}; check {'PASSED' if ok else 'FAILED'} for {of.spans(ids)}"
-        + (f"; {c['denied']} denied" if c["denied"] else "") + f"   {of.status_line(f)}")
+        + (f"; {c['denied']} denied" if c["denied"] else "") + (f"; wrote outside its files: {', '.join(sorted(outside))}" if outside else "")
+        + f"   {of.status_line(f)}")
+    if state == "reported" and not touched(f.root, o.files, t0):
+        print(f"{o.name} changed nothing in {', '.join(o.files)}. If the check was good before the work, it proves nothing")
+    if ok and state != "reported":
+        print(f"The check passes, but {o.name} did not finish, so {of.spans(ids)} has no proof. Read its files, then: of prove {of.spans(ids)} {shlex.quote(o.check)}")
     if late:
         raise of.Stop(f"{of.spans(late)} changed while {o.name} worked, so it has no proof. Read it again", 1)
     raise SystemExit(0 if ok and state == "reported" else 1)
+
+
+def touched(root: Path, files: list[str], since: float) -> bool:
+    for x in (root / y for y in files):
+        for p in (x, *(Path(d) / n for d, _, names in os.walk(x) for n in names)):
+            if p.exists() and p.stat().st_mtime >= since - 1:
+                return True
+    return False
 
 
 def stop(o) -> None:
@@ -337,6 +401,11 @@ def stop(o) -> None:
         known = {c["pid"]: c["born"]}
         tree(c["pid"], known)
         end(c["pid"], known, signal.SIGTERM)
+        for _ in range(30):
+            if not orphan(c):
+                break
+            time.sleep(0.1)
+        end(c["pid"], known, getattr(signal, "SIGKILL", signal.SIGTERM))
         c.update(state="stopped", t1=time.time())
         save(f.live / f"{o.name}.json", c)
     else:

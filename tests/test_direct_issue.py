@@ -47,7 +47,7 @@ class Issue(Base):
         self.assertEqual(self.posts()[0][2:4], ["--repo", "pedroknigge/orderfield"])
 
     def test_a_child_posts_nothing(self):
-        self.assertIn("a child posts nothing", self.issue("x", rc=2, OF_CHILD="a"))
+        self.assertIn("only the leader", self.issue("x", rc=2, OF_CHILD="a"))
         self.assertFalse(self.calls.exists())
 
     def test_secrets_and_the_home_directory_do_not_go_out(self):

@@ -5,7 +5,6 @@ import unittest
 
 from tests.test_direct_core import TRUE, Base
 
-INPROCESS_OPT_OUT = True  # real processes: the engine choice
 
 
 class Migrate(Base):
@@ -36,7 +35,7 @@ class Migrate(Base):
         self.assertIn("NOT CLOSED: L1.1.", self.of("close", rc=1))
         self.of("prove", "L1.1", TRUE)
         self.assertIn("L1.2: verified in the 1.x field: log.json", self.of("close"))
-        self.assertIn("no open 1.x field", self.of("start", "--migrate", rc=2))
+        self.assertIn("no open field of version 1", self.of("start", "--migrate", rc=2))
 
     def test_each_open_field_becomes_a_request(self):
         self.old()
@@ -47,6 +46,15 @@ class Migrate(Base):
         self.assertIn("request 2:", out)
         self.assertNotIn("closed one", out)
         self.assertTrue((self.d / ".orderfield/1x/fields/ord_3/ORDER.json").is_file())
+
+    def test_goals_notes_and_open_backlog_go_with_it(self):
+        self.old(constraints=["keep the old API stable"], notes=["port 4000 is taken"], done_when=["the export opens in Excel"],
+                 backlog=[{"id": "B1", "text": "dark theme", "done": False}, {"id": "B2", "text": "old wish", "done": True}])
+        self.of("start", "--migrate")
+        out = self.of("resume")
+        for text in ("keep the old API stable", "port 4000 is taken", "the export opens in Excel", "dark theme"):
+            self.assertIn(text, out)
+        self.assertNotIn("old wish", out)
 
     def test_a_refusal_changes_nothing(self):
         home = self.old()

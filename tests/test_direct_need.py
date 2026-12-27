@@ -1,15 +1,16 @@
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 from tests.test_direct_core import FALSE, OF, TRUE, Base
 
-INPROCESS_OPT_OUT = True  # real processes: sessions are told by the environment
 
 
 class Need(Base):
@@ -56,6 +57,37 @@ class Need(Base):
         out = self.of("resume")
         self.assertIn("next   nothing; this request is closed", out)
         self.assertNotIn("Store what", out)
+
+    def test_new_words_for_one_requirement_keep_the_others(self):
+        self.of("start", text="build the flat\n")
+        self.of("need", "L1", "sofa is grey", "floor is white", "door is oak", "--from", "p1")
+        self.of("prove", "L1", TRUE)
+        out = self.of("amend", "--changes", "L1.1", text="make the sofa blue\n")
+        self.assertNotIn("sofa is grey", out)
+        self.assertIn("[x] L1.2 floor is white", out)
+        self.assertIn("2/3 lines", out)
+        out = self.of("amend", "--changes", "L1", text="forget the flat\n")
+        self.assertIn("L1.2-L1.3 are open again", out)
+        self.assertIn("[ ] L1.2 floor is white", out)
+        self.of("need", "--drop", "L1.2-3", "no flat")
+        self.of("prove", "L1,L3,L5", TRUE)
+        self.assertIn("L1.3 door is oak  [from: p1]: no flat", self.of("close"))
+
+    def test_a_dropped_requirement_can_come_back(self):
+        self.of("start", text="a\n")
+        self.of("need", "L1", "floor is white", "sofa is grey")
+        self.of("need", "--drop", "L1.1", "wrong")
+        self.assertIn("[ ] L1.3 floor is white", self.of("need", "L1", "floor is white"))
+
+    def test_a_wrong_decision_goes_away(self):
+        self.of("start", text="a\n")
+        self.of("keep", "port 3000")
+        self.of("keep", "port 4000")
+        self.assertIn("2 decisions", self.of("keep", "--drop", "port", rc=2))
+        self.of("keep", "--drop", "3000")
+        out = self.of("resume")
+        self.assertIn("- port 4000", out)
+        self.assertNotIn("3000", out)
 
     def test_the_user_can_cancel_a_request(self):
         self.of("start", text="a\nb\n")
@@ -115,6 +147,35 @@ class Need(Base):
         self.assertIn("[ ] L2.4 Add a door", out)
 
 
+    def test_a_changed_plan_is_read_again_only_where_it_changed(self):
+        plan = self.d / "plan.md"
+        plan.write_text("Intro prose here.\n- The page has a login form\n")
+        self.of("start", text="Do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("keep", "context", "--from", "plan.md:1")
+        plan.write_text("All traffic uses HTTPS.\n- The page has a login form\nIntro prose here.\n")
+        self.assertIn("no requirement has lines 1\n", self.of("plan", "plan.md"))
+        self.of("prove", "L1.1", TRUE)
+        self.assertIn("plan.md lines 1", self.of("close", rc=1))
+
+    def test_a_heading_with_no_text_below_must_be_read(self):
+        (self.d / "plan.md").write_text("# Plan\n## Add a login form\n## Add a search box\ntext of it\n### Send mail\n```\n# a comment\n```\n## Last\n")
+        self.of("start", text="Do plan.md\n")
+        self.assertIn("no requirement has lines 2,4,9\n", self.of("plan", "plan.md"))
+
+    def test_two_plans_with_the_same_name_outside_the_project(self):
+        (self.d / "w").mkdir()
+        for n in "xy":
+            (self.d / n).mkdir()
+            (self.d / n / "plan.md").write_text(f"Prose {n} must be done.\n")
+        root, self.d = self.d, self.d / "w"
+        self.of("start", text="Do the plans\n")
+        out = self.of("plan", "../x/plan.md", "../y/plan.md")
+        self.d = root
+        self.assertIn("../x/plan.md: no requirement", out)
+        self.assertIn("../y/plan.md: no requirement", out)
+
+
 class Sessions(Base):
     def go(self, sid, *a, text="", rc=0, **env):
         e = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OPENCODE", "GROK", "OF_"))}
@@ -172,6 +233,51 @@ class Sessions(Base):
         talk = (self.d / "w/.orderfield/sources/chat.md").read_text(encoding="utf-8")
         self.assertEqual(talk, "USER: the sofa must be blue\n\nSAID: Plan: also a red door\n")
         self.assertNotIn("the request is short", self.go("s1", "need", "L1", "a blue sofa", "--from", "chat"))
+
+    def claude(self, sid, root, *said, cwd=None):
+        slug = "".join(x if x.isascii() and x.isalnum() else "-" for x in str(root))
+        p = self.d / f"home/.claude/projects/{slug}/{sid}.jsonl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))
+        p.write_text("".join(json.dumps({"type": "user", "timestamp": stamp, "cwd": str(cwd or root), "message": {"content": x}}) + "\n" for x in said))
+        return p
+
+    def test_the_words_of_another_project_stay_out(self):
+        self.go("s1", "start", text="fix\n")
+        root = (self.d / "w").resolve()
+        self.claude("a", root, "CLIENT-B merger", cwd=root.parent / "W_")  # the same directory name after Claude changes it
+        self.claude("b", root.parent, f"work in {root}-old on CLIENT-C")
+        self.claude("c", root.parent, f"the roof is red in {root}/x")
+        self.claude("d", root, "the door is oak")
+        with tempfile.TemporaryDirectory() as t:  # a session above the field counts only if it is not in the home directory
+            shutil.copytree(self.d / "home", Path(t) / "home")
+            out = self.go("s1", "resume", HOME=str(Path(t) / "home"))
+        self.assertNotIn("CLIENT", out)
+        self.assertIn("the roof is red", out)
+        self.assertIn("the door is oak", out)
+
+    @unittest.skipIf(os.name == "nt" or os.name == "posix" and os.geteuid() == 0, "needs a file that is not readable")
+    def test_a_record_that_cannot_be_read_is_skipped(self):
+        d = self.d / "home/.codex/sessions/2026/01/01"
+        d.mkdir(parents=True)
+        (d / "rollout-a.jsonl").write_text("{}")
+        (d / "rollout-a.jsonl").chmod(0)
+        (d / "rollout-b.jsonl").symlink_to("/nonexistent")
+        (d / "rollout-c.jsonl").write_text('{"payload":"x"}\n')
+        self.go("s1", "start", text="fix\n")
+        self.go("s1", "resume")
+
+    def test_the_talk_of_agy_which_tells_no_session(self):
+        past, root = self.d / "home/.gemini/antigravity-cli", str((self.d / "w").resolve())
+        p = past / "brain/g1/.system_generated/logs/transcript.jsonl"
+        p.parent.mkdir(parents=True)
+        (past / "history.jsonl").write_text(json.dumps({"conversationId": "g1", "workspace": root}) + "\n")
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 5))
+        rows = [("USER_EXPLICIT", "the sofa is blue; write to a@b.com, password: at least 8 characters"), ("MODEL", "Plan: a red door"), ("USER_EXPLICIT", "do it")]
+        p.write_text("".join(json.dumps({"created_at": stamp, "source": s, "type": "PLANNER_RESPONSE", "content": c}) + "\n" for s, c in rows))
+        self.assertIn("2 messages of this session", self.go("", "start", text="do it\n", OF_HARNESS="agy"))
+        self.assertEqual((self.d / "w/.orderfield/sources/chat.md").read_text(),
+                         "USER: the sofa is blue; write to a@b.com, password: at least 8 characters\n\nSAID: Plan: a red door\n")
 
     def test_resume_tells_what_an_earlier_session_found(self):
         self.go("s1", "start", text="copy the flat\n")
