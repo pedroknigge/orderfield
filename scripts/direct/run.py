@@ -147,10 +147,21 @@ def group(a: int, sig: int) -> bool:
 
 
 def end(known: dict[int, str], sig) -> None:
-    for a in tree(known):
-        group(a, sig)
+    """Send a signal to all processes of a child. They stop first: a process that runs can start a tool after the look, and nobody would find it."""
+    def send(a: int, s: int) -> None:
+        group(a, s)
         with contextlib.suppress(OSError):
-            os.kill(a, sig)
+            os.kill(a, s)
+
+    found: set[int] = set()
+    while new := set(tree(known)) - found:
+        found |= new
+        for a in new if os.name == "posix" else ():
+            send(a, signal.SIGSTOP)
+    for a in found:
+        send(a, sig)
+        if os.name == "posix":
+            send(a, signal.SIGCONT)
 
 
 def save(path: Path, c: dict) -> None:

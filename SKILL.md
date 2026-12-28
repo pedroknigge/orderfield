@@ -32,6 +32,6 @@ If `of` says that a field of version 1 is open: `of start --migrate` moves it to
 7. **Finish.** `of close` runs each proof again. Do not say that the work is complete before it prints CLOSED.
 8. **Swarm.** Children work at the same time, so eight parts take almost the time of one. Do not write the parts yourself first. Before the first child, read `of run --help`: it has the command for all children, and the rules for files, quota and a check that fails.
 9. **Loop.** Only if the user asks for a loop: `of start --loop`. When the lines have proof, read `of loop --help`, and run `of loop` until it prints LOOP CLEAN. Do a step that nobody can undo (push, release, send) only after that.
-10. **A defect of `of`.** A traceback, lost data, or a message that contradicts this file. Finish the user's work first if you can. Then read `of issue --help`. The report goes to a public repository, so it needs the yes of the user. A child never posts; it writes the defect in its report.
+10. **A defect of `of`.** A traceback, lost data, or a message that contradicts this file or a `--help`. Finish the user's work first if you can. Then read `of issue --help`. The report goes to a public repository, so it needs the yes of the user. A child never posts; it writes the defect in its report.
 
 The user sees progress in the output of each background command, or with `of watch` in a terminal.

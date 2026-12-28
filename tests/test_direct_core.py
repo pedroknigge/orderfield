@@ -1,6 +1,9 @@
+import contextlib
+import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -735,6 +738,46 @@ sys.exit("no interrupt")
         for p in waits:
             self.assertIn("the user cancelled this request", p.communicate(timeout=60)[0])
         self.assertIn("ABANDONED", self.of("status"))
+
+    def main(self, *a):
+        """One command in this process, for a test that must act in the middle of it."""
+        from direct import core
+        here = os.getcwd()
+        os.chdir(self.d)
+        self.addCleanup(os.chdir, here)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            core.main(list(a))
+        return str(e.exception)
+
+    @unittest.skipIf(os.name == "nt", "the loop is for POSIX")
+    def test_a_cancel_wins_over_a_close_and_a_loop_that_start_at_the_same_time(self):
+        from unittest import mock
+        from direct import core
+        for command in ("close", "loop"):
+            self.of("start", text=f"a {command}\n")
+            self.of("prove", "L1", "test -d .")
+            real = core.busy
+
+            def busy(f):  # the first look of the command: its other checks came before
+                if not f.end():
+                    f.add("closed", why="no")
+                return real(f)
+
+            old = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
+            try:
+                with mock.patch.object(core, "busy", busy):
+                    self.main(command)
+            finally:
+                for s, what in old.items():
+                    signal.signal(s, what)
+            self.assertIn("ABANDONED", self.of("status"))
+            self.assertNotIn('"loop": true', self.log().read_text())
+
+    def test_a_signal_at_the_start_gives_no_traceback(self):
+        from unittest import mock
+        from direct import core
+        with mock.patch.object(core.signal, "signal", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.main("status"), "130")
 
     def test_a_check_that_prints_without_end_is_stopped(self):
         from unittest import mock

@@ -199,7 +199,6 @@ class Walk:
             os.chmod(home / "ORDER.md", 0o644)
             (home / "ORDER.md").write_text("other words\n")
             self.of("resume", str(n))
-            self.logs.pop(home, None) if verb == "cut" else None
 
     def close(self, n, m, cancelled):
         code, out = self.of("close", request=n)
@@ -250,6 +249,8 @@ class Walk:
             j = json.loads(out[out.index("{"):])
             got = {x["name"]: x["state"] for x in j["lines"]}
             want = {name(k): m.state(x, self.root) for k, x in m.leaves().items()}
+            texts = {x["name"]: x["text"] for x in j["lines"]}
+            assert all(m.parts[a][b - 1][4] in " ".join(texts[name((a, b))].split()) for a, b in m.leaves() if b), "a requirement has other words"
             assert got == want, f"request {n}: {({k: (got.get(k), want.get(k)) for k in got.keys() | want.keys() if got.get(k) != want.get(k)})} (of, model)"
             assert (j["closed"], j["abandoned"]) == (bool(m.end), "no" if m.end == "cancelled" else None), f"request {n}: {j['closed']}, {j['abandoned']}, {m.end}"
 
@@ -283,10 +284,13 @@ try:
     fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)  # the system releases it when this process ends
 except OSError:
     open("OVERLAP", "a").write(name + " ")
-tool = subprocess.Popen(["sleep", "50"], start_new_session=True)
+tool = subprocess.Popen(["sleep", f"50.{{os.getpid()}}"], start_new_session=True)
 open("pids", "a").write(f"{{name}} {{os.getpid()}} {{tool.pid}}\\n")
 print(json.dumps(dict(type="assistant", message=dict(content=[dict(type="tool_use", name="Write", input={{}})]))), flush=True)
-time.sleep(1 + int(name[1:]) % 5 * .3)  # `of` looks at the processes of a child when it reports a step
+launcher = os.getppid()
+while os.getppid() == launcher and f'"{{tool.pid}}"' not in open(f".orderfield/live/{{name}}.json").read():
+    time.sleep(.1)  # after this, a tool that stays is a defect of `of`
+time.sleep(int(name[1:]) % 5 * .3)
 open(name[0] + ".py", "w").write(name)
 print(json.dumps(dict(type="result", is_error=False, result="done", usage={{}})), flush=True)
 """
@@ -304,24 +308,37 @@ def storm(seed, rounds=6, width=5):
         (root / "a").write_text("1")
         env = {**ENV, "HOME": t, "OF_HARNESS": "claude", "PATH": f"{root / 'bin'}:/usr/bin:/bin"}
 
+        all_ = []
+
         def of(*a, text=""):
             p = subprocess.Popen([sys.executable, OF, *a], cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             p.stdin.write(text)
             p.stdin.close()
+            p.stdin = None
+            all_.append(p)
             return p
 
         def end(p):
-            out = p.stdout.read()
-            p.stdout.close()
-            return p.wait(timeout=60), out
+            out = p.communicate(timeout=60)[0]
+            return p.returncode, out
 
-        def pids(dead=()):
-            """The processes of the children. Nobody knows the tools of a child whose launcher was killed before it wrote them."""
+        def living():
+            """{process: child} of the children and the tools that live. A number can belong to a new process, so the command must be ours."""
             rows = [x.split() for x in (root / "pids").read_text().splitlines()] if (root / "pids").exists() else []
-            return [int(x) for name, *both in rows for x in (both[:1] if name in dead else both)]
+            ours = {x: name for name, *both in rows for x in both}
+            out = subprocess.run(["ps", "-axo", "pid=,stat=,command="], capture_output=True, text=True).stdout
+            return {int(a): ours[a] for a, stat, what in (x.split(None, 2) for x in out.splitlines() if len(x.split(None, 2)) == 3)
+                    if a in ours and stat[0] != "Z" and (str(fake) in what or any(what == f"sleep 50.{kid}" for _, kid, _ in rows))}
+
+        def stored(child):
+            """The processes that a launcher wrote before it was killed. Nobody knows the others."""
+            try:
+                return {int(x) for x in json.loads((root / f".orderfield/live/{child}.json").read_text()).get("known", {})}
+            except (OSError, ValueError):
+                return set()
 
         assert end(of("start", text="line one\nline two\nline three\n"))[0] == 0
-        log, before, n, sure, maybe, dead, story = root / ".orderfield/log.jsonl", b"", 0, [], [], [], []
+        log, before, n, sure, maybe, dead, story = root / ".orderfield/log.jsonl", b"", 0, [], [], {}, []
         try:
             for _ in range(rounds):
                 live = []
@@ -345,7 +362,7 @@ def storm(seed, rounds=6, width=5):
                     story.append(f"of {' '.join(a)}  signal {sig and sig.name} -> {code}")
                     assert "Traceback" not in out and code in (0, 1, 2, 3, 130, -signal.SIGTERM, -signal.SIGKILL) and (sig or code in (0, 1, 2, 3)), f"{a} {code}\n{out}"
                     if code == -signal.SIGKILL and a[0] == "run":
-                        dead.append(a[1])
+                        dead[a[1]] = stored(a[1])
                     if a[0] in ("amend", "need"):
                         (maybe if code else sure).append(word)
                 assert not (root / "OVERLAP").exists(), "two children had one file"
@@ -354,7 +371,7 @@ def storm(seed, rounds=6, width=5):
                     if c["state"] == "lost":
                         end(of("stop", c["name"]))
                 for _ in range(100):
-                    if not (stay := [x for x in pids(dead) if core.alive(x)]):
+                    if not (stay := [x for x, child in living().items() if child not in dead or x in dead[child]]):
                         break
                     time.sleep(.1)
                 assert not stay, f"processes of children stay: {stay}"
@@ -368,10 +385,15 @@ def storm(seed, rounds=6, width=5):
                     assert sum(x in e.split() for e in every) == 1, f"{x} was accepted, and it is not there one time"
                 for x in maybe:
                     assert sum(x in e.split() for e in every) <= 1, f"{x} is there two times"
-        except AssertionError as e:
+        except (AssertionError, subprocess.TimeoutExpired) as e:
             raise AssertionError(f"storm {seed}: {e}\n" + "\n".join(story[-3 * width:])) from e
         finally:
-            for x in pids():
+            for p in all_:
+                if p.poll() is None:
+                    p.kill()
+                    p.communicate()
+                p.stdout.close()
+            for x in living():
                 with contextlib.suppress(OSError):
                     os.kill(x, signal.SIGKILL)
 
@@ -387,7 +409,7 @@ def laws(root, data):
                 now, _ = f.state()
                 left = [core.label(i) for i in f.lines() if not (now.get(i, {}).get("ok") or now.get(i, {}).get("k") == "note")]
                 assert not left, f"closed, and {left} had no proof"
-            assert not cancelled or e["k"] in ("amend", "closed", "join", "chat"), f"{e} came after the user cancelled the request"
+            assert not cancelled or e["k"] in ("amend", "join", "chat") or e["k"] == "closed" and "why" in e, f"{e} came after the user cancelled the request"
             cancelled = e["k"] == "closed" and (cancelled or "why" in e) or cancelled and e["k"] != "amend"
             seen = [*seen, e]
     f.seen = None
@@ -413,7 +435,7 @@ class Random(unittest.TestCase):
 
 if __name__ == "__main__":
     first, many = int(sys.argv[1]), int((sys.argv[2:] or [1])[0])
-    bad = 0
+    bad = done = 0
     for s in range(first, first + many):
         for what in (walk, storm) if s % 20 == 0 else (walk,):
             try:
@@ -421,6 +443,8 @@ if __name__ == "__main__":
             except AssertionError as e:
                 bad += 1
                 print(e, flush=True)
+        done += 1
         if bad > 5:
             break
-    print(f"{many} seeds, {bad} bad")
+    print(f"{done} seeds, {bad} bad")
+    sys.exit(bad > 0)
