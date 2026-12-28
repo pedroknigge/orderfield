@@ -4,6 +4,7 @@ The new home is built beside the old one, and two renames replace it. A cut leav
 next command finishes. Nothing is deleted: the 1.x records are in .orderfield/1x/.
 """
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -58,9 +59,27 @@ def running(old: Path) -> list[str]:
     return out
 
 
+def product(root: Path, was: dict) -> str:
+    """The hash of 1.x for the files of the child that a proof was about, as they are now."""
+    r = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "-z"], cwd=root, capture_output=True, stdin=subprocess.DEVNULL)
+    fold = str.casefold if (root / DIR.upper()).exists() else str
+    owned = [fold(str(p)).rstrip("/") for p in was.get("paths") or []]
+    mine = {x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x and not x.startswith(f"{DIR}/")
+            and any(fold(x) == p or fold(x).startswith(p + "/") or p.startswith(fold(x) + "/") for p in owned)}
+    out = hashlib.sha256()
+    for x in sorted(mine | set(was.get("untracked") or [])):
+        try:
+            sha = digest((root / x).read_bytes())
+        except OSError:
+            sha = "unreadable"
+        out.update(f"{x}\0{sha}\n".encode("utf-8", "surrogateescape"))
+    return out.hexdigest()
+
+
 def verified(r: dict, left: dict[str, str], root: Path) -> dict | None:
-    """What 1.x accepted at its close, as {proof file: hash}: a check inside is not one of the public surface, a pair
-    needs its two sides, and a proof is a file that did not change. None: open."""
+    """What 1.x accepted at its close: {proof file: hash}, or {"cmd": the command of its receipt}, which runs again at the
+    close. A check inside is not one of the public surface, a pair needs its two sides, and neither the proof nor the files
+    that it was about changed. None: open."""
     if r.get("proof_worktree") in left:
         return None
     if "phase" in r or r.get("status") == "verified_internal" and r.get("surface") == "internal":
@@ -70,6 +89,13 @@ def verified(r: dict, left: dict[str, str], root: Path) -> dict | None:
             data = (root / str(r.get("proof_cite") or "")).read_bytes()
             text = re.sub(rb"\r\n?", b"\n", data)  # 1.x before 0.8.35 made the hash of this
             if r.get("proof_sha") in (digest(data), digest(text)):
+                with contextlib.suppress(ValueError, AttributeError):
+                    run = json.loads(data)
+                    if run.get("kernel_attested") is True and str(run.get("command") or "").strip():
+                        return {"cmd": str(run["command"])}
+                was = r.get("proof_product")
+                if isinstance(was, dict) and product(root, was) != was.get("sha256"):
+                    return None
                 return {r["proof_cite"]: digest(data)}
     return None
 
@@ -116,7 +142,9 @@ def build(f: Field, old: Path, kept: str) -> str:
     away = kept.split("/fields/")[0]
     proofs = [verified(r, left, f.root) for r in rows]
     for n, (r, proof) in enumerate(zip(rows, proofs), 1):
-        if proof is not None:
+        if proof and "cmd" in proof:
+            f.add("proof", lines=[PART + n], cmd=proof["cmd"], ok=True)
+        elif proof is not None:
             seen = {f"{away}/{p.removeprefix(DIR + '/')}" if p.startswith(DIR + "/") else p: sha for p, sha in proof.items()}
             f.add("note", lines=[PART + n], why=f"verified in the 1.x field: {r.get('proof_cite') or r.get('id')}", **({"seen": seen} if seen else {}))
     f.add("keep", text=f"This request comes from the 1.x field {data.get('id')}. Its complete text is {kept}/SPEC.md, and its records "

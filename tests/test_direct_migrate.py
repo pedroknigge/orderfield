@@ -141,6 +141,24 @@ class Migrate(Base):
         (self.d / ".orderfield/1x/work/ran.txt").write_text("exit 1\n")
         self.assertIn("[ ] L1.1 same", self.of("resume"))
 
+    def test_a_proof_of_1x_is_also_about_the_files_of_the_product(self):
+        home = self.old()
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        (self.d / "src").mkdir()
+        (self.d / "src/a.py").write_bytes(b"x\n")
+        subprocess.run(["git", "add", "src"], cwd=self.d, check=True)
+        sha = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
+        good = sha(f"src/a.py\0{sha(b'x' + bytes([10]))}\n".encode())  # as 1.15.3 wrote it
+        (self.d / "run.json").write_text(json.dumps({"kernel_attested": True, "command": "test -f src/a.py"}))
+        receipt = sha((self.d / "run.json").read_bytes())
+        rows = [("same", "log.json", sha(b"{}\n"), good), ("moved", "log.json", sha(b"{}\n"), "0" * 64), ("runs again", "run.json", receipt, "0" * 64)]
+        (home / "REQUIREMENTS.json").write_text(json.dumps({"requirements": [{"text": t, "status": "verified_contract", "proof_cite": p, "proof_sha": h,
+                                                                             "proof_product": {"paths": ["src"], "untracked": [], "sha256": x}} for t, p, h, x in rows]}))
+        self.assertIn("3 requirements, 2 verified in 1.x, 1 open", self.of("start", "--migrate"))
+        out = self.of("resume")
+        for text in ("[n] L1.1 same", "[ ] L1.2 moved", "[x] L1.3 runs again", "test -f src/a.py"):
+            self.assertIn(text, out)
+
     @unittest.skipIf(os.name == "nt", "the lock of the system is different")
     def test_words_that_come_during_a_migration_are_not_lost(self):
         import fcntl

@@ -24,12 +24,15 @@ VALUES = (  # the name stays, the value goes
     # quoted; or directly after "="; or six characters with a digit, so that "password: at least 8 characters" stays
     # but not a comparison, a color, a count or an empty value
     re.compile(rf"(?i)({KEY}(?:\s*(?:=>|[:=])\s*(?=\\?[\"'])|=(?=[^\s\"'>])|\s*(?:=>|[:=])\s*(?=[^\s,;\"'\d]{{0,200}}\d)(?=[^\s,;\"']{{6}})))"
-               r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})(?=[\s\"',;&%)\]}\\]|\Z))(?:\\\"[^\"\n]+\"|\"[^\"\n]+\"|'[^'\n]+'|[^\s,;\"'&]+)"),
+               r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})(?=[\s\"',;&%)\]}\\]|\Z))(?:\\\"[^\"\n]+\"|\"[^\"\n]+\"|'[^'\n]+'|\\?[\"'][^\"'\n]+(?=\n|\Z)|[^\s,;\"'&]+)"),
     # the name of a variable: SECRET_KEY_BASE, RAILS_MASTER_KEY, but not a path or another variable
     re.compile(rf"((?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)[A-Z0-9_]{{0,20}}{QUOTE}\]?\s*(?:=>|[:=])\s*{QUOTE})(?![/.$<])(?=[^\s\"']{{0,200}}\d)[^\s\"',;&]{{16,}}"),
     FLAG,
     re.compile(r"(\bcurl\b(?:[^\n|;]|\\\n){0,300}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']+:)[^\s\"']+"),
 )
+SHORT = re.compile(r"(\b(?:(?:mysql|mysqldump|mariadb)\b[^\n|;]{0,300}?\s-p|sshpass\s+-p\s*|(?:docker|podman|helm)\b[^\n|;]{0,300}?\blogin\b[^\n|;]{0,300}?\s-p\s*"
+                   r"|redis-cli\b[^\n|;]{0,300}?\s-a\s+))(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']\S*)")  # short options for a password
+VALUES += (SHORT,)
 # For a text that goes out of the machine: each value after the name of a secret, up to the end of the line or, after "=",
 # to the next space. It can hide a sentence. Only a complete color, count or empty value stays.
 OUT = KEY.replace("[_-]?", "[ _-]?").replace("(?:api", "(?:credentials?|passcode|(?:master|signing|encryption|auth|ssh|license)[ _-]?key|api", 1).replace("pwd|authorization|cookie)", "pwd|authorization|cookie)s?", 1)
@@ -44,7 +47,7 @@ STRICT = (
     re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]{0,20}://[^/\s@:]{0,100}:)\S+(?=@)"),
     re.compile(rf"(\bcurl\b(?:[^\n|;]|\\\n){{0,300}}?\s(?:-u\s*|--user[\s=]+)){VALUE}"),
 )
-WORDS = ("key", "token", "secret", "pass", "pwd", "auth", "cookie", "bearer", "://", "slack", "curl", "credential")  # no rule of VALUES matches without one
+WORDS = ("key", "token", "secret", "pass", "pwd", "auth", "cookie", "bearer", "://", "slack", "curl", "credential", "mysql", "mariadb", "login", "redis")  # no rule of VALUES matches without one
 PERSONAL = re.compile("|".join((
     # e-mail, but not git@github.com:org/repo; the limits keep the scan linear
     r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63})*\.[A-Za-z]{2,24}(?![A-Za-z0-9\-:])",

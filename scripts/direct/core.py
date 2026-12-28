@@ -10,6 +10,7 @@ import contextlib
 import copy
 import hashlib
 import importlib
+import itertools
 import json
 import os
 import re
@@ -515,6 +516,9 @@ QUIET = {"true", ":", "echo", "printf"}  # these do not fail
 AFTER = QUIET | FILTER | set("rm rmdir mkdir touch cp mv ls cd pwd popd date sleep kill export unset wait".split())  # after `;` or `||`, no test
 
 
+STRICT = re.compile(r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*(?:-\w*e\w*(?:\s+pipefail)?|-\w*o\s+errexit)\b")
+
+
 def word(step: str) -> str:
     """The program of a step, with no variable and no directory before it."""
     names = [x for x in step.split() if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env")]
@@ -533,7 +537,7 @@ def blind(cmd: str) -> str:
     steps = re.split(r"(\|\||&&|\|&?|;|&|\n)", s)
     while True:
         last, op = steps[-1].strip(" \t({"), steps[-2] if len(steps) > 1 else ""
-        if op == "&" and last in ("", "wait"):
+        if op == "&" and re.fullmatch(r"|wait|exit( \$\?| 0)?", last):
             return "&"
         if op and re.fullmatch(r"exit( \$\?)?", last) or op == "||" and re.fullmatch(r"exit [1-9]\d*", last):
             steps = steps[:-2]  # it gives the exit code of what comes before it
@@ -562,38 +566,64 @@ def blind(cmd: str) -> str:
         if word(last) not in (AFTER if op in (";", "\n", "||") and not can else QUIET) and last != "exit 0":
             return ""
         if op != "&&":  # `test && echo ok` has the exit code of the test
-            before = "".join(steps[:-1])  # `grep x f && exit 1; exit 0` can fail
-            stops = r"\bexit [1-9$]" if op == "||" else r"\bset -\w*e|\bexit [1-9$]"  # `set -e` does not see the left side of ||
-            return "" if op in (";", "\n", "||") and re.search(stops, before) else last
+            before = "".join(steps[:-1])
+            if op in (";", "\n", "||") and re.search(r"\bexit [1-9$]", before):  # `grep x f && exit 1; exit 0` can fail
+                return ""
+            if op in (";", "\n") and (m := STRICT.search(before)):  # after `set -e` each step that can fail is a test
+                pipe = "set -o pipefail; " * ("pipefail" in cmd)
+                for x in re.split(r"[;\n]", before[m.end():]):
+                    x = re.sub(r"^[\s({]*(?:(?:then|else|do)\b\s*)?", "", x).strip()
+                    if x and word(x) not in AFTER and not re.match(r"(if|elif|while|until|for|case|fi|done|esac|set)\b", x) and not blind(pipe + x):
+                        return ""
+            return last
         steps = steps[:-2]
 
 
-def lasting(cmd: str, f: Field) -> None:
-    """Refuse a command that cannot fail, or that cannot run again at close, perhaps on another day and by another agent."""
+def testing(cmd: str) -> None:
+    """Refuse a command that cannot fail."""
     if not re.sub(r"(?m)(^|\s)#.*$", "", cmd).strip():
         raise Stop("this command is empty, so it proves nothing")
     if hides := blind(cmd):
         raise Stop(f"the exit code of this command is that of `{hides}`, so it cannot fail, and it proves nothing. "
                    "The test itself must be the last command; `of` prints only the end of the output")
-    if any(e.get("cmd") == cmd and e.get("ok") for e in f.events()):  # it passed before, so it makes the temporary file itself
-        return
-    root = f.root
+
+
+def borrowed(cmd: str, f: Field) -> dict[Path, dict]:
+    """{temporary file or directory that the command names and that is here before it runs: the state of its files}"""
+    if any(e.get("cmd") == cmd and e.get("ok") for e in f.events()):  # it passed before, so it makes the file itself
+        return {}
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
-    made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
-    paths = r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+"
-    for step in re.split(r"[;&|\n]+", cmd):
-        if m := re.match(r"[\s({]*(?:(rm|mkdir|touch|tar)|cp|mv|ln|rsync|unzip|git\s+(?:clone|init|worktree)|\S*python\S*\s+-m\s+venv|uv\s+venv)\b", step):
-            made += re.findall(paths, step)[0 if m[1] else -1:]
-    for word in re.findall(paths, cmd):
-        if any(word == x or word.startswith(x.rstrip("/") + "/") for x in made):
+    out = {}
+    for name in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
+        path = Path(name).resolve()
+        if path in tmp or path.is_relative_to(f.root) or not any(path.is_relative_to(t) for t in tmp):
             continue
-        path = Path(word).resolve()
-        used = path.is_file() or path.is_dir() and path not in tmp and re.search(rf"(?:\b(?:cd|pushd)|\s-C)\s+['\"]?{re.escape(word)}", cmd)
-        if used and not path.is_relative_to(root) and any(path.is_relative_to(t) for t in tmp):
-            raise Stop(f"{word} is in a temporary directory, so the proof cannot run again later. "
-                       f"Move it to the tests of the project or to {root / DIR / 'checks'}")
+        if path.is_file():
+            out[path] = marks(path)
+        elif path.is_dir() and re.search(rf"(?:\b(?:cd|pushd)|\s-C)\s+['\"]?{re.escape(name)}", cmd) and (old := marks(path)):
+            out[path] = old
+    return out
 
 
+def marks(path: Path) -> dict[str, tuple]:
+    out = {}
+    for x in [path] if path.is_file() else itertools.islice(path.rglob("*"), 1000):
+        with contextlib.suppress(OSError):
+            if x.is_file():
+                out[str(x)] = ((v := x.stat()).st_ino, v.st_ctime_ns, v.st_size)
+    return out
+
+
+def lent(before: dict[Path, dict]) -> str:
+    """The proof is good, but it read a temporary file that it did not write. Later, or for another agent, that file is gone."""
+    for path, old in before.items():
+        if old.items() <= marks(path).items():
+            return (f"{path} is in a temporary directory and the command does not write it, so the proof cannot run again later. "
+                    f"Move it to the tests of the project or to {DIR}/checks")
+    return ""
+
+
+LATE = 1000  # the code of a check that did not end in its time; a signal gives a number below 0
 RUNNING: set[int] = set()  # the checks of this process
 STARTING: list[int] = []  # one for each check that starts now: its number is not known, so a signal waits in HITS
 HITS: list[int] = []
@@ -641,14 +671,14 @@ def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda p
             p.wait()
             if not isinstance(e, subprocess.TimeoutExpired):
                 raise
-            code = -1
+            code = LATE
         if os.name == "posix":  # what the check left in the background
             with contextlib.suppress(OSError):
                 os.killpg(p.pid, signal.SIGKILL)
         RUNNING.discard(p.pid)
         f.seek(0)
         out = f.read().decode("utf-8", "replace").strip()
-    return code, out if code != -1 else f"{out[-2000:]}\nno result after {limit} s".strip()
+    return code, out if code != LATE else f"{out[-2000:]}\nno result after {limit} s".strip()
 
 
 # --- views ---------------------------------------------------------------
@@ -949,7 +979,7 @@ def plan(o) -> None:
                 (i for x, before in ((name, r"[\w./-]"), (given[p], r"[\w.-]"), (p.name, r"[\w.-]")) if x != "."
                  for i, s in text.items() if re.search(rf"(?<!{before})(?:\./)?{re.escape(x)}(?![\w-]|\.\w)", s)), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
-            store, known, plans = f.home / "sources" / {"chat.md": ".__chat.md"}.get(name, name.replace("/", "__")), Counter(), f.plans()
+            store, known, plans = f.home / "sources" / (".__" * (name.casefold() == "chat.md") + name.replace("/", "__")), Counter(), f.plans()
             for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
                 if e["name"] == name and digest(store.read_bytes()) == e["file_sha"]:
                     was = store.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -1059,8 +1089,11 @@ def prove(o) -> None:
     f = Field.find().sound()
     before = f.mark()
     ids = f.pick(o.lines)
-    lasting(o.command, f)
+    testing(o.command)
+    old = borrowed(o.command, f)
     ok, out = shell(o.command, f.root)
+    if ok and (why := lent(old)):
+        raise Stop(why)
     late = f.record(before, ids, cmd=o.command, ok=ok)
     from direct import loop
     if bad := loop.again(f, [i for i in ids if i not in late]):

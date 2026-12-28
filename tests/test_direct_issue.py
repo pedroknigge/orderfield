@@ -1,9 +1,14 @@
 """of issue: the user sees the text before it goes to the public repository."""
+import argparse
+import contextlib
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from tests.test_direct_core import OF, Base
 
@@ -55,6 +60,20 @@ class Issue(Base):
         for word in ("sk-ant", "abc123", "me@example.com", str(self.d)):
             self.assertNotIn(word, out)
         self.assertIn("in ~/x with", out)
+
+    def test_a_post_with_no_answer_is_not_called_a_failure(self):
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct import issue
+        with mock.patch.object(issue.shutil, "which", return_value="gh"), mock.patch.object(issue.subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 30)):
+            self.assertEqual(issue.gh("issue", "create"), (False, issue.LATE))
+            o = argparse.Namespace(search=None, title="T", label="bug", yes=None)
+            text = f"x\n\n---\nOrderfield {issue.VERSION}, Python {issue.platform.python_version()}, {issue.platform.system()}"
+            o.yes = hashlib.sha256(f"bug\nT\n{text}".encode()).hexdigest()[:8]
+            err = io.StringIO()
+            with mock.patch.object(issue, "message", return_value="x"), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                issue.issue(o)
+        self.assertIn("not known", err.getvalue())
+        self.assertNotIn("nothing was posted", err.getvalue())
 
     def test_without_gh_the_user_gets_the_address(self):
         code = self.issue("x").rsplit("--yes ", 1)[1].strip()

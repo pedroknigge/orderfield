@@ -38,6 +38,8 @@ class Hook(Base):
         self.as_session("new", text="second work\n")
         self.as_session("close", "--abandon", "no")
         self.assertIn("first work", self.hook("start"))
+        self.assertIn("of.py resume 1`", self.hook("start"))
+        self.assertIn("`of resume 1` first", self.hook("stop"))
         self.assertIn("block", self.hook("stop"))
 
     def test_stop_speaks_only_to_the_session_that_worked(self):

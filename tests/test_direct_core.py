@@ -400,7 +400,7 @@ class Core(Base):
         self.of("start", text="a\n")
         (self.d / "v").write_text("1.0\n")
         for good in ('test "$(cat v | head -1)" = 1.0', "[ $(cat v | wc -l) = 1 ]", 'bash -c "diff v <(cat v | head -1)"', "cat v | head -1\ngrep -q 1.0 v",
-                     "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok",
+                     "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok", "set -o errexit; grep -q 1.0 v; echo ok", "set -u -e; grep -q 1.0 v || true; test -f v; echo ok", "set -euo pipefail; grep 1 v | tail -1; echo ok",
                      "test -f v && echo ok", "echo a | grep a", "echo a | awk '{exit $1 != \"a\"}'", "if test -f v; then echo ok; else exit 1; fi",
                      "for f in v; do test -f $f || exit 1; done", "grep -q TODO v && exit 1 || true", "grep -q TODO v && { echo found; exit 1; } || echo clean",
                      "grep -q 1.0 v || exit 1", "grep -q 1.0 v; exit $?", "grep -q 1.0 v & p=$!; wait $p", "cat v | sort -c", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
@@ -418,7 +418,10 @@ class Core(Base):
         self.of("start", text="a\n")
         with tempfile.TemporaryDirectory() as t:
             Path(t, "check.sh").write_text("exit 0\n")
-            for cmd in (f"sh {t}/check.sh", f"cd {t} && sh check.sh", f"cd '{t}'; sh ./check.sh", f"make -C {t} test"):
+            Path(t, "Makefile").write_text("test:\n\t@true\n")
+            subprocess.run(["tar", "-cf", f"{t}/a.tar", "-C", t, "check.sh"], check=True)
+            for cmd in (f"sh {t}/check.sh", f"cd {t} && sh check.sh", f"cd '{t}'; sh ./check.sh", f"make -C {t} test",
+                        f"cp {t}/check.sh . && sh check.sh", f"ln -sf {t}/check.sh x; sh x", f"tar -xf {t}/a.tar && sh check.sh"):
                 self.assertIn("temporary directory", self.of("prove", "L1", cmd, rc=2), cmd)
             self.of("prove", "L1", f"mkdir -p {t}/new && cd {t}/new && test -d .")
             for text, rc in (("wrong", 1), ("right", 0)):
@@ -471,6 +474,11 @@ sys.exit("no interrupt")
         r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": os.path.dirname(OF)}, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_check_that_a_signal_ends_is_not_late(self):
+        self.of("start", text="a\n")
+        self.assertNotIn("no result after", self.of("prove", "L1", "kill -HUP $$", rc=1))
+
     def test_an_empty_line_list_is_refused(self):
         self.of("start", text="a\n")
         for spec in ("", " ", ","):
@@ -499,7 +507,7 @@ sys.exit("no interrupt")
                     "make test | sort", "(make test | tail -5)", "make test\necho done", "make test | sed -n '$p'", "make test | awk '{print}'",
                     "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
                     "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok",
-                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit", "set -e; make test || true", "if ! make test; then cat log; fi", "if make test; then echo ok; else tail -3 log; fi",
+                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit", "set -e; make test || true", "set -e; make test | tail -3; echo ok", "set -e; make test || true; echo ok", "make test & exit $?", "make test & exit", "if ! make test; then cat log; fi", "if make test; then echo ok; else tail -3 log; fi",
                     "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for bad in ("", "  ", "# make test"):

@@ -39,14 +39,14 @@ def tool(name: str, data) -> tuple[str, str] | None:
             data = json.loads(data)
     if isinstance(data, str):  # the patch of Codex, or its script
         files = re.findall(r"\*\*\* (?:Add|Update) File: (.+?)(?:\\n|\n)", data)
-        return ("file", "\n".join(files)) if files else ("run", data[:300])
+        return ("file", "\n".join(files)) if files else ("run", data[:4000])
     if not isinstance(data, dict):
         return None
     path = next((str(data[k]) for k in ("file_path", "path", "filePath", "target_file", "TargetFile", "notebook_path") if data.get(k)), "")
     if name.lower() in FILES and path:
         return "file", path
     cmd = data.get("command") or data.get("cmd") or data.get("CommandLine")
-    return ("run", " ".join(cmd) if isinstance(cmd, list) else str(cmd)[:300]) if cmd else None
+    return ("run", " ".join(cmd) if isinstance(cmd, list) else str(cmd)[:4000]) if cmd else None
 
 
 def short(v) -> str:
@@ -61,6 +61,8 @@ def short(v) -> str:
 
 def cut(kind: str, x: str) -> str:
     """The text for a copy. A cut can remove the name of a secret and leave its value, so the redaction comes first."""
+    if kind == "run":
+        return redact_text(x[:4000], personal=False)[:300]
     if kind != "out" or len(x) <= 600:
         return redact_text(x, personal=False)
     return f"{redact_text(x[:2000], personal=False)[:300]}\n…\n{redact_text(x[-4000:], personal=False)[-300:]}"

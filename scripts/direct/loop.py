@@ -90,7 +90,8 @@ def groups(f: of.Field, ids: list[int]) -> list[list[int]]:
 
 def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
     """(line, rule, why) of a case, if its rule is in the words of the user."""
-    head = dict(re.findall(r"^#\s*(LINE|RULE|WHY):\s*(.+?)\s*$", text, re.M))
+    top = re.match(r"(?:[ \t]*(?:#.*)?\n)*", text + "\n")[0]  # a case can hold a file with other lines of this form
+    head = dict(reversed(re.findall(r"^#\s*(LINE|RULE|WHY):\s*(.+?)\s*$", top, re.M)))
     flat = lambda s: " ".join(s.split()).strip("\"'“”`").casefold()  # noqa: E731
     try:
         ids = f.pick(head["LINE"])
@@ -190,7 +191,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
         path = f.home / "cases" / f"{case}.sh"
         path.write_text(text, encoding="utf-8")
         code, out = of.execute(command(f, case), f.root, CASE_S)
-        what = {0: "obeys", 1: "defect", -1: "hangs"}.get(code, "broken")
+        what = {0: "obeys", 1: "defect", of.LATE: "hangs"}.get(code, "broken")
         if code == 1:  # two times, because a result that changes is no sure defect
             code, out = of.execute(command(f, case), f.root, CASE_S)
             what = what if code == 1 else "changes"

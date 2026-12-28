@@ -208,7 +208,7 @@ def run(o) -> None:
                       "the slice and prove its lines yourself, or run this command with escalation")
     before = f.mark()
     ids = f.pick(o.lines)
-    of.lasting(o.check, f)
+    of.testing(o.check)
     name = o.harness or detect()
     if not name:
         raise of.Stop(f"this harness is not known. Ask the user which one the children can use, because it is a different account: --with {'|'.join(HARNESS)}")
@@ -398,7 +398,10 @@ def run(o) -> None:
 
     try:
         release()
+        loans = of.borrowed(o.check, f)
         ok, out = of.shell(o.check, f.root, started)
+        if ok and (why := of.lent(loans)):
+            ok, out = False, f"{out}\n{why}"
         hold[0] = True
     except KeyboardInterrupt:
         c.update(final, state="stopped")

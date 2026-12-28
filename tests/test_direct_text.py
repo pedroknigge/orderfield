@@ -67,6 +67,7 @@ class Redact(unittest.TestCase):
                      "https://hooks.slack.com/services/T0/B0/" + k, "123456789:" + "aB3x-" * 7,
                      "https://api.telegram.org/bot123456789:" + "aB3x-" * 7 + "/getMe", "Cookie: lang=en; session=" + k, "curl -uadmin:" + k, "curl --user=admin:" + k,
                      "curl -s \\\n  -u admin:" + k, 'curl -d "{\\"password\\": \\"' + k + '\\"}"', "Authorization: ApiKey " + k, "headers['X-Api-Key'] = '" + k + "'",
+                     'DB_PASSWORD="' + k, "mysql -u root -p" + k + " db", "sshpass -p " + k + " ssh h", "docker login -u me -p " + k, "redis-cli -a " + k,
                      "'password' => '" + k + "',", "MASTER_KEY => " + k, ':api_key => "' + k + '"',
                      "-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + k + "\n-----END PGP PRIVATE KEY BLOCK-----"):
             out = redact_text(text, personal=False)

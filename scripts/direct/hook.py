@@ -62,6 +62,7 @@ def tell(event: str, home: of.Path, data: dict) -> None:
             print("More than one Orderfield request is open here. Ask the user which one, then `of resume N`:\n"
                   + "\n".join(x.title() for x in of.Field.all(home) if not x.closed()))
         return
+    many = f"`of resume {f.n}` first, because more than one request is here. It is {f.title()}\n" if len(of.Field.all(home)) > 1 else ""
     f = f.sound().frozen()
     events = f.events()
     code, _, _ = of.view(f)
@@ -70,7 +71,7 @@ def tell(event: str, home: of.Path, data: dict) -> None:
         return
     if event == "start":
         head = (f"An open Orderfield field is in {f.root}: {len(code) - len(todo)} of {len(code)} lines have proof. "
-                f"`{sys.executable} {of.ENTRY} resume` prints its state.\nOpen lines of the user's request:\n")
+                f"`{sys.executable} {of.ENTRY} resume{f' {f.n}' if many else ''}` prints its state.\n{many}Open lines of the user's request:\n")
         body = "\n".join(f"{of.label(i)} {s}" for i, s in f.lines().items() if i in todo)
         print((head + body)[:LIMIT] or head)
     elif not data.get("stop_hook_active"):
@@ -79,7 +80,7 @@ def tell(event: str, home: of.Path, data: dict) -> None:
         if mine and not told and not any(c["state"] == "running" for c in f.children()):
             what = f"{of.spans(todo)[:200]} have no proof" if todo else "all lines have proof, but `of close` did not run"
             print(json.dumps({"decision": "block", "reason":
-                              f"Orderfield: {what}. Continue, or tell the user what is open and why."}))
+                              f"Orderfield: {what}. Continue, or tell the user what is open and why. {many}".strip()}))
 
 
 def register(verb) -> None:

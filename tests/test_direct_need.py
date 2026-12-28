@@ -341,6 +341,14 @@ class Need(Base):
         self.of("need", "--drop", "L1.1-L1.2", "gone")
         self.assertNotIn("CLOSED", self.of("status").replace("NOT CLOSED", ""))
 
+    def test_a_case_starts_with_its_line(self):
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct.core import Field
+        from direct.loop import read
+        self.of("start", text="the door is blue\nthe floor is white\n")
+        text = "# LINE: L1\n# RULE: door is blue\n# WHY: red\ncat <<'X'\n# LINE: L2\n# RULE: floor is white\nX\n"
+        self.assertEqual(read(Field(self.d / ".orderfield"), text), (1, "door is blue", "red"))
+
     def test_a_line_that_loses_its_requirements_is_open(self):
         self.of("start", text="context\nbuild the flat\n")
         self.of("prove", "L2", TRUE)

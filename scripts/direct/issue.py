@@ -19,6 +19,7 @@ from direct.redact import redact_text
 
 REPO = "pedroknigge/orderfield"  # never the repository of the user
 LIMIT = 32 * 1024
+LATE = "gh gave no answer in 30 s"
 
 
 def gh(*a: str) -> tuple[bool, str]:
@@ -29,7 +30,7 @@ def gh(*a: str) -> tuple[bool, str]:
         r = subprocess.run([exe, *a], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=30, env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"})
     except (OSError, subprocess.TimeoutExpired) as e:
-        return False, f"gh failed: {e.__class__.__name__}"
+        return False, LATE if isinstance(e, subprocess.TimeoutExpired) else f"gh failed: {e.__class__.__name__}"
     return r.returncode == 0, (r.stdout if r.returncode == 0 else r.stderr or r.stdout).strip()
 
 
@@ -61,6 +62,8 @@ def issue(o) -> None:
     code = hashlib.sha256(f"{o.label}\n{title}\n{body}".encode()).hexdigest()[:8]
     if o.yes == code:
         ok, out = gh("issue", "create", "--repo", REPO, "--title", title, "--body", body, "--label", o.label)
+        if out == LATE:
+            raise Stop(f"{out}, so it is not known if GitHub has the report. Before a second try, look for its title: of issue --search", 1)
         if not ok:
             raise Stop(f"nothing was posted: {out}\nThe user can do it by hand: https://github.com/{REPO}/issues/new", 1)
         return print(f"posted {out}")
