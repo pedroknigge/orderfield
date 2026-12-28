@@ -454,6 +454,8 @@ awk '/x/{f=1} END{exit !f}' log
 set -e\nmake a\nmake test\necho done
 trap 'rm -rf x' EXIT; make test
 cp build/out here
+cat names | sort -cu
+sort --check=quiet names; exit $?
 while read -r f; do test -f "$f" || exit 1; done < list
 while ! curl -sf x; do n=$((n+1)); [ $n -gt 9 ] && exit 1; sleep 1; done
 if [ ! -d app ]; then exit 1; fi; make test"""

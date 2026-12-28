@@ -602,7 +602,7 @@ def known(words: list[str], names: set[str], codes: set[str]) -> str:
 def act(words: list[str], steps: dict, loop: bool, pipe: bool) -> str:
     names = [x for x in words if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env", "export")]
     text, name = " ".join(words), names[0].rsplit("/", 1)[-1] if names else ""
-    tests = name in ("sed", "awk") and "CODE" in text or name == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)\b", text)
+    tests = name in ("sed", "awk") and "CODE" in text or name == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)", text)
     if name in QUIET or pipe and name in FILTER and not tests:
         return ":"
     look = re.match(r"(\[\[?|test)\s+(!\s+)?-[a-zA-Z]\s|(command\s+-v|which|type|hash)\s", text)
