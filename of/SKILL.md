@@ -2,6 +2,7 @@
 name: of
 description: "v2.0.0. Alias for /orderfield. Use when /of, or when a field must be resumed. Load sibling SKILL.md. Not a second contract. Do not trigger for a harness name alone."
 license: MIT
+disable-model-invocation: true
 metadata:
   version: "2.0.0"
   alias-of: orderfield
