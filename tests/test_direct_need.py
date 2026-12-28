@@ -112,9 +112,11 @@ class Need(Base):
         self.of("start", text="a\n")
         self.of("amend", text="the header is wrong\n")
         self.assertIn("nothing was added", self.of("amend", text="the header is wrong\n"))
-        self.of("prove", "L1-L3", TRUE)
+        self.of("keep", "a choice")
+        self.assertNotIn("nothing was added", self.of("amend", text="the header is wrong\n"))
+        self.of("prove", "L1-L5", TRUE)
         self.of("close")
-        self.assertIn("[ ] L5 the header is wrong", self.of("amend", text="the header is wrong\n"))
+        self.assertIn("[ ] L7 the header is wrong", self.of("amend", text="the header is wrong\n"))
 
     def test_a_closed_request_stays_as_it_was(self):
         self.of("start", text="a\n")
@@ -355,6 +357,33 @@ class Sessions(Base):
         self.go("s1", "new", text="second\n")
         self.go("s1", "close", "--abandon", "stop")
         self.assertIn("from this session: request 1: first. To continue it: of resume 1", self.go("s1", "resume"))
+
+    def test_only_the_own_earlier_request_cuts_the_talk(self):
+        def talk(done):
+            shutil.rmtree(self.d / "w", ignore_errors=True)
+            (self.d / "w").mkdir()
+            root = (self.d / "w").resolve()
+            self.go("other", "start", text="open\n")
+            self.claude("a", root, "the sofa is blue")
+            p = next((self.d / "home/.claude/projects").glob("*/a.jsonl"))
+            p.write_text(p.read_text().replace(json.loads(p.read_text())["timestamp"], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600))))
+            me = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "a"}
+            for sid, env in ((done, {}),) if done != "a" else (("", me),):
+                self.go(sid, "new", text="x\n", **env)
+                self.go(sid, "close", "--abandon", "stop", **env)
+            self.go("", "new", text="ok, do it\n", **me)
+            return any("the sofa is blue" in x.read_text() for x in root.glob(".orderfield/requests/*/sources/chat.md"))
+        self.assertTrue(talk("other"))
+        self.assertFalse(talk("a"))
+
+    def test_a_harness_with_no_session_id_is_told_how_to_select(self):
+        self.go("s1", "start", text="first\n")
+        self.go("s1", "new", text="second\n")
+        self.assertIn("OF_REQUEST=1 of amend", self.go("", "resume", "1", GROK_AGENT="1"))
+        self.assertNotIn("OF_REQUEST", self.go("s1", "resume", "1"))
+        self.go("s1", "close", "--abandon", "stop")
+        self.assertIn("OF_REQUEST=N of amend", self.go("", "amend", text="oak\n", rc=3, GROK_AGENT="1"))
+        self.assertIn("oak", self.go("", "amend", text="oak\n", GROK_AGENT="1", OF_REQUEST="1"))
 
     def test_the_done_requests_are_in_one_place(self):
         self.go("s1", "start", text="first\n")

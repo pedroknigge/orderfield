@@ -257,8 +257,12 @@ def sessions(f: of.Field, since: float | None = None, only=lambda name, sid: Tru
 def chat(f: of.Field) -> int:
     """Keep the talk of this session before the request, because "do it" can mean a plan from that talk."""
     from direct.harness import detect
-    old = [p.stat().st_mtime for p in f.home.glob("done/*/log.jsonl")]  # an earlier request has its own talk
     me, name, now = of.session()[1], detect(), time.time()
+    top, old = f.root / of.DIR, []
+    for x in [x for x in of.Field.all(top) if x.n != f.n] + [of.Field(p.parent, f.root) for p in [*top.glob("done/*/log.jsonl"), *top.glob("requests/*/done/*/log.jsonl")]]:
+        events = x.events()
+        if any(e.get("sid", "") == me for e in events):  # an earlier request of this session has its own talk
+            old.append((x.end() or events[0])["t"])
     mine = sessions(f, max(old, default=1.0) if me else max([now - 7 * 86400, *old]), only=lambda h, sid: sid == me if me else h == name, kinds=("user", "say"))
     rows_ = [s for s in mine if me or now - s["t1"] < BEFORE]
     if not rows_:

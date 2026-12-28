@@ -71,7 +71,7 @@ class Field:
             f = Field.select(home, session()[1])
             if not f:
                 raise Stop("more than one request is open here:\n" + "\n".join(x.title() for x in Field.all(home) if not x.closed())
-                           + "\nAsk the user which one, then: of resume N. With no session id: export OF_REQUEST=N", 3)
+                           + "\nAsk the user which one, then: of resume N. With no session id: put OF_REQUEST=N before each command", 3)
             os.environ["OF_REQUEST"] = str(f.n)  # for the children and the reviewers
             return f
         if home:
@@ -757,13 +757,18 @@ def start(o) -> None:
 
 
 def amend(o) -> None:
-    f, text = Field.find(), message()
+    told = session()[1] or os.environ.get("OF_REQUEST")
+    f = Field.find()
+    if not told and len(rows := Field.all(f.root / DIR)) > 1:  # never the words of the user in the wrong request
+        raise Stop("this harness gives no session id, and more than one request is here:\n" + "\n".join(x.title() for x in rows)
+                   + "\nPut the number before the command: OF_REQUEST=N of amend ...", 3)
+    text = message()
     with f.lock():
         f.check()
         old = f.order.read_text(encoding="utf-8").rstrip("\n")
         last = next((e for e in reversed(f.events()) if "sha" in e), {})
         later = {e["k"] for e in f.events() if e["t"] > last.get("t", 0)}  # the same words after some work: the user says it again
-        if not o.changes and not later & {"proof", "note", "gap", "closed"} and text == last.get("msg", last.get("text")):  # the same command, sent again
+        if not o.changes and not later - {"join", "chat"} and text == last.get("msg", last.get("text")):  # the same command, sent again
             print("the order already holds this message; nothing was added\n")
         else:
             at = old.count("\n") + 3
@@ -916,6 +921,8 @@ def resume(o) -> None:
 
 def found(f: Field) -> None:
     """For the agent that continues: the proofs, the files that have no commit, and the earlier sessions."""
+    if len(Field.all(f.root / DIR)) > 1 and not session()[1]:
+        print(f"This harness gives no session id. For this request put OF_REQUEST={f.n} before each command: OF_REQUEST={f.n} of amend ...")
     code, now, _ = view(f)
     seen: dict[str, list[int]] = {}
     for i in code:

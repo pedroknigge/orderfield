@@ -82,11 +82,11 @@ class Migrate(Base):
             self.assertIn("translate the footer", r.stdout)
 
     def test_goals_notes_and_open_backlog_go_with_it(self):
-        self.old(constraints=["keep the old API stable"], notes=["port 4000 is taken"], done_when=["the export opens in Excel"],
+        self.old(constraints=["keep the old API stable"], pinned_contracts=["api/schema.json"], notes=["port 4000 is taken"], done_when=["the export opens in Excel"],
                  backlog=[{"id": "B1", "text": "dark theme", "done": False}, {"id": "B2", "text": "old wish", "done": True}])
         self.of("start", "--migrate")
         out = self.of("resume")
-        for text in ("keep the old API stable", "port 4000 is taken", "the export opens in Excel", "dark theme"):
+        for text in ("keep the old API stable", "no child changes api/schema.json", "port 4000 is taken", "the export opens in Excel", "dark theme"):
             self.assertIn(text, out)
         self.assertNotIn("old wish", out)
 

@@ -113,6 +113,8 @@ def build(f: Field, old: Path, kept: str) -> str:
     for c in data.get("constraints") or []:
         if not OWN.match(str(c)):
             f.add("keep", text=" ".join(str(c).split()), **{"from": "1.x constraint"})
+    for c in data.get("pinned_contracts") or []:
+        f.add("keep", text=f"no child changes {c}", **{"from": "1.x pinned contract"})
     if note := " ".join(str(data.get("notes") or "").split()):
         f.add("keep", text=note, **{"from": "1.x notes"})
     for b in data.get("backlog") or []:
