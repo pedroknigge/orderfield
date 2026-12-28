@@ -19,6 +19,8 @@ bash scripts/validate-skill.sh
 npx --yes skills add . --list --full-depth
 ```
 
+If the engine changed, search longer than CI does: `python3 -m tests.test_direct_random 1000 200` runs 200 other random sequences, in about 10 minutes.
+
 All commands must exit 0. The last one must list `orderfield` and `of`. Files of the user in the worktree stay out of the commit.
 
 Run the classic installer and CLI from an isolated root:

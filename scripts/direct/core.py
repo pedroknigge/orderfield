@@ -1377,8 +1377,8 @@ def parser(first: str = "") -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=VERSION)
     s = p.add_subparsers(dest="verb", required=True, metavar="VERB")
 
-    def verb(name, fn, text):
-        q = s.add_parser(name, help=text, description=text)
+    def verb(name, fn, text, rules=""):
+        q = s.add_parser(name, help=text, description=text, epilog=rules, formatter_class=argparse.RawDescriptionHelpFormatter)
         q.set_defaults(fn=fn)
         return q
 

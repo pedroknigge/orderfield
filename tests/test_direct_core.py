@@ -789,5 +789,15 @@ sys.exit("no interrupt")
         self.assertIn("invalid choice", self.of("init", "--mission", "x", rc=2))
         self.assertFalse((self.d / ".orderfield/ORDER.json").exists())
 
+    def test_the_rules_that_the_skill_does_not_have_are_in_the_help(self):
+        skill = (Path(OF).parents[1] / "SKILL.md").read_text(encoding="utf-8")
+        for verb, words in (("run", ("--files must not overlap", "Then do not poll", "Only the user can select another harness")),
+                            ("loop", ("until it prints LOOP CLEAN", "--reject c3")),
+                            ("issue", ("Only after the user says yes", "The repository is public"))):
+            self.assertIn(f"`of {verb} --help`", skill)
+            text = self.of(verb, "--help")
+            for w in words:
+                self.assertIn(w, text)
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,17 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.1
+
+No behavior of a command changes. The skill uses less of the context of your agent, and the engine has one more kind of test.
+
+- **`SKILL.md` is one third shorter** (9,359 to 6,277 bytes). The rules of a swarm, of the loop and of a report are in `of run --help`, `of loop --help` and `of issue --help`, and an agent reads them only when it needs them. With Claude Sonnet 5.6, 7 runs with each text gave the same results: all checks passed, all requests closed, and the time of a swarm was 1.03 of the earlier one.
+- **The alias `/of`** has `disable-model-invocation`. In Claude Code its description is not in the context of each conversation, and `/of` works as before.
+- **Random tests:** `tests/test_direct_random.py` runs random commands, and compares each result with a second, small description of the rules. A second test starts commands at the same time and kills some of them. They check that no words of the user are lost, that a cancelled request stays cancelled, and that nothing closes without proof. On the commits before 2.0.0 they find defects that the reviews found one at a time. On 2.0.0 they found none.
+- **Known limit, now documented:** if a kill ends `of run` before it stored a tool of its child, that tool can stay.
+- **Process:** [PUBLISH.md](PUBLISH.md) says to open the pull request first, and to do one review round.
+- **Proof:** `tests/test_direct_random.py`, `tests/test_direct_core.py`, [the measurement](docs/plans/skill-size-2.0.1/results.md).
+
 ## 2.0.0
 
 One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, and the engine that 1.15 added does all the work. The installed Python went from 48,273 to about 3,000 lines. The last release with the old kernel is `v1.15.3`.

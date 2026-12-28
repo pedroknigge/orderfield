@@ -75,8 +75,16 @@ def issue(o) -> None:
     raise SystemExit(1 if o.yes else 0)
 
 
+RULES = """rules of a report:
+- of issue 'TITLE' <<'EOF', with the command, the result, and the wanted result on stdin.
+- This posts nothing: it prints the text, similar open issues and a code. If one is the same, stop.
+- Show the user that text and ask. Only after the user says yes: the same command with --yes CODE.
+- The repository is public, so use no name, path or data of the user's project.
+- A security defect goes to SECURITY.md, not here."""
+
+
 def register(verb) -> None:
-    a = verb("issue", issue, "report a defect of Orderfield; posts only after the user says yes")
+    a = verb("issue", issue, "report a defect of Orderfield; posts only after the user says yes", RULES)
     a.add_argument("title", nargs="?", help="one line; the text comes from stdin: what you ran, what you wanted, what you got")
     a.add_argument("--label", choices=("bug", "enhancement"), default="bug")
     a.add_argument("--yes", metavar="CODE", help="the code from the first call, after the user said yes to that text")
