@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 
 from tests.test_direct_core import OF, TRUE, Base
@@ -25,6 +26,21 @@ class Hook(Base):
         self.assertEqual(self.hook("start") + self.hook("stop"), "")
         self.as_session("start", text="a\n")
         self.assertEqual(self.hook("start", OF_CHILD="x") + self.hook("stop", OF_CHILD="x"), "")
+
+    def test_an_old_request_number_is_no_error_in_each_turn(self):
+        self.as_session("start", text="a\n")
+        r = subprocess.run([sys.executable, OF, "hook", "stop"], cwd=self.d, text=True, capture_output=True, input="{}", env={**os.environ, "OF_REQUEST": "9"})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("no request 9", r.stderr)
+
+    @unittest.skipUnless(os.name == "nt", "a process group does this on POSIX")
+    def test_a_check_that_hangs_leaves_no_process(self):
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct import core
+        (self.d / "slow.py").write_text("import time\nopen('begin', 'w').close()\ntime.sleep(12)\nopen('late', 'w').close()\n")
+        self.assertEqual(core.execute(f'"{sys.executable}" slow.py', self.d, 6)[0], core.LATE)
+        time.sleep(10)
+        self.assertEqual((os.path.exists(self.d / "begin"), os.path.exists(self.d / "late")), (True, False))
 
     def test_start_gives_the_open_lines(self):
         self.as_session("start", text="alpha\nbeta\n")

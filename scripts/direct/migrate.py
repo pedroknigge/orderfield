@@ -15,7 +15,7 @@ from calendar import timegm
 from pathlib import Path
 
 from direct import has_direct, homes, open_1x
-from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy, digest, table
+from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy, digest, sha, table
 
 OWN = re.compile(r"(plan_source |plan_ingress |slaves do not |one phase at a time|keep .* coverage honest$)")  # the kernel wrote these
 PHASE = re.compile(r"\[?(explore|cut|build|verify|deliver)(?:\]|\s*:)", re.I)
@@ -59,21 +59,18 @@ def running(old: Path) -> list[str]:
     return out
 
 
-def product(root: Path, was: dict) -> str:
-    """The hash of 1.x for the files of the child that a proof was about, as they are now."""
+def product(root: Path, was: dict) -> tuple[str, dict[str, str]]:
+    """The hash of 1.x for the files of the child that a proof was about, as they are now, and the hash of each file."""
     r = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "ls-files", "-z"], cwd=root, capture_output=True, stdin=subprocess.DEVNULL)
     fold = str.casefold if (root / DIR.upper()).exists() else str
     owned = [fold(str(p)).rstrip("/") for p in was.get("paths") or []]
     mine = {x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x and not x.startswith(f"{DIR}/")
             and any(fold(x) == p or fold(x).startswith(p + "/") or p.startswith(fold(x) + "/") for p in owned)}
-    out = hashlib.sha256()
+    out, files = hashlib.sha256(), {}
     for x in sorted(mine | set(was.get("untracked") or [])):
-        try:
-            sha = digest((root / x).read_bytes())
-        except OSError:
-            sha = "unreadable"
-        out.update(f"{x}\0{sha}\n".encode("utf-8", "surrogateescape"))
-    return out.hexdigest()
+        files[x] = sha(root / x)
+        out.update(f"{x}\0{files[x] or 'unreadable'}\n".encode("utf-8", "surrogateescape"))
+    return out.hexdigest(), files
 
 
 def verified(r: dict, left: dict[str, str], root: Path) -> dict | None:
@@ -93,10 +90,12 @@ def verified(r: dict, left: dict[str, str], root: Path) -> dict | None:
                     run = json.loads(data)
                     if run.get("kernel_attested") is True and str(run.get("command") or "").strip():
                         return {"cmd": str(run["command"])}
-                was = r.get("proof_product")
-                if isinstance(was, dict) and product(root, was) != was.get("sha256"):
-                    return None
-                return {r["proof_cite"]: digest(data)}
+                files, was = {}, r.get("proof_product")
+                if isinstance(was, dict):
+                    now, files = product(root, was)
+                    if now != was.get("sha256"):
+                        return None
+                return {r["proof_cite"]: digest(data), **files}
     return None
 
 

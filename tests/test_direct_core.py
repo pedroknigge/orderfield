@@ -707,6 +707,43 @@ sys.exit("no interrupt")
         self.assertIn("out.png changed after you looked at it", self.of("status"))
         self.assertIn("NOT CLOSED: L2,L4", self.of("close", rc=1))
 
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_pipe_is_no_evidence(self):
+        self.of("start", text="a\n")
+        os.mkfifo(self.d / "pipe")
+        r = subprocess.run([sys.executable, OF, "note", "L1", "checked", "--evidence", "pipe"], cwd=self.d, capture_output=True, text=True, timeout=30)
+        self.assertIn("cannot read it", r.stderr)
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_the_loop_that_comes_while_the_proofs_run_stops_the_close(self):
+        self.of("start", text="do it\n")
+        self.of("prove", "L1", f'[ -f go ] || exit 0; echo "do it" | "{sys.executable}" "{OF}" start --loop; test -d .')
+        (self.d / "go").touch()
+        self.assertIn("NOT CLOSED: the loop is on", self.of("close", rc=1))
+
+    @unittest.skipIf(os.name == "nt", "the lock of the system is different")
+    def test_a_command_that_waits_does_not_open_a_cancelled_request(self):
+        import fcntl
+        self.of("start", text="a\n")
+        with open(self.d / ".orderfield/lock", "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            waits = [subprocess.Popen([sys.executable, OF, *a], cwd=self.d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                     for a in (("need", "L1", "x"), ("note", "L1", "x", "--gap"), ("keep", "x"))]
+            time.sleep(3)
+            with open(self.log(), "a") as log:
+                log.write(json.dumps({"t": time.time(), "k": "closed", "why": "no"}) + "\n")
+        for p in waits:
+            self.assertIn("the user cancelled this request", p.communicate(timeout=60)[0])
+        self.assertIn("ABANDONED", self.of("status"))
+
+    def test_a_check_that_prints_without_end_is_stopped(self):
+        from unittest import mock
+        from direct import core
+        with mock.patch.object(core, "FULL", 2**21):
+            code, out = core.execute(f'"{sys.executable}" -c "while 1: print(9 * \'spam\')"', self.d, 60)
+        self.assertEqual(code, core.LATE)
+        self.assertIn("printed more than 2 MB", out)
+
     def test_a_damaged_log_line_is_ignored(self):
         self.of("start", text="a\n")
         with open(self.log(), "ab") as f:

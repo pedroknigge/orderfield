@@ -31,6 +31,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `is in a temporary directory` | Move the check to the tests of the project, or to `.orderfield/checks/` |
 | `a requirement needs a proof` | Give a command, or a note with `--evidence FILE` |
 | `changed while the command ran` | The user added words in that time. Read the line again and prove it again |
+| `printed more than 1024 MB` | The check prints without an end. Repair it, or make it print less |
 | `NOT CLOSED` | It names the lines. Only the user can drop one of their lines |
 | `fails now` | The proof passed before. Something changed after it. Repair the project, not the proof |
 

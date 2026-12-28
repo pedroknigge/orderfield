@@ -180,6 +180,8 @@ class Migrate(Base):
         out = self.of("resume")
         for text in ("[n] L1.1 same", "[ ] L1.2 moved", "[x] L1.3 runs again", "test -f src/a.py"):
             self.assertIn(text, out)
+        (self.d / "src/a.py").write_bytes(b"y\n")  # the proof was about the earlier code
+        self.assertIn("src/a.py changed after you looked at it", self.of("resume"))
 
     @unittest.skipIf(os.name == "nt", "the lock of the system is different")
     def test_words_that_come_during_a_migration_are_not_lost(self):

@@ -455,11 +455,14 @@ def stop(o) -> None:
     c = next((c for c in f.children() if c["name"] == o.name), None)
     if not c or c["state"] not in ("running", "lost"):
         raise of.Stop(f"{o.name} does not run")
-    path = f.live / f"{c['name']}.json"
+    path, t0 = f.live / f"{c['name']}.json", c["t0"]
+    now = lambda: json.loads(path.read_text(encoding="utf-8"))  # noqa: E731
     if c["state"] == "running":
         os.kill(c["launcher"], signal.SIGTERM)
         for _ in range(STOP_S * 10):
-            c = json.loads(path.read_text(encoding="utf-8"))
+            if (new := now())["t0"] != t0:  # the child ended, and another one took its name
+                break
+            c = new
             if c["state"] != "running" or not of.same(c["launcher"], c.get("launcher_born", "")):
                 break
             time.sleep(0.1)
@@ -474,8 +477,9 @@ def stop(o) -> None:
             break
         time.sleep(0.1)
     end(known, getattr(signal, "SIGKILL", signal.SIGTERM))
-    c.update(state="stopped", t1=time.time())
-    save(path, c)
+    with f.lock():
+        if now()["t0"] == t0:
+            save(path, {**c, "state": "stopped", "t1": time.time()})
     of.table(f)
     print(f"stopped {o.name}")
 

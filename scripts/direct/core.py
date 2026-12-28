@@ -187,6 +187,8 @@ class Field:
         return {i for i in ids if i in new or base(i) in new or i not in have}
 
     def add(self, kind: str, **data) -> None:
+        if kind in ("need", "drop", "plan", "split", "keep", "unkeep", "note", "gap", "except", "proof", "pass"):
+            self.going()  # the user can cancel the request while a command waits for the lock
         name, sid = session()
         who = {"sid": sid} if sid else {}
         if sid and not any(e.get("sid") == sid for e in self.events()):
@@ -455,7 +457,7 @@ def digest(data: bytes) -> str:
 def sha(path: Path) -> str:
     """The hash of a file. Empty if `of` cannot read it."""
     try:
-        return digest(path.read_bytes())
+        return digest(path.read_bytes()) if path.is_file() else ""  # a read of a pipe never ends
     except OSError:
         return ""
 
@@ -463,6 +465,12 @@ def sha(path: Path) -> str:
 def stale(root: Path, e: dict) -> str:
     """The first evidence file that changed after an agent looked at it."""
     return next((p for p, was in e.get("seen", {}).items() if sha(root / p) != was), "")
+
+
+def refs(e: dict) -> str:
+    """The evidence files of a note. A note from 1.x can have all files of a product."""
+    names = list(e.get("seen", {}))
+    return "".join(f" ({p})" for p in names[:3]) + (f" and {len(names) - 3} more files" if len(names) > 3 else "")
 
 
 def alive(pid: int) -> bool:
@@ -728,6 +736,7 @@ def made(before: dict[Path, dict]) -> dict:
 
 
 LATE = 1000  # the code of a check that did not end in its time; a signal gives a number below 0
+FULL = 2**30  # bytes that a check can print
 RUNNING: set[int] = set()  # the checks of this process
 CHECKS: list[int] = []  # one for each check that starts or runs now
 HITS: list[int] = []  # the signals that came during a check. An exception inside `Popen` can lose its process or its lock
@@ -763,10 +772,12 @@ def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda p
             try:
                 started(p.pid)
                 until, pause = time.monotonic() + limit, .001
-                while (code := p.poll()) is None and not HITS and time.monotonic() < until:
+                while (code := p.poll()) is None and not HITS and time.monotonic() < until and os.fstat(f.fileno()).st_size < FULL:
                     time.sleep(pause)
                     pause = min(pause * 2, .05)
             finally:  # also what the check left in the background
+                if os.name == "nt" and p.poll() is None:  # `kill` ends only the shell
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
                 with contextlib.suppress(OSError):
                     os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
                 p.wait()
@@ -776,9 +787,11 @@ def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda p
         if HITS:
             raise KeyboardInterrupt
         code = LATE if code is None else code
-        f.seek(0)
-        out = f.read().decode("utf-8", "replace").strip()
-    return code, out if code != LATE else f"{out[-2000:]}\nno result after {limit} s".strip()
+        size = os.fstat(f.fileno()).st_size
+        f.seek(max(0, size - 2**20))  # only the end has a use
+        out = f.read(2**20).decode("utf-8", "replace").strip()
+    why = f"stopped: it printed more than {FULL >> 20} MB" if size >= FULL else f"no result after {limit} s"
+    return code, out if code != LATE else f"{out[-2000:]}\n{why}".strip()
 
 
 # --- views ---------------------------------------------------------------
@@ -833,7 +846,7 @@ def table(f: Field) -> None:
             continue
         e = now.get(i, {})
         how = f"`{e['cmd']}`" if e.get("cmd") else e.get("why", "")
-        how += "".join(f" ({p})" for p in e.get("seen", {})) + (f" by {e['by']}" if e.get("by") else "")
+        how += refs(e) + (f" by {e['by']}" if e.get("by") else "")
         out.append(f"- {label(i)} **{word[code[i]]}** {text}" + (f"\n  - evidence: {how}" if how else "")
                    + "".join(f"\n  - stays out: {w}" for w in left.get(i, [])))
     if facts := f.facts():
@@ -1081,6 +1094,7 @@ def plan(o) -> None:
                  for i, s in text.items() if re.search(rf"(?<!{before})(?:\./)?{re.escape(x)}(?![\w-]|\.\w)", s)), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
             flat = ".__" * (name.casefold() == "chat.md") + name.replace("/", "__")
+            flat = digest(name.encode("utf-8", "replace"))[:8] + f".{flat}" if "__" in name else flat  # docs__a.md is not docs/a.md
             flat = flat if len(flat.encode("utf-8", "replace")) < 200 else digest(name.encode("utf-8", "replace")) + ".md"  # a file name has a limit
             store, known, plans = f.home / "sources" / flat, Counter(), f.plans()
             for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
@@ -1250,10 +1264,14 @@ def close(o) -> None:
         why = " ".join(o.abandon.split())
         if not why or os.environ.get("OF_CHILD"):
             raise Stop("only the user can abandon a request: of close --abandon 'the words of the user'")
-    if left := busy(f):
-        raise Stop(f"{', '.join(left)} still runs. Wait for it, or: of stop {left[0]}")
+    def idle() -> None:
+        if left := busy(f):
+            raise Stop(f"{', '.join(left)} still runs. Wait for it, or: of stop {left[0]}")
+
+    idle()
     if o.abandon is not None:
         with f.lock():
+            idle()  # a child can start during the wait
             f.add("closed", why=why)
         tell_host(f)
         return show(f)
@@ -1263,11 +1281,15 @@ def close(o) -> None:
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:
         show(f)
         raise Stop(f"NOT CLOSED: no requirement has {'; '.join(unread)}", 1)
-    if not bad:
-        from direct import loop
+    from direct import loop
+
+    def looped() -> None:
         on, dirty, _ = loop.status(f)
         if on and dirty:
             raise Stop(f"NOT CLOSED: the loop is on, and {spans(dirty)} has no clean pass. next: of loop", 1)
+
+    if not bad:
+        looped()
         loop.restore(f)
         rows = [(i, e) for i, x in now.items() if i in code for e in x["all"] if e["k"] == "proof"]
         for cmd in dict.fromkeys(e["cmd"] for _, e in rows):
@@ -1288,6 +1310,7 @@ def close(o) -> None:
         bad += [i for i, v in code.items() if v not in ("ok", "note") and not (v == "open" and i in looked and now.get(i) == looked[i])]
         late = [f"{e['name']} lines {ranges(x)}" for e, x, _ in f.plans() if x]  # a plan that came while the proofs ran
         if not bad and not late:
+            looped()  # the user can turn the loop on while the proofs run
             f.add("closed")
     table(f)
     if bad:
@@ -1307,7 +1330,7 @@ def close(o) -> None:
             left.setdefault(why, []).append(i)
     for i, e in now.items():
         if e["k"] == "note" and i in code:
-            seen.setdefault(e["why"] + "".join(f" ({p})" for p in e.get("seen", {})), []).append(i)
+            seen.setdefault(e["why"] + refs(e), []).append(i)
     print("\n".join(f"  {spans(v)}: {k}" for k, v in seen.items()) or "  none")
     if (last := next((e for e in reversed(f.events()) if "loop" in e), {})).get("loop") is False:
         print(f"The loop was turned off: {last['why']}")
@@ -1317,6 +1340,8 @@ def close(o) -> None:
     if gone := [e for e in f.events() if e["k"] == "drop"]:
         print("Tell the user which requirements you dropped, and why:")
         print("\n".join(f"  {label(e['id'])} {e['text']}: {e['why']}" for e in gone))
+    if moved := [e["path"] for e, _, x in f.plans() if x]:
+        print(f"Tell the user that these plans changed after they were stored, and that the new text was not read: {', '.join(moved)}")
     if left:
         print("Tell the user what stays out of the request, and why:")
         print("\n".join(f"  {spans(v)}: {k}" for k, v in left.items()))

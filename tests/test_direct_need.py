@@ -445,6 +445,22 @@ class Need(Base):
         (self.d / "go").touch()
         self.assertIn("NOT CLOSED: no requirement has plan.md lines 1", self.of("close", rc=1))
 
+    def test_two_paths_do_not_share_one_copy(self):
+        (self.d / "docs").mkdir()
+        (self.d / "docs/a.md").write_text("- first\n")
+        (self.d / "docs__a.md").write_text("- second\n")
+        self.of("start", text="Do the plans\n")
+        self.of("plan", "docs/a.md", "docs__a.md")
+        self.assertEqual({p.read_text() for p in (self.d / ".orderfield/sources").iterdir()}, {"- first\n", "- second\n"})
+
+    def test_close_tells_that_a_plan_changed(self):
+        (self.d / "plan.md").write_text("- first\n")
+        self.of("start", text="Do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("prove", "L1.1", TRUE)
+        (self.d / "plan.md").write_text("- first\n- second\n")
+        self.assertIn("the new text was not read: plan.md", self.of("close"))
+
     def test_a_heading_with_no_text_below_must_be_read(self):
         (self.d / "plan.md").write_text("# Plan\n## Add a login form\n## Add a search box\ntext of it\n### Send mail\n```\n# a comment\n```\n## Last\n")
         self.of("start", text="Do plan.md\n")

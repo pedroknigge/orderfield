@@ -124,6 +124,19 @@ class Run(Base):
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
+    def test_stop_does_not_touch_the_next_child_with_the_same_name(self):
+        from unittest import mock
+        from direct import core, run
+        self.child(mode="slow", wait=False)
+        path, f, end = self.d / ".orderfield/live/a.json", core.Field(self.d / ".orderfield"), run.end
+
+        def later(known, sig):  # the next child starts while `of stop` ends the processes of the first
+            end(known, sig)
+            path.write_text(json.dumps({**json.loads(path.read_text()), "t0": 1, "state": "running"}))
+        with mock.patch.object(core.Field, "find", lambda: f), mock.patch.object(run, "end", later), mock.patch.object(core, "table"):
+            run.stop(type("O", (), {"name": "a"}))
+        self.assertEqual(json.loads(path.read_text())["state"], "running")
+
     def test_killed_launcher_leaves_a_visible_orphan(self):
         p = self.child(mode="slow", wait=False)
         p.send_signal(signal.SIGKILL)

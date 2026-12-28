@@ -48,6 +48,8 @@ def hook(o) -> None:
         return
     try:
         tell(o.event, home, data)
+    except of.Stop:  # it printed its reason; a code that is not 0 is an error in each turn
+        return
     except Exception as e:  # a damaged field must not stop a session or a turn
         if o.event == "start":
             print(f"The Orderfield field in {home} cannot be read: {type(e).__name__} {e}")
