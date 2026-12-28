@@ -189,6 +189,23 @@ class Core(Base):
         self.assertIn("[ ] L1", out)
         self.assertIn("[x] L2", out)
 
+    def test_a_proof_does_not_go_to_the_next_request(self):
+        self.of("start", text="a\n")
+        p = self.slow("prove", "L1", self.WAIT)
+        self.of("close", "--abandon", "cancelled")
+        self.of("start", text="other work\n")
+        (self.d / "end").touch()
+        self.assertIn("the request ended", p.communicate(timeout=60)[0])
+        self.assertIn("[ ] L1 other work", self.of("resume"))
+
+    def test_a_red_proof_does_not_open_a_cancelled_request(self):
+        self.of("start", text="a\n")
+        p = self.slow("prove", "L1", self.WAIT + " && test -d nope")
+        self.of("close", "--abandon", "cancelled")
+        (self.d / "end").touch()
+        p.communicate(timeout=60)
+        self.assertIn("ABANDONED", self.of("resume"))
+
     def test_line_added_during_close_blocks_it(self):
         self.of("start", text="a\n")
         (self.d / "end").touch()
@@ -218,6 +235,10 @@ class Core(Base):
         for name in ("log.jsonl", "ORDER.md"):  # `of start` ended between the end of request 1 and its next text
             (self.d / ".orderfield" / name).unlink()
         self.assertIn("L1 b", self.of("resume"))
+        self.of("start", text="b\n")  # the same words: no second request
+        self.assertFalse(self.log().exists())
+        self.of("new", text="c\n")
+        self.assertTrue(self.log().exists())
 
     def test_a_directory_with_another_name_in_done(self):
         self.of("start", text="a\n")
@@ -382,7 +403,7 @@ class Core(Base):
                      "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok",
                      "test -f v && echo ok", "echo a | grep a", "echo a | awk '{exit $1 != \"a\"}'", "if test -f v; then echo ok; else exit 1; fi",
                      "for f in v; do test -f $f || exit 1; done", "grep -q TODO v && exit 1 || true", "grep -q TODO v && { echo found; exit 1; } || echo clean",
-                     "grep -q 1.0 v || exit 1", "grep -q 1.0 v; exit $?", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
+                     "grep -q 1.0 v || exit 1", "grep -q 1.0 v; exit $?", "grep -q 1.0 v & p=$!; wait $p", "cat v | sort -c", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
             self.of("prove", "L1", good)
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
@@ -400,6 +421,12 @@ class Core(Base):
             for cmd in (f"sh {t}/check.sh", f"cd {t} && sh check.sh", f"cd '{t}'; sh ./check.sh", f"make -C {t} test"):
                 self.assertIn("temporary directory", self.of("prove", "L1", cmd, rc=2), cmd)
             self.of("prove", "L1", f"mkdir -p {t}/new && cd {t}/new && test -d .")
+            for text, rc in (("wrong", 1), ("right", 0)):
+                (self.d / "app").write_text(text)
+                for make in (f"cp app {t}/copy && grep -q right {t}/copy", f"tar -cf {t}/a.tar app && tar -xOf {t}/a.tar app | grep -q right"):
+                    self.of("prove", "L1", make, rc=rc)
+            for last, rc in (("test -f nope", 1), ("test -d .git", 0)):  # after a red run the directory is there
+                self.of("prove", "L1", f"rm -rf {t}/w && git init -q {t}/w && cd {t}/w && {last}", rc=rc)
             self.of("prove", "L1", "cd /tmp && test -d .")
 
     @unittest.skipIf(os.name == "nt", "POSIX processes")
@@ -420,6 +447,29 @@ class Core(Base):
         p.terminate()
         self.assertEqual(p.wait(timeout=25), 130)
         self.assertTrue(gone())
+
+    @unittest.skipIf(os.name == "nt", "POSIX processes")
+    def test_a_signal_while_a_check_starts_ends_it(self):
+        code = """
+import os, signal, subprocess, sys
+from pathlib import Path
+from direct import core
+signal.signal(signal.SIGTERM, core.interrupt)
+real, pids = subprocess.Popen, []
+def popen(*a, **k):
+    p = real(*a, **k)
+    pids.append(p.pid)
+    os.kill(os.getpid(), signal.SIGTERM)
+    return p
+subprocess.Popen = popen
+try:
+    core.execute("sleep 40", Path("."))
+except KeyboardInterrupt:
+    sys.exit(core.alive(pids[0]))
+sys.exit("no interrupt")
+"""
+        r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": os.path.dirname(OF)}, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_an_empty_line_list_is_refused(self):
         self.of("start", text="a\n")
@@ -449,7 +499,7 @@ class Core(Base):
                     "make test | sort", "(make test | tail -5)", "make test\necho done", "make test | sed -n '$p'", "make test | awk '{print}'",
                     "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
                     "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok",
-                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit", "set -e; make test || true",
+                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit", "set -e; make test || true", "if ! make test; then cat log; fi", "if make test; then echo ok; else tail -3 log; fi",
                     "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for bad in ("", "  ", "# make test"):

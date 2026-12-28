@@ -23,10 +23,10 @@ VALUES = (  # the name stays, the value goes
     re.compile(r"(\bhooks\.slack\.com/services/)[^\s\"']+"),
     # quoted; or directly after "="; or six characters with a digit, so that "password: at least 8 characters" stays
     # but not a comparison, a color, a count or an empty value
-    re.compile(rf"(?i)({KEY}(?:\s*[:=]\s*(?=\\?[\"'])|=(?=[^\s\"'])|\s*[:=]\s*(?=[^\s,;\"'\d]{{0,200}}\d)(?=[^\s,;\"']{{6}})))"
+    re.compile(rf"(?i)({KEY}(?:\s*(?:=>|[:=])\s*(?=\\?[\"'])|=(?=[^\s\"'>])|\s*(?:=>|[:=])\s*(?=[^\s,;\"'\d]{{0,200}}\d)(?=[^\s,;\"']{{6}})))"
                r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})(?=[\s\"',;&%)\]}\\]|\Z))(?:\\\"[^\"\n]+\"|\"[^\"\n]+\"|'[^'\n]+'|[^\s,;\"'&]+)"),
     # the name of a variable: SECRET_KEY_BASE, RAILS_MASTER_KEY, but not a path or another variable
-    re.compile(rf"((?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)[A-Z0-9_]{{0,20}}{QUOTE}\]?\s*[:=]\s*{QUOTE})(?![/.$<])(?=[^\s\"']{{0,200}}\d)[^\s\"',;&]{{16,}}"),
+    re.compile(rf"((?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)[A-Z0-9_]{{0,20}}{QUOTE}\]?\s*(?:=>|[:=])\s*{QUOTE})(?![/.$<])(?=[^\s\"']{{0,200}}\d)[^\s\"',;&]{{16,}}"),
     FLAG,
     re.compile(r"(\bcurl\b(?:[^\n|;]|\\\n){0,300}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']+:)[^\s\"']+"),
 )
@@ -37,7 +37,7 @@ NAME = rf"(?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)(?:[A-Z]{{0,4
 VALUE = r"(?:(?:\\\"[^\n]*?\\\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*')(?=[\s,;&)\]}]|\Z)|[\"'][^\n]*|(?=[^\s\"'])\S+)"
 PLAIN = r"(?:#[0-9a-f]{3,8}|none|null|true|false|\d{1,3})[)\]},;\"'.]*"
 STRICT = (
-    *(re.compile(rf"({k}[ \t]*=[ \t]*)(?!=|(?i:{PLAIN})(?:\s|\Z)){VALUE}") for k in (f"(?i:{OUT})", NAME)),
+    *(re.compile(rf"({k}[ \t]*[?:]?=>?[ \t]*)(?!=|(?i:{PLAIN})(?:\s|\Z)){VALUE}") for k in (f"(?i:{OUT})", NAME)),
     *(re.compile(rf"({k}[ \t]*:[ \t]*)(?!(?i:{PLAIN})[ \t]*(?:\n|\Z))[^\s][^\n]*") for k in (f"(?i:{OUT})", NAME)),
     re.compile(r"(?i)(\bbearer\s+)[^\s\"']{8,}"),
     re.compile(rf"(?i)((?<!\S)--(?:[a-z\-]{{1,30}}-)?(?:api-key|token|secret|password|passphrase)[ \t]+)(?!-){VALUE}"),

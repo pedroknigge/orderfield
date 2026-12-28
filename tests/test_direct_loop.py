@@ -143,6 +143,7 @@ class Loop(Base):
                 self.of("prove", "L1", TRUE)
                 self.assertIn("c1  L1", self.loop(rc=1))
                 self.of(*verb)
+                self.assertIn("[!] L1.1", self.of("status"))
                 self.assertIn("c1 still fails", self.of("prove", "L1", TRUE, rc=1))
                 (self.d / "fixed").touch()
                 self.of("prove", "L1", TRUE)

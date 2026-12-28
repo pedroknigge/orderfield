@@ -289,6 +289,26 @@ class Need(Base):
         self.of("start", text="Do plan.md\n")
         self.assertIn("no requirement has lines 5,7\n", self.of("plan", "plan.md"))
 
+    def test_each_plan_goes_to_the_line_that_names_it(self):
+        for name in ("a.md", "b.md", "plan.md"):
+            (self.d / name).write_text(f"- item of {name}\n")
+        self.of("start", text="do a.md\ndelete old-plan.md and old/plan.md\ndo b.md, then plan.md.\n")
+        out = self.of("plan", "a.md", "b.md", "plan.md")
+        for text in ("L1.1 item of a.md", "L3.1 item of b.md", "L3.2 item of plan.md"):
+            self.assertIn(text, out)
+
+    @unittest.skipIf(os.name == "nt", "links need a privilege")
+    def test_evidence_that_is_a_link_opens_the_line_if_its_target_changes(self):
+        self.of("start", text="look at it\n")
+        for n in "12":
+            (self.d / f"r{n}.txt").write_text(n)
+        (self.d / "latest.txt").symlink_to("r1.txt")
+        self.of("note", "L1", "good", "--evidence", "latest.txt")
+        (self.d / "latest.txt").unlink()
+        (self.d / "latest.txt").symlink_to("r2.txt")
+        self.assertIn("[ ] L1", self.of("status"))
+        self.assertIn("give the reason", self.of("note", "L1", " ", rc=2))
+
     def test_a_plan_is_stored_in_one_event(self):
         plan = self.d / "plan.md"
         plan.write_text("- a login form\n- a logout button\nThe API must refuse old tokens.\n")
@@ -309,6 +329,17 @@ class Need(Base):
         out = self.of("prove", "L1.1", TRUE) + self.of("resume")
         self.assertIn("[x] L1.1 a wooden bench", out)
         self.assertNotIn("sofa", out)
+
+    def test_only_requirements_can_be_dropped(self):
+        self.of("start", text="a\nb\n")
+        for line in ("L1", "L2"):
+            self.of("need", line, "one " + line, "two " + line)
+        for spec in ("L1.1,L2", "L1-L2.1", "L2"):
+            self.of("need", "--drop", spec, "why", rc=2)
+        self.of("prove", "L1-L2", TRUE)
+        self.of("close")
+        self.of("need", "--drop", "L1.1-L1.2", "gone")
+        self.assertNotIn("CLOSED", self.of("status").replace("NOT CLOSED", ""))
 
     def test_a_line_that_loses_its_requirements_is_open(self):
         self.of("start", text="context\nbuild the flat\n")

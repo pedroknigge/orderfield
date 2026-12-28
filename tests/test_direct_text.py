@@ -39,7 +39,7 @@ class Redact(unittest.TestCase):
         for text, secret in (("PASSWORD: correcthorse", "correct"), ("token: abcdefghijkl", "abcdef"), ("bearer abcdefghijkl", "abcdef"), ("secret = letters", "letters"),
                              ("passphrase: correct horse battery", "battery"), ("Authorization: ApiKey letters", "letters"), ("MASTER_KEY=abcdefghijk", "abcdef"),
                              ("password: p&sswordlong", "long"), ("password: abc,defghij", "defg"), ("Cookie: theme=dark; session=abcdefghijkl", "session"),
-                             ("password: 123-secretpass", "secret"), ("passwords: hunter swordfish", "hunter"), ("api_keys = correcthorse", "correct"),
+                             ("password: 123-secretpass", "secret"), ("'password' => 'letters',", "letters"), ("password := letters", "letters"), ("passwords: hunter swordfish", "hunter"), ("api_keys = correcthorse", "correct"),
                              ("DB_PASSWORDS: abc", "abc"), ('password: "hunter", "swordfish"', "fish"), ("password='don't tell anyone'", "tell"), ("password=007-bondx", "bond"), ("password: true love waits", "love"), ("password: null-terminated9", "term"),
                              ("API key: a1b2c3d4e5f6g7h8", "a1b2"), ("private key = abcdef", "abc"), ('{"password": "a\\"bcd"}', "bcd"), ("DB_PASSWORD=$ecret1", "ecret1"),
                              ("SECRET_KEY=/abc/def", "abc"), ('--password "two words" x', "words"), ("postgres://u:p/s@s@host/db", "p/s"), ('curl -u "me:pa ss" http://x', "ss"),
@@ -67,6 +67,7 @@ class Redact(unittest.TestCase):
                      "https://hooks.slack.com/services/T0/B0/" + k, "123456789:" + "aB3x-" * 7,
                      "https://api.telegram.org/bot123456789:" + "aB3x-" * 7 + "/getMe", "Cookie: lang=en; session=" + k, "curl -uadmin:" + k, "curl --user=admin:" + k,
                      "curl -s \\\n  -u admin:" + k, 'curl -d "{\\"password\\": \\"' + k + '\\"}"', "Authorization: ApiKey " + k, "headers['X-Api-Key'] = '" + k + "'",
+                     "'password' => '" + k + "',", "MASTER_KEY => " + k, ':api_key => "' + k + '"',
                      "-----BEGIN PGP PRIVATE KEY BLOCK-----\n" + k + "\n-----END PGP PRIVATE KEY BLOCK-----"):
             out = redact_text(text, personal=False)
             self.assertNotIn(k, out, text)

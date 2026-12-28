@@ -168,9 +168,20 @@ class Field:
                     out.append(e)
         return out
 
-    def moved(self, before: int, ids) -> set[int]:
-        """Which of `ids` the user changed after event number `before`."""
-        new = {i for e in self.events()[before:] for i in (*e.get("changes", []), *e.get("ends", []))}
+    def mark(self) -> tuple[float, int]:
+        """The request and its number of events now, for ended() and moved()."""
+        events = self.events()
+        return events[0]["t"] if events else 0, len(events)
+
+    def ended(self, before: tuple[float, int]) -> bool:
+        """After the mark, the user cancelled the request, or a new one took its place."""
+        return self.mark()[0] != before[0] or any(e["k"] == "closed" and "why" in e for e in self.events()[before[1]:])
+
+    def moved(self, before: tuple[float, int], ids) -> set[int]:
+        """Which of `ids` the user changed after the mark `before`."""
+        if self.ended(before):
+            return set(ids)
+        new = {i for e in self.events()[before[1]:] for i in (*e.get("changes", []), *e.get("ends", []))}
         return {i for i in ids if i in new or base(i) in new}
 
     def add(self, kind: str, **data) -> None:
@@ -186,8 +197,8 @@ class Field:
             f.flush()
             os.fsync(f.fileno())
 
-    def record(self, before: int, ids: list[int], **data) -> list[int]:
-        """Add a proof, but not for a line that the user changed after event number `before`. Returns those lines."""
+    def record(self, before: tuple[float, int], ids: list[int], **data) -> list[int]:
+        """Add a proof, but not for a line that the user changed after the mark `before`. Returns those lines."""
         with self.lock():
             late = self.moved(before, ids)
             if keep := [i for i in ids if i not in late]:
@@ -356,9 +367,11 @@ class Field:
         for i in titles.keys() & cases.keys():
             cases[titles[i]] = {**cases.pop(i), **cases.get(titles[i], {})}
         now = {}
-        for i, rows in have.items():
-            rows = rows + list(cases.get(i, {}).values())
+        for i in [*have, *(i for i in cases if i not in have)]:
+            rows = have.get(i, []) + list(cases.get(i, {}).values())
             bad = [e for e in rows if e["k"] == "proof" and not e.get("ok")]
+            if not bad and i not in have:  # a good case is no proof of the line
+                continue
             now[i] = {**(bad or rows)[0], "all": rows}
         return now, changed
 
@@ -371,7 +384,7 @@ class Field:
         for e in self.events():
             if e["k"] == "closed":
                 out = e
-            elif e["k"] in ("start", "amend", "split", "need", "plan", "gap") or e.get("loop") or e.get("ok") is False:
+            elif e["k"] in ("start", "amend", "split", "need", "plan", "gap", "drop", "unkeep") or e.get("loop") or e.get("ok") is False:
                 out = None
         return out
 
@@ -526,6 +539,8 @@ def blind(cmd: str) -> str:
             steps = steps[:-2]  # it gives the exit code of what comes before it
             continue
         if op.startswith("|") and op != "||" and word(last) in FILTER:
+            if word(last) == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)", last):  # it tests the order
+                return ""
             return "" if "pipefail" in cmd or word(last) in ("sed", "awk") and re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) else last
         if last in ("fi", "done"):  # with only messages in it, or with nothing true, its exit code is 0
             body, inside = [], False
@@ -538,9 +553,11 @@ def blind(cmd: str) -> str:
                     inside, x = True, x[m.end():]
                 elif re.match(r"(if|elif|for|while|until)\b", x):
                     inside = False
-                if inside and x and word(x) not in QUIET and x != "exit 0":
+                if inside and x and (word(x) not in AFTER or word(x) in ("sed", "awk") and "exit" in cmd) and x != "exit 0":
                     return ""
             return last
+        if re.match(r"wait\s+\S", last):  # it gives the exit code of that process
+            return ""
         can = re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) if word(last) in ("sed", "awk") else None
         if word(last) not in (AFTER if op in (";", "\n", "||") and not can else QUIET) and last != "exit 0":
             return ""
@@ -562,9 +579,13 @@ def lasting(cmd: str, f: Field) -> None:
         return
     root = f.root
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
-    made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\bmkdir\s+(?:-p\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
-    for word in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
-        if word in made:
+    made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
+    paths = r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+"
+    for step in re.split(r"[;&|\n]+", cmd):
+        if m := re.match(r"[\s({]*(?:(rm|mkdir|touch|tar)|cp|mv|ln|rsync|unzip|git\s+(?:clone|init|worktree)|\S*python\S*\s+-m\s+venv|uv\s+venv)\b", step):
+            made += re.findall(paths, step)[0 if m[1] else -1:]
+    for word in re.findall(paths, cmd):
+        if any(word == x or word.startswith(x.rstrip("/") + "/") for x in made):
             continue
         path = Path(word).resolve()
         used = path.is_file() or path.is_dir() and path not in tmp and re.search(rf"(?:\b(?:cd|pushd)|\s-C)\s+['\"]?{re.escape(word)}", cmd)
@@ -574,10 +595,20 @@ def lasting(cmd: str, f: Field) -> None:
 
 
 RUNNING: set[int] = set()  # the checks of this process
+STARTING: list[int] = []  # one for each check that starts now: its number is not known, so a signal waits in HITS
+HITS: list[int] = []
+
+
+def interrupt(*_) -> None:
+    """The handler of a signal. A check has its own process group, and it must end with `of`."""
+    if STARTING:
+        return HITS.append(1)
+    raise KeyboardInterrupt
 
 
 def abort() -> None:
     """End the checks that run in other threads."""
+    HITS.append(1)
     for pid in list(RUNNING) if os.name == "posix" else ():
         with contextlib.suppress(OSError):
             os.killpg(pid, signal.SIGKILL)
@@ -591,9 +622,17 @@ def shell(cmd: str, root: Path, started=lambda pid: None) -> tuple[bool, str]:
 def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda pid: None) -> tuple[int, str]:
     """(exit code, output). The output goes to a file: a pipe stays open while a background process has it."""
     with tempfile.TemporaryFile() as f:
-        p = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=os.name == "posix")
-        RUNNING.add(p.pid)
+        STARTING.append(1)
         try:
+            p = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=os.name == "posix")
+        except BaseException:
+            STARTING.pop()
+            raise
+        try:
+            RUNNING.add(p.pid)
+            STARTING.pop()
+            if HITS:
+                raise KeyboardInterrupt
             started(p.pid)
             code = p.wait(timeout=limit)
         except BaseException as e:
@@ -777,8 +816,8 @@ def start(o) -> None:
     private(home)
     f, sid = Field(home), session()[1]
     with f.lock():  # one lock for the number of the request and its first event
-        if f.events():
-            rows = Field.all(home)
+        rows = Field.all(home)
+        if any(x.events() for x in rows):
             mine = Field.select(home, sid)
             others = [x for x in rows if not x.closed()]
             same_text = next((x for x in others if next((e["text"] for e in x.events() if e["k"] == "start"), "") == text), None)
@@ -789,11 +828,11 @@ def start(o) -> None:
                 f = mine
             elif not others:
                 f = next(x for x in rows if x.closed())
-            elif o.new:
+            elif o.new and f.events():
                 n = max(x.n for x in rows) + 1
                 (home / "requests" / str(n)).mkdir(parents=True, exist_ok=True)
                 f = Field(home / "requests" / str(n), home.parent)
-            else:
+            elif not o.new:
                 raise Stop("another session has an open request here:\n" + "\n".join(x.title() for x in others)
                            + "\nTo continue it: of resume. For a different request at the same time: of start --new", 3)
         with f.lock() if f.n > 1 else contextlib.nullcontext():
@@ -862,7 +901,7 @@ def need(o) -> None:
         f.check()
         if o.drop:
             ids, have = f.pick(o.line), f.lines()
-            if any(i < PART for i in ids) or "." not in o.line or not texts[0]:
+            if not all(re.fullmatch(r"L?\d+\.\d+(-(L?\d+\.)?\d+)?", w, re.I) for w in re.split(r"[,\s]+", o.line) if w) or any(i < PART for i in ids) or not texts[0]:
                 raise Stop("give requirements and the reason: of need --drop L1.4,L1.6 'why'")
             for i in ids:
                 f.add("drop", id=i, text=have[i], why=" ".join(texts))
@@ -892,9 +931,11 @@ def bare_headings(text: list[str]) -> list[int]:
 def plan(o) -> None:
     """Each list item of a plan becomes a requirement, word for word. The other lines wait for an agent that reads them."""
     from direct.items import HEADING, blocks, items
-    f, files = Field.find(), []
+    f, files, given = Field.find(), [], {}
     for p in map(Path, o.files):
-        files += (sorted(x for x in p.rglob("*.md") if not {DIR, ".orderfield-loop"} & {*x.relative_to(p).parts}) or [p]) if p.is_dir() else [p]
+        found_ = sorted(x for x in p.rglob("*.md") if not {DIR, ".orderfield-loop"} & {*x.relative_to(p).parts}) if p.is_dir() else []
+        files += found_ or [p]
+        given.update(dict.fromkeys(found_ or [p], str(p)))
     if bad := [str(p) for p in files if not p.is_file()]:
         raise Stop(f"no such file, or a directory with no .md file: {', '.join(bad)}. Give the files of the plan")
     with f.lock():
@@ -904,7 +945,9 @@ def plan(o) -> None:
             data, rel = p.read_bytes(), os.path.relpath(p, f.root)
             body = data.decode("utf-8", "replace")
             name = rel.replace("\\", "/")
-            to = base(f.pick(o.line)[0]) if o.line else next((i for i, s in text.items() if p.name in s or str(o.files[0]) in s), min(text))
+            to = base(f.pick(o.line)[0]) if o.line else next(
+                (i for x, before in ((name, r"[\w./-]"), (given[p], r"[\w.-]"), (p.name, r"[\w.-]")) if x != "."
+                 for i, s in text.items() if re.search(rf"(?<!{before})(?:\./)?{re.escape(x)}(?![\w-]|\.\w)", s)), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
             store, known, plans = f.home / "sources" / {"chat.md": ".__chat.md"}.get(name, name.replace("/", "__")), Counter(), f.plans()
             for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
@@ -1014,13 +1057,13 @@ def changes(f: Field) -> None:
 
 def prove(o) -> None:
     f = Field.find().sound()
-    before = len(f.events())
+    before = f.mark()
     ids = f.pick(o.lines)
     lasting(o.command, f)
     ok, out = shell(o.command, f.root)
     late = f.record(before, ids, cmd=o.command, ok=ok)
     from direct import loop
-    if bad := loop.again(f, ids):
+    if bad := loop.again(f, [i for i in ids if i not in late]):
         ok, out = False, f"{out}\n{bad}"
     if not ok or o.verbose:
         print(out[-3000:])
@@ -1028,7 +1071,8 @@ def prove(o) -> None:
     table(f)
     print(f"{'proved' if ok else 'FAILED'} {spans(set(ids) - set(late))}   {status_line(f)}")
     if late:
-        raise Stop(f"{spans(late)} changed while the command ran, so it has no proof. Read it again", 1)
+        raise Stop("the request ended while the command ran, so nothing was stored" if f.ended(before) else
+                   f"{spans(late)} changed while the command ran, so it has no proof. Read it again", 1)
     raise SystemExit(0 if ok else 1)
 
 
@@ -1038,9 +1082,11 @@ def note(o) -> None:
         f.check()
         ids = f.pick(o.lines)
         why = " ".join(o.why.split())
+        if not why and not o.out:
+            raise Stop("give the reason: of note LINES 'why'")
         seen = {}
         for p in o.evidence or []:
-            path = Path(p).resolve() if Path(p).is_file() else f.root / p
+            path = Path(os.path.abspath(p)) if Path(p).is_file() else f.root / p  # not the target of a link: it can change
             if not path.is_file():
                 raise Stop(f"--evidence {p}: no such file")
             seen[os.path.relpath(path, f.root)] = digest(path.read_bytes())
@@ -1073,7 +1119,7 @@ def close(o) -> None:
             f.add("closed", why=why)
         tell_host(f)
         return show(f)
-    before = len(f.events())
+    before = f.mark()
     code, now, _ = view(f.frozen(), strict=True)
     bad = [i for i, v in code.items() if v not in ("ok", "note")]
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:
@@ -1097,6 +1143,8 @@ def close(o) -> None:
                             bad.append(i)
                 print(f"fails now: {cmd}\n{out[-1500:]}")
     with f.lock():  # the user can add a line while the proofs run
+        if f.ended(before):
+            raise Stop("the request ended while its proofs ran, so nothing was stored", 1)
         looked = {i: now[i] for i, v in code.items() if v == "note"}
         code, now, _ = view(f.frozen(), strict=True)  # a proof can write the file that a note names; the note was good when the proofs began
         bad += [i for i, v in code.items() if v not in ("ok", "note") and not (v == "open" and i in looked and now.get(i) == looked[i])]
@@ -1223,10 +1271,7 @@ def main(argv=None) -> None:
     if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook"):
         raise Stop(f"{child} is a child, and only the leader changes the field or posts. Put it in your report")
 
-    def interrupt(*_) -> None:  # so that a check, which has its own process group, ends with `of`
-        raise KeyboardInterrupt
-
-    for s in (getattr(signal, x) for x in ("SIGTERM", "SIGHUP") if hasattr(signal, x)):
+    for s in (getattr(signal, x) for x in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, x)):
         if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps its meaning
             signal.signal(s, interrupt)
     try:

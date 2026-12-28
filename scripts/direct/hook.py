@@ -54,7 +54,9 @@ def hook(o) -> None:
 
 
 def tell(event: str, home: of.Path, data: dict) -> None:
-    f = of.Field.select(home, data.get("session_id") or "")
+    sid = data.get("session_id") or ""
+    mine = [(e["t"], x.n, x) for x in of.Field.all(home) if sid and not x.closed() for e in x.events() if e.get("sid") == sid]
+    f = max(mine)[2] if mine else of.Field.select(home, sid)  # the last request of the session can be closed, and an earlier one open
     if not f:
         if event == "start":
             print("More than one Orderfield request is open here. Ask the user which one, then `of resume N`:\n"
@@ -72,7 +74,6 @@ def tell(event: str, home: of.Path, data: dict) -> None:
         body = "\n".join(f"{of.label(i)} {s}" for i, s in f.lines().items() if i in todo)
         print((head + body)[:LIMIT] or head)
     elif not data.get("stop_hook_active"):
-        sid = data.get("session_id")
         mine = sid and any(e.get("sid") == sid for e in events)
         told = todo and all(code[i] == "gap" for i in todo)  # a stored gap: the session told the reason
         if mine and not told and not any(c["state"] == "running" for c in f.children()):

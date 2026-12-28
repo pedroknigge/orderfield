@@ -156,7 +156,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
     teams = {f"p{n}-r{k}": g for k, g in enumerate(groups(f, ids), 1)}
     print(f"pass {n}: {len(teams)} reviewers for {of.spans(ids)}", flush=True)
     extra = [x for k in ("harness", "model", "effort") if (v := getattr(o, k)) for x in ({"harness": "--with"}.get(k, f"--{k}"), v)]
-    procs, before = {}, len(f.events())
+    procs, before = {}, f.mark()
     try:
         for name, g in teams.items():
             d = f"{place}/{name}"
@@ -213,6 +213,8 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
     clean = [i for name, g in teams.items() if codes[name] == 0 for i in g if i not in broken and (
         (name, i) in tested or re.search(rf"^\W*{re.escape(of.label(i))}\W+not testable", reports.get(name, ""), re.M | re.I))]
     with f.lock():
+        if f.ended(before):
+            raise of.Stop("the request ended during the pass, so nothing was stored", 1)
         moved = f.moved(before, ids)  # the reviewers did not read the new words of the user
         clean, defects = [i for i in clean if i not in moved], [r for r in defects if r[1][0] not in moved]
         for _, (i, rule, why), _, case, text, _ in defects:

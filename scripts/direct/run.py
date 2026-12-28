@@ -206,7 +206,7 @@ def run(o) -> None:
     if os.environ.get("CODEX_SANDBOX"):
         raise of.Stop("this shell is in the Codex sandbox, where a child has no network. Spawn a native sub-agent for "
                       "the slice and prove its lines yourself, or run this command with escalation")
-    before = len(f.events())
+    before = f.mark()
     ids = f.pick(o.lines)
     of.lasting(o.check, f)
     name = o.harness or detect()
@@ -244,7 +244,7 @@ def run(o) -> None:
     def interrupt(*_) -> None:
         hits.append(1)
         if not hold[0]:
-            raise KeyboardInterrupt
+            of.interrupt()
 
     def release() -> None:
         hold[0] = False
@@ -336,7 +336,7 @@ def run(o) -> None:
                 was, cpu = cpu, tree(known)
                 used += sum(max(0, t - was.get(a, 0)) for a, t in cpu.items())  # not a sum of all: processes end
                 if now - busy >= min(BUSY_S, limit / 2):
-                    if used >= (now - busy) * 0.05:
+                    if used >= (now - busy) * 0.05 and state != "reported":  # a server that stays is not the work of the child
                         c["seen"] = now
                     used, busy = 0.0, now
                 save(path, c)
