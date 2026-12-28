@@ -29,6 +29,7 @@ One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, an
 - **Security:** the field has mode 0700, also if an earlier version made it. [SECURITY.md](SECURITY.md) says what is read and stored.
 - **Install:** `install.sh` in an installed copy deleted that copy. `--link` deleted the generic copy if the directory of an agent was a link to it. `--uninstall` left links that point to nothing, and removed another skill with the name `of`.
 - **Not here any more, or with another name:** the table below has each command and setting of 1.x.
+- **Windows:** `of amend` failed, because Windows does not replace a read-only file. There `ORDER.md` is not read-only now.
 - **Not proven:** the engine was not run on Windows by a person. The loop ran to its end on two projects.
 - **Proof:** `tests/test_direct_*.py`, `tests/test_packaging.py`.
 

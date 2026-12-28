@@ -100,6 +100,15 @@ def seconds(t: str) -> float:
     return out + int(day or 0) * 86400
 
 
+def ticks(pid: int, t: float) -> float:
+    """The CPU time of a process on Linux, where ps cuts it to full seconds: a short process has 0 there."""
+    try:
+        rest = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
+        return (int(rest[11]) + int(rest[12])) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return t
+
+
 def tree(known: dict[int, str]) -> dict[int, float]:
     """The processes of a child that live now, with their CPU time. `known` is {process: start time}, and this updates it.
 
@@ -125,7 +134,7 @@ def tree(known: dict[int, str]) -> dict[int, float]:
     for a in [a for a in known if a not in live and a not in groups]:
         del known[a]
     known.update({a: born[a] for a in family})
-    return {a: t for a, _, _, t, _ in rows if a in live}
+    return {a: ticks(a, t) for a, _, _, t, _ in rows if a in live}
 
 
 def group(a: int, sig: int) -> bool:

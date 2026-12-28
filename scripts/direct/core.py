@@ -214,7 +214,13 @@ class Field:
         tmp.write_text(text, encoding="utf-8")
         # The hash goes first: a cut between the two steps is finished by check().
         self.add(kind, sha=digest(tmp.read_bytes()), text=text, **data)
-        os.chmod(tmp, 0o444)
+        self.put(tmp)
+
+    def put(self, tmp: Path) -> None:
+        if os.name == "posix":
+            os.chmod(tmp, 0o444)
+        elif self.order.exists():  # Windows does not replace a file that is read-only, and 1.15 made it so
+            os.chmod(self.order, 0o666)
         os.replace(tmp, self.order)
 
     def sound(self) -> "Field":
@@ -229,8 +235,7 @@ class Field:
         if last and (not self.order.exists() or digest(self.order.read_bytes()) != last["sha"]):
             tmp = self.home / f"ORDER.{os.getpid()}.tmp"
             tmp.write_text(last["text"], encoding="utf-8")
-            os.chmod(tmp, 0o444)
-            os.replace(tmp, self.order)
+            self.put(tmp)
             print("of: ORDER.md was changed outside `of amend`; restored", file=sys.stderr)
 
     def parts(self) -> dict[int, list[dict]]:
