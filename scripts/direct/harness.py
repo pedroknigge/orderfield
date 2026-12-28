@@ -66,7 +66,8 @@ class Claude(Harness):
     drop_env = ("CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SESSION_ID")
 
     def argv(self, exe, o, root, text):
-        edit = ["Edit(./**)" if x == "." else f"Edit(./{x}{'/**' if (Path(root) / x).is_dir() or not Path(x).suffix else ''})" for x in o.files]
+        name = lambda x: re.sub(r"([\\\[\]*?!])", r"\\\1", x)  # noqa: E731  # app/[id]/page.tsx is a name, not a pattern
+        edit = ["Edit(./**)" if x == "." else f"Edit(./{name(x)}{'/**' if (Path(root) / x).is_dir() or not Path(x).suffix else ''})" for x in o.files]
         rules = {"permissions": {"allow": ["Read(./**)", *edit, f"Bash({o.command})"], "deny": ["Edit(./.orderfield/**)"]}}
         a = [exe, "-p", "--restricted", "--tools", "Bash,Read,Edit,Write,Grep,Glob", "--strict-mcp-config", "--permission-mode", "dontAsk",
              "--permission-prompts", "none", "--settings", json.dumps(rules), "--no-session-persistence",

@@ -51,6 +51,10 @@ class Readers(unittest.TestCase):
         out = HARNESS["agy"].read('{"event":"result","result":{"status":"SUCCESS","response":""}}')
         self.assertTrue(out["error"])
 
+    def test_a_file_name_is_not_a_pattern(self):
+        a = HARNESS["claude"].argv("x", SimpleNamespace(files=["app/[id]/page.tsx"], command="true", model="m", effort="low"), Path("."), "t")
+        self.assertIn("Edit(./app/\\[id\\]/page.tsx)", json.loads(a[a.index("--settings") + 1])["permissions"]["allow"])
+
     def test_no_child_gets_a_bypass_flag(self):
         o = SimpleNamespace(files=["a.py"], command="true", model="m", effort="low")
         for name, h in HARNESS.items():

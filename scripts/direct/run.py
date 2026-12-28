@@ -187,6 +187,8 @@ def run(o) -> None:
     o.files = [os.path.normpath(x.strip()) for x in o.files if x.strip()]
     if not o.files:
         raise of.Stop("--files names no file")
+    # A file behind a link has two names. The harness and the other children can use each of them.
+    o.files = list(dict.fromkeys(o.files + [os.path.relpath(os.path.realpath(f.root / x), os.path.realpath(f.root)) for x in o.files]))
     for x in o.files:
         if os.path.isabs(x) or x.startswith("..") or x.split(os.sep)[0] == of.DIR:
             raise of.Stop(f"--files {x} is outside the project")

@@ -353,6 +353,18 @@ sleep 20
         for files in ("x.py, a.py", ".", "./a.py"):
             self.assertIn("collides", self.child(name="b", lines="L3", files=files)[1])
 
+    def test_a_link_is_the_same_file(self):
+        (self.d / "lib").mkdir()
+        (self.d / "short").symlink_to("lib")
+        (self.d / "away").symlink_to("/")
+        self.assertIn("outside the project", self.child(files="away/x")[1])
+        p = self.child(files="lib/x.py", mode="slow", wait=False)
+        self.assertIn("collides", self.child(name="b", lines="L3", files="short/x.py")[1])
+        p.terminate()
+        p.wait()
+        self.child(files="short/x.py")
+        self.assertIn("lib/x.py", (self.d / "prompt.txt").read_text())  # the harness looks at the real name too
+
     def test_line_changed_while_the_child_works_stays_open(self):
         p = self.child(mode="slow", wait=False)
         self.of("amend", "--changes", "L2", text="a is different\n")

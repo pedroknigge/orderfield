@@ -89,8 +89,10 @@ class Field:
     def select(home: Path, sid: str) -> "Field | None":
         """The request of this session, else the only open one. None: the user must select."""
         rows = Field.all(home)
-        if hit := [f for f in rows if str(f.n) == os.environ.get("OF_REQUEST")]:
-            return hit[0]
+        if n := os.environ.get("OF_REQUEST"):
+            if hit := [f for f in rows if str(f.n) == n]:
+                return hit[0]
+            raise Stop(f"OF_REQUEST={n}, but no request {n} is here:\n" + "\n".join(x.title() for x in rows), 3)
         mine = [(e["t"], f.n, f) for f in rows for e in f.events() if sid and e.get("sid") == sid]
         if mine:
             return max(mine, key=lambda x: x[:2])[2]
@@ -445,6 +447,7 @@ def spans(ids) -> str:
 
 FILTER = {"tail", "head", "cat", "tee", "less", "more", "sort", "uniq", "wc", "nl", "tr", "cut", "column", "fold", "rev", "sed", "awk"}
 QUIET = {"true", ":", "echo", "printf"}  # these do not fail
+AFTER = QUIET | FILTER | set("rm rmdir mkdir touch cp mv ls cd pwd popd date sleep kill export unset wait".split())  # after `;` or `||`, no test
 
 
 def word(step: str) -> str:
@@ -483,7 +486,8 @@ def blind(cmd: str) -> str:
                 if inside and x and word(x) not in QUIET and x != "exit 0":
                     return ""
             return last
-        if word(last) not in QUIET and last != "exit 0":
+        can = re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) if word(last) in ("sed", "awk") else None
+        if word(last) not in (AFTER if op in (";", "\n", "||") and not can else QUIET) and last != "exit 0":
             return ""
         if op != "&&":  # `test && echo ok` has the exit code of the test
             before = "".join(steps[:-1])  # `grep x f && exit 1; exit 0` can fail
@@ -493,6 +497,8 @@ def blind(cmd: str) -> str:
 
 def lasting(cmd: str, root: Path) -> None:
     """Refuse a command that cannot fail, or that cannot run again at close, perhaps on another day and by another agent."""
+    if not re.sub(r"(?m)(^|\s)#.*$", "", cmd).strip():
+        raise Stop("this command is empty, so it proves nothing")
     if hides := blind(cmd):
         raise Stop(f"the exit code of this command is that of `{hides}`, so it cannot fail, and it proves nothing. "
                    "The test itself must be the last command; `of` prints only the end of the output")

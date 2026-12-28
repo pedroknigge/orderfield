@@ -384,6 +384,7 @@ class Sessions(Base):
         self.go("s1", "close", "--abandon", "stop")
         self.assertIn("OF_REQUEST=N of amend", self.go("", "amend", text="oak\n", rc=3, GROK_AGENT="1"))
         self.assertIn("oak", self.go("", "amend", text="oak\n", GROK_AGENT="1", OF_REQUEST="1"))
+        self.assertIn("no request 22", self.go("s1", "amend", text="ash\n", rc=3, OF_REQUEST="22"))
 
     def test_the_done_requests_are_in_one_place(self):
         self.go("s1", "start", text="first\n")

@@ -404,9 +404,12 @@ class Core(Base):
                     "make test | tail -5 2>&1", "make test || true;", 'make test; echo "exit $?"', "make test || echo FAILED", "make test || exit 0",
                     "make test | sort", "(make test | tail -5)", "make test\necho done", "make test | sed -n '$p'", "make test | awk '{print}'",
                     "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
-                    "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok"):
+                    "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok",
+                    "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
-        for good in ("echo a | grep a", "set -o pipefail; echo a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md"):
+        for bad in ("", "  ", "# make test"):
+            self.assertIn("empty", self.of("prove", "L1", bad, rc=2), bad)
+        for good in ("echo a | grep a", "set -o pipefail; echo a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md", "test -d . && rm -f log", "test -d .; r=$?; rm -f log; exit $r"):
             self.of("prove", "L1", good, rc=None)
         self.assertNotIn("cannot fail", self.of("prove", "L1", "echo a | grep a"))
 
