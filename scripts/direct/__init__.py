@@ -9,7 +9,7 @@ HOME = ".orderfield"
 def homes(cwd: Path):
     """Each .orderfield from here up to the root of the repository."""
     for d in (cwd, *cwd.parents):
-        if (d / f"{HOME}.new/1x").is_dir() and not (d / HOME).exists():  # a cut between the two renames of --migrate
+        if any((d / f"{HOME}.new").glob("1x*")) and not (d / HOME).exists():  # a cut between the two renames of --migrate
             os.rename(d / f"{HOME}.new", d / HOME)
         if (d / HOME).is_dir():
             yield d / HOME

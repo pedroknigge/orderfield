@@ -34,7 +34,7 @@ if mode == "busy":  # silent, but at work
 if mode == "short":  # many processes, one after the other
     import subprocess
     t = time.time()
-    while time.time() - t < 12: subprocess.run([sys.executable, "-c", "import time; t = time.process_time()\\nwhile time.process_time() - t < 1: pass"])
+    while time.time() - t < 12: subprocess.run([sys.executable, "-c", "import time; t = time.process_time()\\nwhile time.process_time() - t < .6: pass\\ntime.sleep(2.3)"])  # a look comes each 2 s, so it sees each one after its work
 if mode == "pipe":  # the tool is in its own group, and the harness ends on its closed pipe
     import subprocess
     open("kid", "w").write(str(subprocess.Popen(["sleep", "40"], stdout=subprocess.DEVNULL, start_new_session=True).pid))
@@ -235,6 +235,15 @@ sleep 20
         self.assertIn("HUNG", self.child("--quiet-limit", "1", mode="late")[1])
         self.assertEqual(self.child("--quiet-limit", "0", mode="late")[0], 0)
 
+    def test_the_limit_of_children_counts_all_requests(self):
+        env = {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "OF_HARNESS": "claude", "OF_MAX_CHILDREN": "1"}
+        self.child(mode="slow", wait=False)
+        self.of("new", text="other\n")
+        p = subprocess.Popen([sys.executable, OF, "run", "b", "L1", "x", "--files", "b.py", "--check", TRUE], cwd=self.d,
+                             env={**env, "OF_REQUEST": "2"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+        self.assertIn("waits for a free place", p.stdout.readline())
+
     def test_files_must_be_in_the_project(self):
         for bad in ("../x", "/etc", ".orderfield/ORDER.md"):
             self.assertEqual(self.child(files=bad)[0], 2)
@@ -260,7 +269,7 @@ sleep 20
             self.assertTrue(self.kid_is_gone(), sig)
 
     def test_many_short_processes_are_work(self):
-        rc, out = self.child("--quiet-limit", "8", mode="short")  # two looks or more in each window, also on a slow computer
+        rc, out = self.child("--quiet-limit", "6", mode="short")
         self.assertEqual(rc, 0, out)
 
     def test_a_tool_that_lives_longer_than_its_harness_is_found(self):

@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve()
 VERSION = (HERE.parents[2] / "VERSION").read_text(encoding="utf-8").strip()
 ENTRY = str(HERE.parents[1] / "of.py")
 DIR = ".orderfield"
-OWN = (DIR, ".orderfield-loop", ".git", ".agents", ".claude", ".codex", ".grok", ".gemini", ".opencode")
+OWN = (f"{DIR}/", ".orderfield-loop/")
 MARK = {"open": "[ ]", "ok": "[x]", "fail": "[!]", "note": "[n]", "gap": "[-]", "run": "[>]"}
 CHECK_TIMEOUT_S = 900
 LONG, FIRST = 60, 40  # above LONG requirements, a listing has only the FIRST open ones; the context of an agent is small
@@ -608,7 +608,8 @@ def table(f: Field) -> None:
     os.replace(tmp, f.home / "REQUIREMENTS.md")
 
 
-def show(f: Field) -> None:
+def show(f: Field, more=lambda f: None) -> None:
+    """The state. `more` prints what only `of resume` tells. The next step is always the last line."""
     f = f.frozen()
     code, now, changed = view(f)
     table(f)
@@ -650,6 +651,9 @@ def show(f: Field) -> None:
         print("\n".join(f"- {e['text']}" + (f"  [from: {e['from']}]" if e["from"] else "") for e in facts))
     for x in Field.all(f.root / DIR):
         if x.n != f.n and x.events() and not x.closed():
+            if (sid := session()[1]) and any(e.get("sid") == sid for e in x.events()):
+                print(f"also open here, from this session: {x.title()}. To continue it: of resume {x.n}")
+                continue
             print(f"also open here, for another session: {x.title()}. Do not work on it. Its children write: "
                   + (", ".join(p for c in x.children() if c["state"] == "running" for p in c["files"]) or "nothing now"))
     plans = [] if end else f.plans()
@@ -659,6 +663,7 @@ def show(f: Field) -> None:
     for e in [e for e, _, moved in plans if moved]:
         print(f"plan   {e['path']} changed after it was stored. next: of plan {e['path']}")
     talk = f.home / "sources/chat.md"
+    more(f)
     if end:
         print(f"next   {CLOSED_HINT}")
     elif unread:
@@ -830,7 +835,7 @@ def plan(o) -> None:
             name = rel.replace("\\", "/")
             to = base(f.pick(o.line)[0]) if o.line else next((i for i, s in text.items() if p.name in s or str(o.files[0]) in s), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
-            store, known, plans = f.home / "sources" / name.replace("/", "__"), Counter(), f.plans()
+            store, known, plans = f.home / "sources" / {"chat.md": ".__chat.md"}.get(name, name.replace("/", "__")), Counter(), f.plans()
             for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
                 if e["name"] == name:
                     was = store.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -903,18 +908,35 @@ def resume(o) -> None:
         f = f.frozen()
         (code, now, changed), left, end = view(f), f.excepts(), f.end()
         return print(json.dumps({"root": str(f.root), "closed": bool(end), "abandoned": (end or {}).get("why"), "lines": [
-            {"id": i, "name": label(i), "text": s, "state": code[i], "changed_by": changed.get(base(i)), "stays_out": left.get(i, [])} for i, s in f.lines().items()],
+            {"id": i, "name": label(i), "text": s, "state": code[i], "changed_by": changed.get(base(i)), "stays_out": left.get(i, []),
+             "proof": now.get(i, {}).get("cmd"), "evidence": list(now.get(i, {}).get("seen", {}))} for i, s in f.lines().items()],
             "open": [i for i, v in code.items() if v not in ("ok", "note") and not end], "children": f.children()}, ensure_ascii=False))
-    show(f)
+    show(f, found if o.verb == "resume" else changes)
+
+
+def found(f: Field) -> None:
+    """For the agent that continues: the proofs, the files that have no commit, and the earlier sessions."""
+    code, now, _ = view(f)
+    seen: dict[str, list[int]] = {}
+    for i in code:
+        for how in dict.fromkeys(e["cmd"] if "cmd" in e else ", ".join(e["seen"]) for e in now.get(i, {}).get("all", []) if "case" not in e and ("cmd" in e or e.get("seen"))):
+            seen.setdefault(how, []).append(i)
+    if seen:
+        rows = [f"  {spans(ids)}: {how[:200]}{'…' * (len(how) > 200)}" for how, ids in seen.items()]
+        print("proofs and evidence:\n" + "\n".join(rows[:FIRST]) + (f"\n  … {len(rows) - FIRST} more in REQUIREMENTS.md" if len(rows) > FIRST else ""))
+    changes(f)
+    if not f.closed():
+        from direct import trail
+        trail.tell(f)
+
+
+def changes(f: Field) -> None:
     out = ""
     with contextlib.suppress(OSError):  # no git
         out = subprocess.run(["git", "status", "--short", "-uall"], cwd=f.root, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
     files = [x for x in out.splitlines() if not x[3:].strip('"').startswith(OWN)]
     if files:
-        print("\nuncommitted files:\n" + "\n".join(files[:60]) + (f"\n… {len(files) - 60} more" if len(files) > 60 else ""))
-    if o.verb == "resume" and not f.closed():
-        from direct import trail
-        trail.tell(f)
+        print("uncommitted files:\n" + "\n".join(files[:60]) + (f"\n… {len(files) - 60} more" if len(files) > 60 else ""))
 
 
 def prove(o) -> None:

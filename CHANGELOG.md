@@ -20,6 +20,8 @@ One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, an
 - **Children:** `--quiet-limit 0` never stops a silent child. A silent child that uses the processor is not stopped, and a sleep of the machine does not count. During its check a child keeps its files. `of` tells what a child wrote outside its files, and if it changed nothing. A background process of a check does not hold `of` for 15 minutes, and no process in the group of a check stays. If a launcher dies, `of stop` also ends its tools and its check, and `of close` refuses while they work.
 - **Plans:** a changed plan is read again only where it changed. A heading with no text below it is named. Two plans with the same name do not hide each other. The same item in two plans is work for each one. A directory with no `.md` file is refused. An item with fewer than 8 characters ("Login") is a requirement too.
 - **Earlier sessions:** the talk before the request also works in agy. Words from another project with a similar path stay out. A record that cannot be read does not stop `of`. More forms of secrets are removed from the copies, and e-mail addresses or numbers in a request stay.
+- **Resume:** `of resume` prints the command or the file that proves each line, also if it fails now. The last line is always the next step. It names another open request of the same session, and each file with no commit.
+- **Limit of children:** it counts the children of all requests in the project.
 - **Speed:** the processor time went from 429 to 244 ms for `of start`, and from 313 to 162 ms for `of resume`, on the machine of the author.
 - **Hooks:** no message at the end of each turn after a stored gap. A damaged field does not stop a session.
 - **Requests at the same time:** many sessions can use `of new` in the same moment. A correction goes to the request that `of resume N` selected, also if it is closed. All closed requests go to `.orderfield/done/`.
@@ -36,9 +38,16 @@ One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, an
 |---|---|
 | `init`, `spec`, `patch` | `of start`, `of need`, `of plan`, `of amend`, `of keep` |
 | `new`, `fields`, `--field`, `OF_FIELD`, `OF_SESSION_ID`, `OF_ORIGIN` | `of new`, `of resume N`, `OF_REQUEST`. A field inside another one (`--parent`) is gone |
-| `spawn`, `stop`, `progress`, `pulse`, `wave` | `of run`, `of stop`, `of watch`. The limit in time (`--timeout`) is gone |
+| `spawn`, `stop`, `progress`, `pulse`, `wave` | `of run`, `of stop`, `of watch`. The limit in time (`--timeout`) is gone. A second try is a new child: it does not continue the session of the first one, and it finds the files on the disk |
 | `--hang-seconds`, `OF_HANG_SECONDS` (0 = never), `OF_PROGRESS_SECONDS` | `of run --quiet-limit S` for each child: 900 s, before 1800 s; 0 = never. The line "working" comes each 15 s |
-| `--verify-cmd` | `of run --check`. It is necessary for each child |
+| `pack --verify-cmd`, `--verify-timeout` | `of run --check`. It is necessary for each child, and it can take 900 s |
+| `pack --requires-tool`, `--seconds`, `--allow-nested`, `collect --revert-out-of-scope` | Gone. A child cannot start children. `of run` names each file that a child wrote outside its files |
+| `patch --backlog-add`, `--notes`, `--constraints-add`, `init --cite` | `of keep` for a decision or a step, `of plan` for a document |
+| `patch --harness`, `--model` (for all children) | A child gets the harness and the model of your session. `of run --with`, `--model` and `--effort` change them for one child |
+| `--model-tier`, `--model-hints`, `--multi-model`, `--agent-band`, `models --refresh-prices` | Gone. `of team --all` shows the models and the quota, with no prices |
+| `spec --revise`, `--supersede`, `--failed` | `of amend --changes`, `of need --drop`, `of note --gap` |
+| `spec --non-binding`, `--both-sides`, `--surface` | Gone. Each requirement needs a proof or a note. Store two sides as two requirements |
+| `close --abandoned` | `of close --abandon 'why'` |
 | The question about a new version one time each day, `OF_NO_UPDATE_CHECK` | Gone. `of` never looks for a new version. The README has the command |
 | `phase`, `pack`, `unpack`, `render`, `collect`, `integrate`, `next-wave`, roles | Gone, with no replacement. One request, and one child for each part |
 | Roles `verifier` and `adversary`, consent for them | `of loop` |
@@ -49,8 +58,9 @@ One engine. The 1.x kernel (waves, packets, residuals, `ORDER.json`) is gone, an
 | `worktree` | Gone. Children work in one directory, on different files. Use `git worktree` yourself |
 | `detect`, `models`, `doctor`, `OF_ADAPTER` | `of team --all`, `of --version`, `OF_HARNESS`. The repair of a field is not necessary: the log is the source |
 | `retain`, `gc`, `OF_GC_BUDGET`, `OF_NO_GC_AUTO` | Gone. You can delete `.orderfield/done`, `.orderfield/trail` and `.orderfield/1x` |
-| `validate`, `eval`, JSON schemas, the signature of the files (WAL, HMAC, `OF_LEADER_TOKEN`, `OF_FIELD_STRICT`) | Gone. `log.jsonl` is one file that is only added to, with no signature |
+| `validate`, `eval`, JSON schemas, the signature of the files (WAL, HMAC, `OF_LEADER_TOKEN`, `OF_FIELD_STRICT`, `OF_WAL_ADOPT_LIVE`) | Gone. `log.jsonl` is one file that is only added to, with no signature |
 | `migrate` | `of start --migrate` |
+| `OF_FIELD_LOCK_WAIT_SECONDS` | Gone. A command waits until the other one releases the lock |
 | `issue` | `of issue` |
 | `--json` and `OF_JSON` (events), `OF_NOTIFY_CMD` (your command after a child or a close), the dashboard | Gone. `of resume --json` and `of status --json` give the state. A harness hook can call your command |
 | `OF_TRUST`, `OF_SPAWN_ENV`, `OF_SPAWN_MCP`, `OF_SPAWN_FREE_MODELS`, `--dry-run` | Gone. The permissions of a child are fixed. A child has your environment, and Grok and agy load your MCP servers. OpenCode uses a free model only if you name it |

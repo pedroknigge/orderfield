@@ -17,7 +17,7 @@
 | `trail/` | Copies of the records of earlier sessions | `of resume` |
 | `requests/N/` | Another request that is open at the same time | `of new` |
 | `done/N/` | Closed requests | `of start` |
-| `1x/` | The records of a migrated field from version 1 | `of start --migrate` |
+| `1x/`, `1x-2/` | The records of a migrated field from version 1. Each migration has its own directory | `of start --migrate` |
 
 ## Modules in `scripts/direct/`
 
@@ -26,7 +26,7 @@
 | `core.py` | Field, events, verbs, close, command line |
 | `run.py` | One child: start, watch, stop, check |
 | `harness.py` | The arguments, permissions and output format of each agent CLI |
-| `team.py` | Models, quota, and how many children the memory allows |
+| `team.py` | Models, quota, and how many children the memory allows for one project |
 | `loop.py` | Reviewers and their cases |
 | `trail.py` | Reads the session records of each harness |
 | `redact.py` | Removes known forms of secrets from a copy |

@@ -159,6 +159,15 @@ class Need(Base):
         self.of("loop", "--off", "no loop")
         self.assertIn("ABANDONED", self.of("resume"))
 
+    def test_a_plan_with_the_name_chat_does_not_replace_the_talk(self):
+        self.of("start", text="do chat.md\n")
+        talk = self.d / ".orderfield/sources/chat.md"
+        talk.parent.mkdir(exist_ok=True)
+        talk.write_text("the talk")
+        (self.d / "chat.md").write_text("- the menu has espresso\n")
+        self.of("plan", "chat.md")
+        self.assertEqual(talk.read_text(), "the talk")
+
     def test_a_short_item_of_a_plan_is_a_requirement(self):
         self.of("start", text="do plan.md\n")
         (self.d / "plan.md").write_text("- Login\n- 2 doors\n- **\n")
@@ -340,6 +349,12 @@ class Sessions(Base):
         self.go("s3", "amend", text="a correction\n")  # to the request that the session selected, not to the open one
         self.assertIn("a correction", self.go("s3", "status"))
         self.assertNotIn("a correction", self.go("s1", "status").split("also open")[0])
+
+    def test_a_session_knows_its_own_other_request(self):
+        self.go("s1", "start", text="first\n")
+        self.go("s1", "new", text="second\n")
+        self.go("s1", "close", "--abandon", "stop")
+        self.assertIn("from this session: request 1: first. To continue it: of resume 1", self.go("s1", "resume"))
 
     def test_the_done_requests_are_in_one_place(self):
         self.go("s1", "start", text="first\n")

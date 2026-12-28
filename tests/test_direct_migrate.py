@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +61,17 @@ class Migrate(Base):
         self.old(mission="old copy")
         self.old(".orderfield/fields/ord_1", "the field", spec_closed=True)
         self.of("start", text="new\n")
+
+    def test_a_second_migration_keeps_the_records_of_the_first(self):
+        self.old()
+        self.of("start", "--migrate")
+        self.assertIn("total in cents", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
+        home = self.old(".orderfield/fields/ord_2", "second")
+        (home / "SPEC.md").write_text("other words\n")
+        self.of("start", "--migrate")
+        for n, words in (("1", "the words of the user\n"), ("2", "other words\n")):
+            path = re.search(r"complete text is (\S+),", self.of("resume", n))[1]
+            self.assertEqual((self.d / path).read_text(), words)
 
     def test_a_closed_field_in_a_package_does_not_hide_the_request_of_the_project(self):
         self.of("start", text="translate the page\n")

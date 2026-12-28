@@ -12,6 +12,8 @@ from pathlib import Path
 OF = str(Path(__file__).resolve().parents[1] / "scripts/of.py")
 TRUE, FALSE = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "raise SystemExit(1)"'
 
+for k in [k for k in os.environ if k.startswith("OF_")]:  # the suite can be the check of a child
+    del os.environ[k]
 SESSION = {k: os.environ.get(k) for k in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID")}
 
 
@@ -294,6 +296,19 @@ class Core(Base):
         self.of("close")
         self.of("start", text="c\n")
         self.assertEqual((self.d / ".orderfield/done/2/ORDER.md").read_text(), "b\n")
+
+    def test_resume_prints_the_proofs_and_the_files_and_ends_with_the_next_step(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        (self.d / ".github").mkdir()
+        for p in (".github/ci.yml", ".gitignore", "logo.txt"):
+            (self.d / p).write_text("x\n")
+        self.of("start", text="a\nb\nc\nd\n")
+        self.of("prove", "L1-L2", "test -f logo.txt")
+        self.of("note", "L3", "round", "--evidence", "logo.txt")
+        out = self.of("resume")
+        for row in ("  L1-L2: test -f logo.txt", "  L3: logo.txt", "?? .github/ci.yml", "?? .gitignore"):
+            self.assertIn(row, out.splitlines())
+        self.assertTrue(out.splitlines()[-1].startswith("next "), out)
 
     def test_a_correction_after_close_keeps_the_request(self):
         self.of("start", text="a\n")

@@ -14,7 +14,7 @@ from calendar import timegm
 from pathlib import Path
 
 from direct import has_direct, homes, open_1x
-from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy
+from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy, table
 
 OWN = re.compile(r"(plan_source |plan_ingress |slaves do not |one phase at a time|keep .* coverage honest$)")  # the kernel wrote these
 PHASE = re.compile(r"\[?(explore|cut|build|verify|deliver)(?:\]|\s*:)", re.I)
@@ -109,7 +109,7 @@ def build(f: Field, old: Path, kept: str) -> str:
         if verified(r, left):
             f.add("note", lines=[PART + n], why=f"verified in the 1.x field: {r.get('proof_cite') or r.get('id')}")
     f.add("keep", text=f"This request comes from the 1.x field {data.get('id')}. Its complete text is {kept}/SPEC.md, and its records "
-                       f"are in {kept}/. A path .orderfield/... in those records is now below {DIR}/1x/.", **{"from": "of start --migrate"})
+                       f"are in {kept}/. A path .orderfield/... in those records is now below {kept.split('/fields/')[0]}/.", **{"from": "of start --migrate"})
     for c in data.get("constraints") or []:
         if not OWN.match(str(c)):
             f.add("keep", text=" ".join(str(c).split()), **{"from": "1.x constraint"})
@@ -122,6 +122,7 @@ def build(f: Field, old: Path, kept: str) -> str:
     more += [f"the worktree {p} of the 1.x child {n} has work that is not in the project" for n, p in left.items()]
     for text in more:
         f.add("keep", text=text, **{"from": "of start --migrate"})
+    table(f)
     done = sum(verified(r, left) for r in rows)
     return "\n  ".join([f"request {f.n}: {len(rows)} requirements, {done} verified in 1.x, {len(rows) - done} open. {mission[:80]}", *more])
 
@@ -145,9 +146,10 @@ def migrate() -> None:
     if new.exists():
         shutil.rmtree(new)
     new.mkdir(mode=0o700)
+    name = f"1x-{len(before) + 1}" if (before := [p.name for p in home.glob("1x*") if p.is_dir()]) else "1x"
     try:
         (new / ".gitignore").write_text("*\n", encoding="utf-8")
-        for p in (home / x for x in HERE) if direct else ():  # the requests of this engine that are here also continue
+        for p in (home / x for x in (*HERE, *before)) if direct else ():  # the requests of this engine that are here also continue
             if p.is_dir():
                 shutil.copytree(p, new / p.name, symlinks=True)
             elif p.is_file():
@@ -156,12 +158,12 @@ def migrate() -> None:
         said = []
         for n, old in enumerate(sorted(olds, key=lambda d: (d / "ORDER.json").stat().st_mtime), 1 + max((x.n for x in direct), default=0)):
             f = Field(new) if n == 1 else Field(new / "requests" / str(n), home.parent)
-            said.append(build(f, old, (Path(DIR) / "1x" / old.relative_to(home)).as_posix()))
+            said.append(build(f, old, (Path(DIR) / name / old.relative_to(home)).as_posix()))
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
-    os.rename(home, new / "1x")
+    os.rename(home, new / name)
     with contextlib.suppress(FileNotFoundError):  # another command of `of` finished it: see homes()
         os.rename(new, home)
     print("\n".join(said))
-    print(f"The 1.x records are in {DIR}/1x/. Nothing was deleted.\nnext: of resume" + (" N (the number of the request)" if len(said) + len(direct) > 1 else ""))
+    print(f"The 1.x records are in {DIR}/{name}/. Nothing was deleted.\nnext: of resume" + (" N (the number of the request)" if len(said) + len(direct) > 1 else ""))

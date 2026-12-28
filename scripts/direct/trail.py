@@ -303,11 +303,11 @@ def tell(f: of.Field) -> None:
     paths = {s["sid"]: store(f, s) for s in past}
     old = [p for p in sorted((f.home / "trail").glob("*.md")) if p not in paths.values() and not p.stem.endswith(me or "-")]
     if old:
-        print("\nrecords of older sessions: " + ", ".join(str(p.relative_to(f.root)) for p in old))
+        print("records of older sessions: " + ", ".join(str(p.relative_to(f.root)) for p in old))
     if not past:
         return
     order = " ".join(f.order.read_text(encoding="utf-8").split())
-    print(f"\nearlier sessions on this work: {len(past)}. Do not repeat what they found; search their records first.")
+    print(f"earlier sessions on this work: {len(past)}. Do not repeat what they found; search their records first.")
     files: dict[str, None] = {}
     for n, s in enumerate(past):
         last = n >= len(past) - 2

@@ -152,7 +152,7 @@ def claim(f: of.Field, o, ids: list[int], name: str, places: int) -> dict | None
                 for b in c["files"]:
                     if of.overlap(a, b):
                         raise of.Stop(f"{c['name']} writes {b} now; {a} collides. Wait for it or change --files")
-        if sum(c["state"] == "running" for c in f.children()) >= places:
+        if sum(c["state"] == "running" for x in of.Field.all(f.root / of.DIR) for c in x.children()) >= places:
             return None
         now = time.time()
         c = dict(name=o.name, state="running", harness=name, lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()),
