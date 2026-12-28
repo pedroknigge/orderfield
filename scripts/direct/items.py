@@ -18,18 +18,32 @@ def indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+HEADING = re.compile(r" {0,3}(#{1,6})\s")
+
+
+def blocks(rows: list[str]) -> tuple[set[int], set[int]]:
+    """(the lines that open or close a code block, all lines of the blocks)"""
+    marks, code, fence = set(), set(), ""
+    for n, s in enumerate(map(str.strip, rows), 1):
+        m = None if fence else FENCE.match(s)
+        if m or fence and s.startswith(fence) and not s.strip(fence[0]):
+            marks.add(n)
+            fence = m[1] if m else ""
+            code.add(n)
+        elif fence:
+            code.add(n)
+    return marks, code
+
+
 def items(text: str) -> list[tuple[str, int, int]]:
     """[(text, first line, last line)]"""
     out: list[list] = []
-    open_, col, fence = None, 0, ""
-    for n, line in enumerate(text.split("\n"), 1):
+    open_, col, rows = None, 0, text.split("\n")
+    code = blocks(rows)[1]
+    for n, line in enumerate(rows, 1):
         s = line.strip()
-        if fence:
-            if s.startswith(fence) and not s.strip(fence[0]):
-                fence = ""
-            continue
-        if m := FENCE.match(s):
-            fence, open_ = m[1], None
+        if n in code:
+            open_ = None
         elif s.startswith("#"):
             open_ = None
             if m := HEAD.match(s):

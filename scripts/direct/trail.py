@@ -259,7 +259,7 @@ def chat(f: of.Field) -> int:
     from direct.harness import detect
     me, name, now = of.session()[1], detect(), time.time()
     top, old = f.root / of.DIR, []
-    for x in [x for x in of.Field.all(top) if x.n != f.n] + [of.Field(p.parent, f.root) for p in [*top.glob("done/*/log.jsonl"), *top.glob("requests/*/done/*/log.jsonl")]]:
+    for x in [x for x in of.Field.all(top) if x.n != f.n] + [of.Field(p.parent, f.root) for p in [*top.glob("done/*/log.jsonl"), *top.glob("requests/*/done/*/log.jsonl")] if p.parent.name.isdigit()]:
         events = x.events()
         if any(e.get("sid", "") == me for e in events):  # an earlier request of this session has its own talk
             old.append((x.end() or events[0])["t"])

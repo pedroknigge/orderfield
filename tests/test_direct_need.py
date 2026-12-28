@@ -284,6 +284,11 @@ class Need(Base):
         (self.d / ".orderfield/sources/plan.md").write_bytes(plan.read_bytes())  # a cut after the copy
         self.assertIn("no requirement has lines 1\n", self.of("plan", "plan.md"))
 
+    def test_a_heading_after_a_block_with_other_fences_is_read(self):
+        (self.d / "plan.md").write_text("- alpha\n~~~\n```\n~~~\n## Support dark mode\n\n  ## Support print\n")
+        self.of("start", text="Do plan.md\n")
+        self.assertIn("no requirement has lines 5,7\n", self.of("plan", "plan.md"))
+
     def test_a_plan_is_stored_in_one_event(self):
         plan = self.d / "plan.md"
         plan.write_text("- a login form\n- a logout button\nThe API must refuse old tokens.\n")
@@ -360,7 +365,7 @@ class Need(Base):
     def test_a_heading_with_no_text_below_must_be_read(self):
         (self.d / "plan.md").write_text("# Plan\n## Add a login form\n## Add a search box\ntext of it\n### Send mail\n```\n# a comment\n```\n## Last\n")
         self.of("start", text="Do plan.md\n")
-        self.assertIn("no requirement has lines 2,4,9\n", self.of("plan", "plan.md"))
+        self.assertIn("no requirement has lines 2,4,7,9\n", self.of("plan", "plan.md"))
 
     def test_two_plans_with_the_same_name_outside_the_project(self):
         (self.d / "w").mkdir()

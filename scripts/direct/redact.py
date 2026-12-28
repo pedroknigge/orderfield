@@ -32,17 +32,17 @@ VALUES = (  # the name stays, the value goes
 )
 # For a text that goes out of the machine: each value after the name of a secret, up to the end of the line or, after "=",
 # to the next space. It can hide a sentence. Only a complete color, count or empty value stays.
-OUT = KEY.replace("[_-]?", "[ _-]?").replace("(?:api", "(?:credentials?|passcode|(?:master|signing|encryption|auth|ssh|license)[ _-]?key|api", 1)
-NAME = rf"(?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)(?:[A-Z]{{0,3}}|[0-9_][A-Z0-9_]{{0,20}}){QUOTE}\]?"
-QUOTED = r"\\\"[^\n]*?\\\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'"
+OUT = KEY.replace("[_-]?", "[ _-]?").replace("(?:api", "(?:credentials?|passcode|(?:master|signing|encryption|auth|ssh|license)[ _-]?key|api", 1).replace("pwd|authorization|cookie)", "pwd|authorization|cookie)s?", 1)
+NAME = rf"(?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)(?:[A-Z]{{0,4}}|[0-9_][A-Z0-9_]{{0,20}}){QUOTE}\]?"
+VALUE = r"(?:(?:\\\"[^\n]*?\\\"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*')(?=[\s,;&)\]}]|\Z)|[\"'][^\n]*|(?=[^\s\"'])\S+)"
 PLAIN = r"(?:#[0-9a-f]{3,8}|none|null|true|false|\d{1,3})[)\]},;\"'.]*"
 STRICT = (
-    *(re.compile(rf"({k}[ \t]*=[ \t]*)(?!=|(?i:{PLAIN})(?:\s|\Z))(?:{QUOTED}|\S+)") for k in (f"(?i:{OUT})", NAME)),
-    *(re.compile(rf"({k}[ \t]*:[ \t]*)(?!(?i:{PLAIN})[ \t]*(?:\n|\Z))(?:{QUOTED}|[^\s][^\n]*)") for k in (f"(?i:{OUT})", NAME)),
+    *(re.compile(rf"({k}[ \t]*=[ \t]*)(?!=|(?i:{PLAIN})(?:\s|\Z)){VALUE}") for k in (f"(?i:{OUT})", NAME)),
+    *(re.compile(rf"({k}[ \t]*:[ \t]*)(?!(?i:{PLAIN})[ \t]*(?:\n|\Z))[^\s][^\n]*") for k in (f"(?i:{OUT})", NAME)),
     re.compile(r"(?i)(\bbearer\s+)[^\s\"']{8,}"),
-    re.compile(rf"(?i)((?<!\S)--(?:[a-z\-]{{1,30}}-)?(?:api-key|token|secret|password|passphrase)[ \t]+)(?:{QUOTED}|[^\s-]\S*)"),
+    re.compile(rf"(?i)((?<!\S)--(?:[a-z\-]{{1,30}}-)?(?:api-key|token|secret|password|passphrase)[ \t]+)(?!-){VALUE}"),
     re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]{0,20}://[^/\s@:]{0,100}:)\S+(?=@)"),
-    re.compile(rf"(\bcurl\b(?:[^\n|;]|\\\n){{0,300}}?\s(?:-u\s*|--user[\s=]+))(?:{QUOTED}|\S+)"),
+    re.compile(rf"(\bcurl\b(?:[^\n|;]|\\\n){{0,300}}?\s(?:-u\s*|--user[\s=]+)){VALUE}"),
 )
 WORDS = ("key", "token", "secret", "pass", "pwd", "auth", "cookie", "bearer", "://", "slack", "curl", "credential")  # no rule of VALUES matches without one
 PERSONAL = re.compile("|".join((

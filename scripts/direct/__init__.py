@@ -20,7 +20,8 @@ def homes(cwd: Path):
 
 
 def has_direct(home: Path) -> bool:
-    return (home / "log.jsonl").is_file() or (home / "ORDER.md").is_file()
+    """Also if a cut came between the end of request 1 and the next one, and only request 2 is here."""
+    return (home / "log.jsonl").is_file() or (home / "ORDER.md").is_file() or any(home.glob("requests/*/log.jsonl"))
 
 
 def nearest(cwd: Path) -> Path | None:

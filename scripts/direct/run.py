@@ -116,7 +116,7 @@ def tree(known: dict[int, str]) -> dict[int, float]:
     if not rows:  # no ps, or one with other options (BusyBox): only the process of the harness and its group
         return {a: 0.0 for a, when in known.items() if of.same(a, when) or not of.alive(a) and group(a, 0)}
     born = {a: when for a, _, _, _, when in rows}
-    ours = {a for a, when in known.items() if born.get(a, when) == when}  # this number was not given to a new process
+    ours = {a for a, when in known.items() if of.near(born.get(a, when), when)}  # this number was not given to a new process
     family = [a for a, _, g, _, _ in rows if a in ours or g in ours]
     for parent in family:  # grows while it runs
         family += [a for a, b, _, _, _ in rows if b == parent and a not in family]
@@ -355,6 +355,8 @@ def run(o) -> None:
     finally:
         hold[0] = True
         if p is not None:
+            if p.poll() is None:  # this launcher started it, so its number is its own
+                known[p.pid] = of.born(p.pid)
             tree(known)
             if state in ("reported", "failed"):  # let the harness flush, then end what stays
                 try:

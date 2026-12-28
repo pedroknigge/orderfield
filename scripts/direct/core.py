@@ -54,6 +54,12 @@ def session() -> tuple[str, str]:
     return "", ""
 
 
+def chosen(home: Path) -> str:
+    """The number in OF_REQUEST. A check can use `of` in another project: a number that `of` stored is only for its own home."""
+    n, _, where = os.environ.get("OF_REQUEST", "").partition("@")
+    return n if where in ("", str(home.resolve())) else ""
+
+
 class Field:
     """One request. The first is in .orderfield/, others that are open at the same time in .orderfield/requests/N/."""
 
@@ -72,7 +78,7 @@ class Field:
             if not f:
                 raise Stop("more than one request is open here:\n" + "\n".join(x.title() for x in Field.all(home) if not x.closed())
                            + "\nAsk the user which one, then: of resume N. With no session id: put OF_REQUEST=N before each command", 3)
-            os.environ["OF_REQUEST"] = str(f.n)  # for the children and the reviewers
+            os.environ["OF_REQUEST"] = f"{f.n}@{home.resolve()}"  # for the children and the reviewers
             return f
         if home:
             if open_1x(home):
@@ -83,13 +89,14 @@ class Field:
     @staticmethod
     def all(home: Path) -> list["Field"]:
         more = [p for p in (home / "requests").glob("*") if p.name.isdigit() and (p / "log.jsonl").exists()]
-        return [Field(home)] + [Field(p, home.parent) for p in sorted(more, key=lambda p: int(p.name))]
+        first = [Field(home)] if not more or (home / "log.jsonl").is_file() or (home / "ORDER.md").is_file() else []
+        return first + [Field(p, home.parent) for p in sorted(more, key=lambda p: int(p.name))]
 
     @staticmethod
     def select(home: Path, sid: str) -> "Field | None":
         """The request of this session, else the only open one. None: the user must select."""
         rows = Field.all(home)
-        if n := os.environ.get("OF_REQUEST"):
+        if n := chosen(home):
             if hit := [f for f in rows if str(f.n) == n]:
                 return hit[0]
             raise Stop(f"OF_REQUEST={n}, but no request {n} is here:\n" + "\n".join(x.title() for x in rows), 3)
@@ -315,31 +322,39 @@ class Field:
         """What each line has now, and the later line that changed it.
 
         Children can share a line, so it holds one proof for each of them ("all"). A proof of the leader replaces
-        those. A case of the loop stays until the user changes the line or the leader rejects the case.
+        those. A case of the loop stays until the user changes the line or the leader rejects the case: if the line gets
+        parts or requirements, the first of them has it.
         """
         have: dict[int, list[dict]] = {}
         cases: dict[int, dict[str, dict]] = {}
+        kept: dict[int, dict[str, dict]] = {}
         changed: dict[int, int] = {}
-        titles = {i for i, p in self.parts().items() if any("drop" not in x for x in p)}
+        titles = {i: i * PART + n for i, p in self.parts().items() for n, x in reversed([*enumerate(p, 1)]) if "drop" not in x}
         for e in self.events():
             if e["k"] == "need" or e["k"] == "plan" and e.get("needs"):  # the line can lose these requirements, and its earlier proof did not look at them
                 have.pop(e["to"], None)
             for d in (have, cases):
                 for i in [i for i in d if base(i) in e.get("changes", [])]:
-                    del d[i]
+                    old = d.pop(i)
+                    if d is cases and e["k"] == "split":  # these are not new words of the user
+                        kept.setdefault(base(i), {}).update(old)
+            while kept:
+                cases.update([kept.popitem()])
             if "at" in e:
-                changed.update(dict.fromkeys([*e.get("changes", []), *({base(i) for i in e.get("ends", [])} - titles)], e["at"]))
+                changed.update(dict.fromkeys([*e.get("changes", []), *({base(i) for i in e.get("ends", [])} - {*titles})], e["at"]))
             for c in cases.values() if e["k"] == "reject" else ():
                 c.pop(e["case"], None)
             for i in e.get("lines", []) if e["k"] != "plan" else ():  # those are lines of the file
                 if "case" in e:
-                    rows = cases.setdefault(i, {})
-                    if "text" in e or e["case"] in rows:  # a result can come after the end of its case
-                        rows[e["case"]] = {**rows.get(e["case"], {}), **e}
+                    for rows in [cases.setdefault(i, {})] if "text" in e else cases.values():  # its line can have parts now
+                        if "text" in e or e["case"] in rows:  # a result can come after the end of its case
+                            rows[e["case"]] = {**rows.get(e["case"], {}), **e}
                 elif "by" in e and e.get("files"):
                     have[i] = [x for x in have.get(i, []) if x.get("files") and not clash(x["files"], e["files"])] + [e]
                 else:
                     have[i] = [e]
+        for i in titles.keys() & cases.keys():
+            cases[titles[i]] = {**cases.pop(i), **cases.get(titles[i], {})}
         now = {}
         for i, rows in have.items():
             rows = rows + list(cases.get(i, {}).values())
@@ -447,7 +462,18 @@ def born(pid: int) -> str:
 
 def same(pid: int, when: str) -> bool:
     """The process is alive, and its number was not given to a new process."""
-    return bool(pid) and alive(pid) and born(pid) in ("", when)
+    return bool(pid) and alive(pid) and near(born(pid), when)
+
+
+def near(a: str, b: str) -> bool:
+    """Two start times of one process. Linux counts them from the start of the machine, so a correction of the clock moves them."""
+    if not a or a == b:
+        return True
+    try:
+        x, y = (time.mktime(time.strptime(t, "%a %b %d %H:%M:%S %Y")) for t in (a, b))
+    except ValueError:
+        return False
+    return abs(x - y) <= 5
 
 
 def busy(f: Field) -> list[str]:
@@ -520,7 +546,8 @@ def blind(cmd: str) -> str:
             return ""
         if op != "&&":  # `test && echo ok` has the exit code of the test
             before = "".join(steps[:-1])  # `grep x f && exit 1; exit 0` can fail
-            return "" if op in (";", "\n", "||") and re.search(r"\bset -\w*e|\bexit [1-9$]", before) else last
+            stops = r"\bexit [1-9$]" if op == "||" else r"\bset -\w*e|\bexit [1-9$]"  # `set -e` does not see the left side of ||
+            return "" if op in (";", "\n", "||") and re.search(stops, before) else last
         steps = steps[:-2]
 
 
@@ -783,7 +810,7 @@ def start(o) -> None:
                 if not (home / ".gitignore").exists():
                     (home / ".gitignore").write_text("*\n", encoding="utf-8")
                 f.write_order(text, "start", v=VERSION, **({"loop": True} if o.loop else {}))
-    os.environ["OF_REQUEST"] = str(f.n)
+    os.environ["OF_REQUEST"] = f"{f.n}@{home.resolve()}"
     if not (f.home / "sources/chat.md").exists():
         from direct import trail
         if n := trail.chat(f):
@@ -796,7 +823,7 @@ def start(o) -> None:
 
 
 def amend(o) -> None:
-    told = session()[1] or os.environ.get("OF_REQUEST")
+    told = session()[1] or (home := nearest(Path.cwd())) and chosen(home)
     f = Field.find()
     if not told and len(rows := Field.all(f.root / DIR)) > 1:  # never the words of the user in the wrong request
         raise Stop("this harness gives no session id, and more than one request is here:\n" + "\n".join(x.title() for x in rows)
@@ -851,11 +878,10 @@ def need(o) -> None:
 
 def bare_headings(text: list[str]) -> list[int]:
     """Headings with nothing below them: there the heading itself can be the requirement."""
-    from direct.items import FENCE
-    out, last, fence = [], (0, 0), False
+    from direct.items import HEADING, blocks
+    out, last, (_, code) = [], (0, 0), blocks(text)
     for n, s in enumerate([*text, "# "], 1):
-        fence ^= bool(FENCE.match(s.strip()))
-        m = None if fence else re.match(r"(#{1,6})\s", s)
+        m = None if n in code else HEADING.match(s)
         if m and last[0] >= len(m[1]):
             out.append(last[1])
         if s.strip():
@@ -865,7 +891,7 @@ def bare_headings(text: list[str]) -> list[int]:
 
 def plan(o) -> None:
     """Each list item of a plan becomes a requirement, word for word. The other lines wait for an agent that reads them."""
-    from direct.items import FENCE, items
+    from direct.items import HEADING, blocks, items
     f, files = Field.find(), []
     for p in map(Path, o.files):
         files += (sorted(x for x in p.rglob("*.md") if not {DIR, ".orderfield-loop"} & {*x.relative_to(p).parts}) or [p]) if p.is_dir() else [p]
@@ -886,7 +912,8 @@ def plan(o) -> None:
                     was = store.read_text(encoding="utf-8", errors="replace").split("\n")
                     known = Counter(was[n - 1].strip() for n in e["lines"] if n not in left and n <= len(was))
             found, text_ = items(body), body.split("\n")
-            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*#{1,6}\s", s) and not FENCE.match(s.strip())]
+            marks, code = blocks(text_)
+            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and n not in marks and (n in code or not HEADING.match(s))]
             lines = sorted(lines + bare_headings(text_))
             read = {n for _, a, b in found for n in range(a, b + 1)}
             for n in lines:

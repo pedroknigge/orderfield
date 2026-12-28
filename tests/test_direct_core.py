@@ -202,6 +202,31 @@ class Core(Base):
         self.assertEqual(p.returncode, 1, out)
         self.assertNotIn("CLOSED.", out.replace("NOT CLOSED", ""))
 
+    def test_a_check_can_use_of_in_another_project(self):
+        self.of("start", text="a\n")
+        self.of("new", text="b\n")
+        (self.d / "other/.git").mkdir(parents=True)
+        self.of("start", text="c\n", cwd=self.d / "other")
+        os.environ["OF_REQUEST"] = "2"
+        self.addCleanup(os.environ.pop, "OF_REQUEST", None)
+        self.assertIn("proved L1", self.of("prove", "L1", f'cd other && "{sys.executable}" "{OF}" status'))
+        self.assertIn("[x] L1 b", self.of("status"))
+
+    def test_only_request_2_is_here_after_a_cut(self):
+        self.of("start", text="a\n")
+        self.of("new", text="b\n")
+        for name in ("log.jsonl", "ORDER.md"):  # `of start` ended between the end of request 1 and its next text
+            (self.d / ".orderfield" / name).unlink()
+        self.assertIn("L1 b", self.of("resume"))
+
+    def test_a_directory_with_another_name_in_done(self):
+        self.of("start", text="a\n")
+        self.of("close", "--abandon", "no")
+        self.of("start", text="b\n")
+        os.rename(self.d / ".orderfield/done/1", self.d / ".orderfield/done/old")
+        self.of("close", "--abandon", "no")
+        self.assertIn("L1 c", self.of("start", text="c\n"))
+
     def test_deleted_order_is_restored(self):
         self.of("start", text="a\n")
         (self.d / ".orderfield/ORDER.md").unlink()
@@ -424,7 +449,7 @@ class Core(Base):
                     "make test | sort", "(make test | tail -5)", "make test\necho done", "make test | sed -n '$p'", "make test | awk '{print}'",
                     "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
                     "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok",
-                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit",
+                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit", "set -e; make test || true",
                     "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for bad in ("", "  ", "# make test"):

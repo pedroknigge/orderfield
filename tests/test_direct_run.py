@@ -351,6 +351,17 @@ sleep 20
         self.assertIsNone(other.poll())
         self.assertEqual(self.child()[0], 0)
 
+    def test_a_correction_of_the_clock_does_not_lose_a_process(self):
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct.core import born
+        from direct.run import tree
+        p = subprocess.Popen(["sleep", "20"], start_new_session=True)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        day = "%a %b %d %H:%M:%S %Y"
+        moved = lambda s: " ".join(time.strftime(day, time.localtime(time.mktime(time.strptime(born(p.pid), day)) + s)).split())  # noqa: E731
+        self.assertIn(p.pid, tree({p.pid: moved(2)}))
+        self.assertNotIn(p.pid, tree({p.pid: moved(60)}))
+
     def test_a_ps_with_other_options_does_not_leave_tools(self):
         (self.bin / "ps").write_text("#!/bin/sh\necho 'ps: unrecognized option: x' >&2\nexit 1\n")
         (self.bin / "ps").chmod(0o755)

@@ -39,7 +39,8 @@ class Redact(unittest.TestCase):
         for text, secret in (("PASSWORD: correcthorse", "correct"), ("token: abcdefghijkl", "abcdef"), ("bearer abcdefghijkl", "abcdef"), ("secret = letters", "letters"),
                              ("passphrase: correct horse battery", "battery"), ("Authorization: ApiKey letters", "letters"), ("MASTER_KEY=abcdefghijk", "abcdef"),
                              ("password: p&sswordlong", "long"), ("password: abc,defghij", "defg"), ("Cookie: theme=dark; session=abcdefghijkl", "session"),
-                             ("password: 123-secretpass", "secret"), ("password=007-bondx", "bond"), ("password: true love waits", "love"), ("password: null-terminated9", "term"),
+                             ("password: 123-secretpass", "secret"), ("passwords: hunter swordfish", "hunter"), ("api_keys = correcthorse", "correct"),
+                             ("DB_PASSWORDS: abc", "abc"), ('password: "hunter", "swordfish"', "fish"), ("password='don't tell anyone'", "tell"), ("password=007-bondx", "bond"), ("password: true love waits", "love"), ("password: null-terminated9", "term"),
                              ("API key: a1b2c3d4e5f6g7h8", "a1b2"), ("private key = abcdef", "abc"), ('{"password": "a\\"bcd"}', "bcd"), ("DB_PASSWORD=$ecret1", "ecret1"),
                              ("SECRET_KEY=/abc/def", "abc"), ('--password "two words" x', "words"), ("postgres://u:p/s@s@host/db", "p/s"), ('curl -u "me:pa ss" http://x', "ss"),
                              ("host 2001:db8::1 is down", "db8"), ("fe80::1%en0", "fe80"), ("::ffff:10.1.2.3", "10.1")):

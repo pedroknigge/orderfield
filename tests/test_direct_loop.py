@@ -135,6 +135,20 @@ class Loop(Base):
         self.assertIn("complex numbers are out", (self.d / "prompt-p2-r1").read_text())
         self.assertIn("c1: complex numbers are out", self.of("close"))
 
+    def test_a_case_stays_if_its_line_gets_parts_or_requirements(self):
+        for verb in (("need", "L1", "the sum is in a file"), ("split", "L1", "add works", "for all numbers")):
+            with self.subTest(verb[0]):
+                self.of("start", "--loop", text="add works for all numbers\n")
+                self.plan(p1={"L1": [["for all numbers", "test -f fixed"]]})
+                self.of("prove", "L1", TRUE)
+                self.assertIn("c1  L1", self.loop(rc=1))
+                self.of(*verb)
+                self.assertIn("c1 still fails", self.of("prove", "L1", TRUE, rc=1))
+                (self.d / "fixed").touch()
+                self.of("prove", "L1", TRUE)
+                (self.d / "fixed").unlink()
+                self.of("close", "--abandon", "the next one")
+
     def test_an_edited_case_is_restored(self):
         self.plan(p1={"L1": [["for all numbers", "exit 1"]]})
         self.of("prove", "L1-L2", TRUE)

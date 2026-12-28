@@ -147,8 +147,9 @@ def migrate() -> None:
     with contextlib.ExitStack() as held:
         if home:  # no session can write in a request between its copy and the renames
             held.enter_context(Field(home).lock())
-            for x in Field.all(home)[1:]:
-                held.enter_context(x.lock())
+            for x in Field.all(home):
+                if x.n > 1:
+                    held.enter_context(x.lock())
         move(home if home and open_1x(home) else None, held)
 
 
