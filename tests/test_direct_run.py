@@ -351,6 +351,19 @@ sleep 20
         self.assertIsNone(other.poll())
         self.assertEqual(self.child()[0], 0)
 
+    def test_a_ps_with_other_options_does_not_leave_tools(self):
+        (self.bin / "ps").write_text("#!/bin/sh\necho 'ps: unrecognized option: x' >&2\nexit 1\n")
+        (self.bin / "ps").chmod(0o755)
+        p = self.child(mode="stubborn", wait=False)
+        kid = (self.d / "kid").read_text()
+        p.terminate()
+        p.wait(timeout=25)
+        for _ in range(100):
+            if subprocess.run(["/bin/ps", "-p", kid], capture_output=True).returncode:
+                return
+            time.sleep(.1)
+        self.fail("the tool of the child still runs")
+
     def test_overlap_with_spaces_and_the_whole_project(self):
         self.child(mode="slow", wait=False)
         for files in ("x.py, a.py", ".", "./a.py"):

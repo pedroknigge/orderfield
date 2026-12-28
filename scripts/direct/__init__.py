@@ -1,4 +1,5 @@
 """The engine: the user's request verbatim, and proof for each line. See core.py."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,8 @@ def homes(cwd: Path):
     """Each .orderfield from here up to the root of the repository."""
     for d in (cwd, *cwd.parents):
         if any((d / f"{HOME}.new").glob("1x*")) and not (d / HOME).exists():  # a cut between the two renames of --migrate
-            os.rename(d / f"{HOME}.new", d / HOME)
+            with contextlib.suppress(OSError):  # another command finished it at the same moment
+                os.rename(d / f"{HOME}.new", d / HOME)
         if (d / HOME).is_dir():
             yield d / HOME
         if (d / ".git").exists():

@@ -7,6 +7,7 @@ final message arrives, and runs the check itself. The word of a child is no proo
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -106,12 +107,14 @@ def tree(known: dict[int, str]) -> dict[int, float]:
     known, if a known process started it, or if it is in a group that a known process made.
     """
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat=,time=,lstart="], capture_output=True, text=True,
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat=,time=,lstart="], capture_output=True, text=True, check=True,
                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout
-    except OSError:  # no ps
-        return {a: 0.0 for a, when in known.items() if of.same(a, when)}
-    rows = [(int(a), int(b), int(g), seconds(t), " ".join(when)) for a, b, g, stat, t, *when in map(str.split, out.splitlines())
-            if when and not stat.startswith("Z")]
+        rows = [(int(a), int(b), int(g), seconds(t), " ".join(when)) for a, b, g, stat, t, *when in map(str.split, out.splitlines())
+                if when and not stat.startswith("Z")]
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        rows = []
+    if not rows:  # no ps, or one with other options (BusyBox): only the process of the harness and its group
+        return {a: 0.0 for a, when in known.items() if of.same(a, when) or not of.alive(a) and group(a, 0)}
     born = {a: when for a, _, _, _, when in rows}
     ours = {a for a, when in known.items() if born.get(a, when) == when}  # this number was not given to a new process
     family = [a for a, _, g, _, _ in rows if a in ours or g in ours]
@@ -125,12 +128,20 @@ def tree(known: dict[int, str]) -> dict[int, float]:
     return {a: t for a, _, _, t, _ in rows if a in live}
 
 
+def group(a: int, sig: int) -> bool:
+    """Send a signal to the group that this process made. False: it made none, or the group is empty."""
+    try:
+        os.killpg(a, sig)
+    except (OSError, AttributeError):  # Windows has no groups
+        return False
+    return True
+
+
 def end(known: dict[int, str], sig) -> None:
     for a in tree(known):
-        try:
+        group(a, sig)
+        with contextlib.suppress(OSError):
             os.kill(a, sig)
-        except (ProcessLookupError, PermissionError):
-            pass
 
 
 def save(path: Path, c: dict) -> None:

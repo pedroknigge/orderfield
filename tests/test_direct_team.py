@@ -82,7 +82,9 @@ class Team(Base):
 
     def test_a_broken_orca_blocks_nothing(self):
         exe = self.bin / "orca"
-        for text in ("#!/bin/sh\necho no json\n", "#!/bin/sh\necho '[]'\n", "#!/bin/sh\nexit 3\n"):
+        for text in ("#!/bin/sh\necho no json\n", "#!/bin/sh\necho '[]'\n", "#!/bin/sh\nexit 3\n",
+                     *("#!/bin/sh\necho '" + json.dumps({"result": {"rateLimits": {"claude": {"session": w}}}}) + "'\n" for w in (
+                         {"usedPercent": 10, "resetsAt": "2099-01-01T00:00:00Z"}, {"usedPercent": [10]}))):
             exe.write_text(text)
             exe.chmod(0o755)
             self.assertIn("quota unknown", self.call("team")[1])

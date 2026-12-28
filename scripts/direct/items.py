@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 ITEM = re.compile(r"(?:[-*+]|\d+[.)])\s+(?=\S)")
-FENCE = re.compile(r"(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})")
+FENCE = re.compile(r"(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?!.*`)|~{3,})")
 NOT_ID = r"(?!\W{0,3}(?:SHA|ISO|RFC|UTF|TLS|SSL|HTTP|IPV|MD|AES|CRC|PEP|V|P)-?\d)"
 HEAD = re.compile(rf"#+\s+({NOT_ID}\W{{0,3}}(?:[A-Z][A-Z0-9]{{0,15}}(?:-[A-Z]?\d+)+\b|[A-Z]\d+(?:\s*[:—–)-]|\.\s)).*)")
 

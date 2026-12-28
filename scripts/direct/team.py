@@ -76,11 +76,12 @@ def quotas() -> dict[str, tuple[float, float]]:
             data = json.loads(r.stdout)
             limits = (data.get("result") or data).get("rateLimits") or {}
             for name, key in ORCA.items():
-                rows = [w for k in ("session", "weekly", "monthly") if isinstance(w := (limits.get(key) or {}).get(k), dict)]
-                rows = [(float(w["usedPercent"]), (w.get("resetsAt") or 0) / 1000) for w in rows if w.get("usedPercent") is not None]
-                rows = [(used, reset) for used, reset in rows if not reset or reset > time.time()]
-                if rows:
-                    out[name] = max(rows)
+                with contextlib.suppress(TypeError, ValueError, AttributeError):  # an unknown form of the numbers is an unknown quota
+                    rows = [w for k in ("session", "weekly", "monthly") if isinstance(w := (limits.get(key) or {}).get(k), dict)]
+                    rows = [(float(w["usedPercent"]), (w.get("resetsAt") or 0) / 1000) for w in rows if w.get("usedPercent") is not None]
+                    rows = [(used, reset) for used, reset in rows if not reset or reset > time.time()]
+                    if rows:
+                        out[name] = max(rows)
     return out
 
 

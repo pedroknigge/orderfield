@@ -38,12 +38,17 @@ class Redact(unittest.TestCase):
     def test_a_text_that_goes_out_has_no_value_after_the_name_of_a_secret(self):
         for text, secret in (("PASSWORD: correcthorse", "correct"), ("token: abcdefghijkl", "abcdef"), ("bearer abcdefghijkl", "abcdef"), ("secret = letters", "letters"),
                              ("passphrase: correct horse battery", "battery"), ("Authorization: ApiKey letters", "letters"), ("MASTER_KEY=abcdefghijk", "abcdef"),
+                             ("password: p&sswordlong", "long"), ("password: abc,defghij", "defg"), ("Cookie: theme=dark; session=abcdefghijkl", "session"),
+                             ("password: 123-secretpass", "secret"), ("password=007-bondx", "bond"), ("password: true love waits", "love"), ("password: null-terminated9", "term"),
+                             ("API key: a1b2c3d4e5f6g7h8", "a1b2"), ("private key = abcdef", "abc"), ('{"password": "a\\"bcd"}', "bcd"), ("DB_PASSWORD=$ecret1", "ecret1"),
+                             ("SECRET_KEY=/abc/def", "abc"), ('--password "two words" x', "words"), ("postgres://u:p/s@s@host/db", "p/s"), ('curl -u "me:pa ss" http://x', "ss"),
                              ("host 2001:db8::1 is down", "db8"), ("fe80::1%en0", "fe80"), ("::ffff:10.1.2.3", "10.1")):
             self.assertNotIn(secret, redact_text(text), text)
 
     def test_normal_text_stays(self):
         for text in ("the token is good", "git@github.com:o/r.git", "max_tokens: 500", "sk-learn-pipeline-abc", "version 1.2.3", "2026-12-27 19:51:06", "std::vector", "if token==other:",
-                     "password:\nthe next line", "token: 12", "color token: #0af"):
+                     "password:\nthe next line", "token: 12", "color token: #0af",
+                     "def f(token=None)", "pass=113 fail=0", "KEYBOARD: x", "https://example.com:80/a"):
             self.assertEqual(redact_text(text), text)
 
     def test_the_copy_on_this_machine_keeps_what_can_be_a_requirement(self):
@@ -71,6 +76,7 @@ class Redact(unittest.TestCase):
         redact_text("x.y_z-" * 100_000)
         redact_text("token:" * 10_000)
         redact_text("KEY_" * 20_000)
+        redact_text('token:"' * 10_000)
         self.assertLess(time.time() - t, 5)
 
 

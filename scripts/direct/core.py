@@ -119,9 +119,18 @@ class Field:
                     yield
                     return
 
+    def opened(self):
+        for left in range(50, -1, -1):
+            try:
+                return open(self.home / "lock", "a+")
+            except FileNotFoundError:  # between the two renames of `of start --migrate`
+                if not left:
+                    raise
+                time.sleep(0.02)
+
     @contextlib.contextmanager
     def locked(self):
-        with open(self.home / "lock", "a+") as f:
+        with self.opened() as f:
             if os.name == "nt":
                 import msvcrt
                 f.seek(0)
@@ -211,7 +220,7 @@ class Field:
         out: dict[int, list[dict]] = {}
         for e in self.events():
             for i in e.get("changes", []):
-                if not any("from" in p for p in out.get(i, [])):
+                if "ends" not in e or not any("from" in p for p in out.get(i, [])):  # 1.15 wrote no "ends", and removed all
                     out.pop(i, None)
             for i, n in map(order, e.get("ends", [])):  # new words for one requirement; the others stay
                 if n <= len(out.get(i, [])):  # a damaged line of the log can lose a requirement
@@ -220,6 +229,8 @@ class Field:
                 out[e["changes"][0]] = [{"text": p} for p in e["parts"]]
             elif e["k"] == "need":
                 out.setdefault(e["to"], []).extend({"text": p, "from": e["from"]} for p in e["needs"])
+            elif e["k"] == "plan":
+                out.setdefault(e["to"], []).extend(e.get("needs", []))
             elif e["k"] == "drop":
                 i, n = order(e["id"])
                 if n <= len(out.get(i, [])):
@@ -311,7 +322,7 @@ class Field:
         changed: dict[int, int] = {}
         titles = {i for i, p in self.parts().items() if any("drop" not in x for x in p)}
         for e in self.events():
-            if e["k"] == "need":  # the line can lose these requirements, and its earlier proof did not look at them
+            if e["k"] == "need" or e["k"] == "plan" and e.get("needs"):  # the line can lose these requirements, and its earlier proof did not look at them
                 have.pop(e["to"], None)
             for d in (have, cases):
                 for i in [i for i in d if base(i) in e.get("changes", [])]:
@@ -474,7 +485,7 @@ def word(step: str) -> str:
 def blind(cmd: str) -> str:
     """The last command of `cmd`, if it hides the exit code of what comes before it. Empty: the command can fail."""
     s = re.sub(r"\\.", "x", cmd, flags=re.S)
-    s = re.sub(r"""'[^']*'|"[^"]*"|`[^`]*`""", "x", s)
+    s = re.sub(r"""'[^']*'|"[^"]*"|`[^`]*`""", "x", s.replace('"$?"', "$?"))
     while (t := re.sub(r"\$\(\([^()]*\)\)|\$\([^()]*\)", "x", s)) != s:
         s = t
     s = re.sub(r"(?m)(^|\s)#.*$", "", s)
@@ -485,6 +496,9 @@ def blind(cmd: str) -> str:
         last, op = steps[-1].strip(" \t({"), steps[-2] if len(steps) > 1 else ""
         if op == "&" and last in ("", "wait"):
             return "&"
+        if op and re.fullmatch(r"exit( \$\?)?", last) or op == "||" and re.fullmatch(r"exit [1-9]\d*", last):
+            steps = steps[:-2]  # it gives the exit code of what comes before it
+            continue
         if op.startswith("|") and op != "||" and word(last) in FILTER:
             return "" if "pipefail" in cmd or word(last) in ("sed", "awk") and re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) else last
         if last in ("fi", "done"):  # with only messages in it, or with nothing true, its exit code is 0
@@ -506,7 +520,7 @@ def blind(cmd: str) -> str:
             return ""
         if op != "&&":  # `test && echo ok` has the exit code of the test
             before = "".join(steps[:-1])  # `grep x f && exit 1; exit 0` can fail
-            return "" if op in (";", "\n") and re.search(r"\bset -\w*e|\bexit [1-9$]", before) else last
+            return "" if op in (";", "\n", "||") and re.search(r"\bset -\w*e|\bexit [1-9$]", before) else last
         steps = steps[:-2]
 
 
@@ -521,12 +535,13 @@ def lasting(cmd: str, f: Field) -> None:
         return
     root = f.root
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
-    made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
+    made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\bmkdir\s+(?:-p\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
     for word in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
         if word in made:
             continue
         path = Path(word).resolve()
-        if path.is_file() and not path.is_relative_to(root) and any(path.is_relative_to(t) for t in tmp):
+        used = path.is_file() or path.is_dir() and path not in tmp and re.search(rf"(?:\b(?:cd|pushd)|\s-C)\s+['\"]?{re.escape(word)}", cmd)
+        if used and not path.is_relative_to(root) and any(path.is_relative_to(t) for t in tmp):
             raise Stop(f"{word} is in a temporary directory, so the proof cannot run again later. "
                        f"Move it to the tests of the project or to {root / DIR / 'checks'}")
 
@@ -805,7 +820,7 @@ def amend(o) -> None:
                     ends.add(i) if one else whole.add(base(i))
             gone = [i for i in f.lines() if i >= PART and base(i) in whole and "from" in parts[base(i)][order(i)[1] - 1]]
             f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=sorted(whole),
-                          **({"ends": sorted(i for i in ends if base(i) not in whole)} if ends else {}))
+                          ends=sorted(i for i in ends if base(i) not in whole))
             if gone:
                 print(f"{spans(gone)} are open again. If the new words end one of them: of need --drop {label(gone[0])} 'why'\n")
     show(f)
@@ -836,9 +851,10 @@ def need(o) -> None:
 
 def bare_headings(text: list[str]) -> list[int]:
     """Headings with nothing below them: there the heading itself can be the requirement."""
+    from direct.items import FENCE
     out, last, fence = [], (0, 0), False
     for n, s in enumerate([*text, "# "], 1):
-        fence ^= bool(re.match(r"\s*(```|~~~)", s))
+        fence ^= bool(FENCE.match(s.strip()))
         m = None if fence else re.match(r"(#{1,6})\s", s)
         if m and last[0] >= len(m[1]):
             out.append(last[1])
@@ -849,10 +865,10 @@ def bare_headings(text: list[str]) -> list[int]:
 
 def plan(o) -> None:
     """Each list item of a plan becomes a requirement, word for word. The other lines wait for an agent that reads them."""
-    from direct.items import items
+    from direct.items import FENCE, items
     f, files = Field.find(), []
     for p in map(Path, o.files):
-        files += (sorted(p.rglob("*.md")) or [p]) if p.is_dir() else [p]
+        files += (sorted(x for x in p.rglob("*.md") if not {DIR, ".orderfield-loop"} & {*x.relative_to(p).parts}) or [p]) if p.is_dir() else [p]
     if bad := [str(p) for p in files if not p.is_file()]:
         raise Stop(f"no such file, or a directory with no .md file: {', '.join(bad)}. Give the files of the plan")
     with f.lock():
@@ -870,7 +886,7 @@ def plan(o) -> None:
                     was = store.read_text(encoding="utf-8", errors="replace").split("\n")
                     known = Counter(was[n - 1].strip() for n in e["lines"] if n not in left and n <= len(was))
             found, text_ = items(body), body.split("\n")
-            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*(#{1,6}\s|```|~~~)", s)]
+            lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*#{1,6}\s", s) and not FENCE.match(s.strip())]
             lines = sorted(lines + bare_headings(text_))
             read = {n for _, a, b in found for n in range(a, b + 1)}
             for n in lines:
@@ -879,11 +895,9 @@ def plan(o) -> None:
                     read.add(n)
             other = tuple(f"{e['name']}:" for e, _, _ in plans if e["name"] != name)  # the same item of another plan is other work
             have = {x["text"].casefold() for x in f.parts().get(to, []) if not other or not x.get("from", "").startswith(other)}  # also the dropped ones: they stay out
-            for t, a, b in found:
-                if t.casefold() not in have:
-                    f.add("need", to=to, needs=[t], **{"from": f"{name}:{a}" + (f"-{b}" if b > a else "")})
-            # After a cut the plan is not read: its event comes after the requirements, and the copy after the event.
-            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read))
+            needs = [{"text": t, "from": f"{name}:{a}" + (f"-{b}" if b > a else "")} for t, a, b in found if t.casefold() not in have]
+            # One event, so that a cut stores the complete plan or nothing. The copy comes after it.
+            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read), needs=needs)
             store.write_bytes(data)
     show(f)
 

@@ -284,6 +284,27 @@ class Need(Base):
         (self.d / ".orderfield/sources/plan.md").write_bytes(plan.read_bytes())  # a cut after the copy
         self.assertIn("no requirement has lines 1\n", self.of("plan", "plan.md"))
 
+    def test_a_plan_is_stored_in_one_event(self):
+        plan = self.d / "plan.md"
+        plan.write_text("- a login form\n- a logout button\nThe API must refuse old tokens.\n")
+        self.of("start", text="Do plan.md\n")
+        before = self.log().read_bytes()
+        self.of("plan", "plan.md")
+        self.assertEqual(self.log().read_bytes().removeprefix(before).count(b"\n"), 1)  # so a cut stores all of it or nothing
+        self.assertIn("lines 3", self.of("status"))
+
+    def test_an_amend_of_1_15_removed_the_requirements(self):
+        self.of("start", text="furnish the room\n")
+        self.of("need", "L1", "a grey sofa", "a glass table")
+        self.of("amend", "--changes", "L1", text="only one thing\n")
+        rows = [json.loads(x) for x in self.log().read_text().splitlines()]
+        rows[-1].pop("ends")
+        self.log().write_text("".join(json.dumps(x) + "\n" for x in rows))
+        self.of("need", "L1", "a wooden bench")
+        out = self.of("prove", "L1.1", TRUE) + self.of("resume")
+        self.assertIn("[x] L1.1 a wooden bench", out)
+        self.assertNotIn("sofa", out)
+
     def test_a_line_that_loses_its_requirements_is_open(self):
         self.of("start", text="context\nbuild the flat\n")
         self.of("prove", "L2", TRUE)
@@ -313,6 +334,14 @@ class Need(Base):
         self.of("plan", "plan.md")
         (self.d / "plan.md").write_text("## Login\n- Write unit tests\n\n## Payment\n- Write unit tests\n")
         self.assertIn("no requirement has lines 5", self.of("plan", "plan.md"))
+
+    def test_the_plans_of_the_project_directory(self):
+        (self.d / "plan.md").write_text("Run this:\n\n```npm test```\n\n- the price is 2 euro\n")
+        self.of("start", text="do the plans\n")
+        out = self.of("plan", ".")
+        self.assertIn("the price is 2 euro", out)
+        self.assertIn("plan.md: no requirement has lines 1,3", out)
+        self.assertNotIn(".orderfield/", out)
 
     def test_a_directory_with_no_plan_is_refused(self):
         (self.d / "plans").mkdir()

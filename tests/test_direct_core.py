@@ -356,7 +356,8 @@ class Core(Base):
         for good in ('test "$(cat v | head -1)" = 1.0', "[ $(cat v | wc -l) = 1 ]", 'bash -c "diff v <(cat v | head -1)"', "cat v | head -1\ngrep -q 1.0 v",
                      "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok",
                      "test -f v && echo ok", "echo a | grep a", "echo a | awk '{exit $1 != \"a\"}'", "if test -f v; then echo ok; else exit 1; fi",
-                     "for f in v; do test -f $f || exit 1; done", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
+                     "for f in v; do test -f $f || exit 1; done", "grep -q TODO v && exit 1 || true", "grep -q TODO v && { echo found; exit 1; } || echo clean",
+                     "grep -q 1.0 v || exit 1", "grep -q 1.0 v; exit $?", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
             self.of("prove", "L1", good)
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
@@ -365,6 +366,16 @@ class Core(Base):
         with tempfile.TemporaryDirectory() as t:
             for _ in range(2):
                 self.of("prove", "L1", f"echo hi > {t}/out && grep -q hi {t}/out")
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_check_in_a_temporary_directory_is_refused(self):
+        self.of("start", text="a\n")
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "check.sh").write_text("exit 0\n")
+            for cmd in (f"sh {t}/check.sh", f"cd {t} && sh check.sh", f"cd '{t}'; sh ./check.sh", f"make -C {t} test"):
+                self.assertIn("temporary directory", self.of("prove", "L1", cmd, rc=2), cmd)
+            self.of("prove", "L1", f"mkdir -p {t}/new && cd {t}/new && test -d .")
+            self.of("prove", "L1", "cd /tmp && test -d .")
 
     @unittest.skipIf(os.name == "nt", "POSIX processes")
     def test_no_process_of_a_check_stays(self):
@@ -413,6 +424,7 @@ class Core(Base):
                     "make test | sort", "(make test | tail -5)", "make test\necho done", "make test | sed -n '$p'", "make test | awk '{print}'",
                     "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
                     "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok",
+                    "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit",
                     "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for bad in ("", "  ", "# make test"):
