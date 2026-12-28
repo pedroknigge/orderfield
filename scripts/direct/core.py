@@ -543,99 +543,123 @@ def plain(m: re.Match) -> str:
     return "OUTPUT" if s[0] == "`" or s[0] == '"' and re.search(r"\$\(|`", s) else "CODE" if re.search(r"\bexit\b|[qQ]\s*[1-9]", s) else "x"
 
 
-def skeleton(cmd: str) -> tuple[str, dict[int, tuple[int, bool]]]:
-    """The command with no program in it: `_t N` is step N. And {N: (0 a test, 1 a look for a file, 2 no test; in a loop)}."""
+def skeleton(cmd: str) -> tuple[str, dict[int, tuple[int, int]], int]:
+    """The command with no program in it: `_t N` is step N. And {N: (0 a test, 1 a look for a file, 2 no test; its statement, or -1 after `if`)}.
+    And the last statement."""
     while (t := HERE_DOC.sub(r" \3", cmd)) != cmd:  # its text is data
         cmd = t
-    s = re.sub(r"\(\(\s*(\w+)\s*(?:\+\+|\+?=[^()]*)\)\)", r"\1=1", WORDS.sub(plain, cmd))
-    while (t := re.sub(r"\$\(\([^()]*\)\)|[$<>]\([^()]*\)", "OUTPUT", s)) != s:
+    s = WORDS.sub(plain, cmd)
+    while (t := re.sub(r"[$<>]\([^()]*\)", "OUTPUT", re.sub(r"\$\(\([^()]*\)\)", "MATH", s))) != s:
         s = t
+    s = re.sub(r"\(\(\s*(?:\+\+)?(\w+)\s*(?:\+\+|\+?=[^()]*)?\)\)|\blet\s+(?:\+\+)?(\w+)[^\s;&|]*", r"\1\2=1", s)
     s = re.sub(r"&>>?\s*\S+|\d*[<>]+&?\s*[^\s;|&()]+", " ", s)
-    out, words, steps, names, codes, loops, pipe = [], [], {}, set(), set(re.findall(r"\b(\w+)=(?:\$\?|\d+)(?!\S)", s)), 0, False
-    codes -= set(re.findall(r"\b(\w+)=(?!\$\?|\d+(?!\S))", s))
+    names = set(re.findall(r"([A-Za-z]\w*)\s*\(\s*\)", s))
+    sets = re.findall(r"\b(\w+)\+?=([^\s;&|()]*)", s)
+    codes = {k for k, _ in sets} - {k for k, v in sets if not re.fullmatch(r"\$\?|\d+", v)} | {"?", "PIPESTATUS"}
+    out, words, steps, loops, depth, part, end_, op, asks = [], [], {}, 0, 0, 0, 0, "", False
     rows = iter(re.findall(r"\n|;;|&&|\|\||\|&|[;&|()]|[^\s;&|()]+", s) + ["\n"])
     for x in rows:
         if x in ("(", ")", "\n") or re.match(r"[;&|]", x):
+            end_ = part if words or x == "(" else end_
             if x == "(" and words:
-                if len(words) > 1 or next(rows) != ")" or not re.fullmatch(r"[A-Za-z]\w*", words[0]):
+                if len(words) > 1 or next(rows) != ")" or words[0] not in names:
                     raise ValueError("no usual form")
-                names.add(words[0])
-                out.append(words.pop() + "()")
+                out.append(f"_f_{words.pop()}()")
                 continue
-            if words and words[0] not in ("fi", "done", "}"):
-                out.append(known(words, names, codes) or act(words, steps, loops > 0, pipe))
-            elif words:
+            if words and words[0] in ("fi", "done", "}"):
+                depth -= 1
                 out.append(words[0])
-            words, pipe = [], x in ("|", "|&")
+            elif words:
+                out.append(step(words, names, codes, steps, (-1 if asks else part, loops > 0), op))
+            depth += {"(": 1, ")": -1}.get(x, 0)
+            part += x in (";", "&", "\n") and not depth and bool(words or op == ")")
+            op = x if words or x != "\n" else op
+            words = []
             out.append("|" if x == "|&" else x)
         elif not words and x in ("if", "then", "elif", "else", "!", "{"):
+            depth += x in ("if", "{")
+            asks = x in ("if", "elif") or asks and x in "!{"
             out.append(x)
         elif not words and x in ("for", "while", "until"):  # two turns
             while next(rows) != "do":
                 pass
-            loops += 1
+            loops, depth = loops + 1, depth + 1
             out.append("for _v in 1 2; do _n=$_v;" if loops == 1 else "for _w in 1 2; do")
         elif not words and x in ("case", "select", "function", ";;"):
             raise ValueError("no usual form")
         else:
             loops -= not words and x == "done"
             words.append(x)
-    return " ".join(out), steps
+    return " ".join(out), steps, end_
 
 
-def known(words: list[str], names: set[str], codes: set[str]) -> str:
-    """A step that the shell does itself. Empty: it is a program."""
-    text = " ".join(words)
-    text = re.sub(r"^(?:export|local|declare|readonly)\s+(?=\w+=)", "", text)
-    if words[0] in names:
-        return words[0]
-    if re.fullmatch(r"(exit|return|break|continue|wait)( (\d+|\$\?|\$!|%\d|\$\w+|\$\{\w+(\[\w\])?\}))*|set( [-+]\w+| pipefail| errexit| nounset)+", text):
-        return text
-    if re.fullmatch(r"(\w+\+?=\S*\s*)+", text) and "OUTPUT" not in text:
-        return re.sub(r"=(?!\$\?|\$!|\$\w+(?!\S)|\d+(?!\S))\S*", "=x", text)
+def step(words: list[str], names: set[str], codes: set[str], steps: dict, at: tuple[int, bool], op: str) -> str:
+    """What the shell runs for one step after the operator `op`: the step itself if it holds no program, or its stand-in."""
+    def stand(kind: int) -> str:
+        steps[len(steps) + 1] = (kind, at[0])
+        return f"_t {len(steps)} {int(at[1])}"
+    keyword = words[0] in ("export", "local", "declare", "readonly", "typeset")
+    text = " ".join(words[keyword:])
     used = set(re.findall(r"\$\{?(\w+|\?)", text))
-    if used and used <= codes | {"?"} and re.fullmatch(r"(\[|test) [\w$?{}!=\- ]+\]?", text):
+    if words[0] in names or re.fullmatch(r"(exit|return|break|continue)( -?\d+)?|wait|set( [-+]\w+| pipefail| errexit| nounset)+", text):
+        return f"_c _f_{words[0]}" if words[0] in names else text
+    if words[0] in ("exit", "return"):
+        if used and used <= codes:
+            return text
+        return f"{words[0]} 1" if op == "||" else f"{{ {stand(0)} || {words[0]} 1; {words[0]} 0; }}"
+    if re.fullmatch(r"(\w+\+?=\S*\s*)+", text) and (keyword or "OUTPUT" not in text):  # `export X=$(test)` has the code of `export`
+        return re.sub(r"=(?!\$\?|\$\w+(?!\S)|\d+(?!\S))\S*", "=x", text)
+    if used and used <= codes and re.fullmatch(r"(\[|test) [\w$?{}!=\- ]+\]?", text):
         return text
-    return ""
-
-
-def act(words: list[str], steps: dict, loop: bool, pipe: bool) -> str:
-    names = [x for x in words if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env", "export")]
-    text, name = " ".join(words), names[0].rsplit("/", 1)[-1] if names else ""
+    prog = [x for x in words if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env", "export")]
+    name = prog[0].rsplit("/", 1)[-1] if prog else ""
+    if name == "trap" and "ERR" in words:
+        raise ValueError("no usual form")
     tests = name in ("sed", "awk") and "CODE" in text or name == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)", text)
-    if name in QUIET or pipe and name in FILTER and not tests:
+    if name in QUIET or op in ("|", "|&") and name in FILTER and not tests:
         return ":"
     look = re.match(r"(\[\[?|test)\s+(!\s+)?-[a-zA-Z]\s|(command\s+-v|which|type|hash)\s", text)
-    steps[len(steps) + 1] = (0 if tests else 2 if name in WEAK else 1 if look else 0, loop)
-    return f"_t {len(steps)} {int(loop)}"
+    shows = re.match(r"git (status|log|show|diff|branch)\b(?!.*--(exit-code|quiet|check))", text)
+    return stand(0 if tests else 2 if name in WEAK or shows else 1 if look else 0)
 
 
 def blind(cmd: str) -> bool:
     """The exit code of `cmd` does not depend on its test. The shell itself tells: it runs the skeleton of the command,
-    first with each step good, and then with one step, or all of them, bad. No program of the command runs here.
+    first with each step good, and then with some steps bad. No program runs here: PATH is empty, and each name is one of `of`.
     """
     if os.name != "posix":
         return cmd.split()[0].lower() in QUIET and not re.search(r"[|&]", cmd)
     try:
-        text, steps = skeleton(cmd)
+        text, steps, end_ = skeleton(cmd)
     except (ValueError, StopIteration):  # `case`, or an error of syntax: the real run tells
         return False
     after = max((n for n, (kind, _) in steps.items() if not kind), default=0)  # `test -d app || exit 1; make test`: not a test. `make x; test -f x`: a test
     kinds = {n: 0 if kind == 1 and n > after else kind for n, (kind, _) in steps.items()}
-    tests = [str(n) for n, kind in kinds.items() if kind == min(kinds.values())]
-    looks = " ".join(str(n) for n, kind in kinds.items() if kind and str(n) not in tests)
-    sets = ["", *tests[-40:], " ".join(tests)]
-    # each step is bad in all turns of a loop, only in the first one, or only in the last one
-    runs = "".join(f"(_k=' {k} {base} '; _m={m}; _n=0\n{text}\n)\necho \"=$?\"\n" for base in ("", looks) for k in sets for m in range(3))
-    head = "_t() { case \"$_k\" in *\" $1 \"*) ;; *) return 0;; esac; [ $_m = 0 ] || [ $2 = 0 ] || [ $_n = $_m ] || return 0; return 1; }\n"
-    try:
-        r = subprocess.run(["/bin/sh", "-c", head + runs], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    codes = [int(x) for x in re.findall(r"^=(\d+)$", r.stdout, re.M)]
-    for some in (codes[:len(codes) // 2], codes[len(codes) // 2:]):  # `if [ ! -d app ]; then exit 1; fi` is good if the look is bad
-        if len(codes) == 6 * len(sets) and not some[0]:
-            return not any(each and not (last and not first) for each, first, last in zip(*[iter(some[3:])] * 3))
+    tests = [n for n, kind in kinds.items() if kind == min(kinds.values())]
+    looks = [n for n, kind in kinds.items() if kind and n not in tests]
+    last = [n for n in tests if steps[n][1] == end_][-20:]
+    ones = [[n] for n in tests[-40:]]
+    sets = [[], tests, *ones, *([x for x in tests if x != n] for n in last)]
+    turns = range(3 if "for _v" in text else 1)  # the steps of a set are bad in all turns of a loop, only in the first one, or only in the last one
+    head = ('PATH=/nonexistent; exec 3>&1\n_t() { [ -z "$_s" ] || echo "@$1" >&3; case "$_k" in *" $1 "*) ;; *) return 0;; esac\n'
+            "[ $_m = 0 ] || [ $2 = 0 ] || [ $_n = $_m ] || return 0; return 1; }\n"
+            f'_c() {{ _d="x$_d"; [ ${{#_d}} -lt 99 ] || {{ echo "@deep" >&3; exit 1; }}; "$1"; }}\n_all() {{\n{text}\n}}\n')
+    for base in ([], looks):  # `if [ ! -d app ]; then exit 1; fi` is good if the look is bad
+        runs = "".join(f"(_k='{''.join(f' {n} ' for n in k + base)}'; _m={m}; _n=0; _d=; _s={'1' * (not k and not m)}\n_all\n)\necho \"=$?\"\n" for k in sets for m in turns)
+        try:
+            _, out = execute(head + runs, Path("/"), 20)
+        except OSError:
+            return False
+        code = [x != "0" for x in re.findall(r"^=(\d+)$", out, re.M) for _ in range(3 // len(turns))]
+        if len(code) != 3 * len(sets) or "@deep" in out:  # an error of syntax, or a function that calls itself: the real run tells
+            return False
+        if not code[0]:
+            tells = [every and not (final and not first) for every, first, final in zip(*[iter(code)] * 3)]
+            if not any(tells[1:len(ones) + 2]):
+                return True
+            # `make && sh t.sh | tail`: the last test of the last statement must count, alone or after the others
+            ran = [n for n in last if f"@{n}\n" in out]
+            return bool(ran) and not tells[2 + ones.index([ran[-1]])] and code[3] == code[3 * (2 + len(ones) + last.index(ran[-1]))]
     return False
 
 
@@ -1162,7 +1186,7 @@ def changes(f: Field) -> None:
 
 
 def prove(o) -> None:
-    f = Field.find().sound().going()
+    f = Field.find().sound()
     before = f.mark()
     ids = f.pick(o.lines)
     testing(o.command)
@@ -1228,7 +1252,7 @@ def close(o) -> None:
             f.add("closed", why=why)
         tell_host(f)
         return show(f)
-    before = f.going().mark()
+    before = f.mark()
     code, now, _ = view(f.frozen(), strict=True)
     bad = [i for i, v in code.items() if v not in ("ok", "note")]
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:
@@ -1384,6 +1408,8 @@ def main(argv=None) -> None:
         if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps its meaning
             signal.signal(s, interrupt)
     try:
+        if o.verb in ("need", "plan", "split", "keep", "prove", "note", "run") or o.verb == "close" and o.abandon is None or o.verb == "loop" and o.off is None:
+            Field.find().going()
         o.fn(o)
     except KeyboardInterrupt:
         raise SystemExit(130)

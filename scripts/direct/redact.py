@@ -24,7 +24,7 @@ VALUES = (  # the name stays, the value goes
     # quoted; or directly after "="; or six characters with a digit, so that "password: at least 8 characters" stays
     # but not a comparison, a color, a count or an empty value
     re.compile(rf"(?i)({KEY}(?:\s*(?:=>|[:=])\s*(?=\\?[\"'])|=(?=[^\s\"'>])|\s*(?:=>|[:=])\s*(?=[^\s,;\"'\d]{{0,200}}\d)(?=[^\s,;\"']{{6}})))"
-               r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})(?=[\s\"',;&%)\]}\\]|\Z))(?:\\\"[^\"\n]+\"|\"[^\"\n]+\"|'[^'\n]+'|\\?[\"'][^\"'\n]+(?=\n|\Z)|[^\s,;\"'&]+)"),
+               r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})(?=[\s\"',;&%)\]}\\]|\Z))(?:\\\"[^\"\n]+\"|\"(?:\\.|[^\"\\\n])+\"|'(?:\\.|[^'\\\n])+'|\\?[\"'][^\"'\n]+(?=\n|\Z)|[^\s,;\"'&]+)"),
     # the name of a variable: SECRET_KEY_BASE, RAILS_MASTER_KEY, but not a path or another variable
     re.compile(rf"((?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)[A-Z0-9_]{{0,20}}{QUOTE}\]?\s*(?:=>|[:=])\s*{QUOTE})(?![/.$<])(?=[^\s\"']{{0,200}}\d)[^\s\"',;&]{{16,}}"),
     FLAG,

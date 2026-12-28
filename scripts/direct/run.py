@@ -194,7 +194,7 @@ def orphan(c: dict) -> bool:
 
 
 def run(o) -> None:
-    f = of.Field.find().sound().going()
+    f = of.Field.find().sound()
     if not o.name.replace("-", "").replace("_", "").isalnum():
         raise of.Stop("NAME uses letters, digits, - and _")
     o.files = [os.path.normpath(x.strip()) for x in o.files if x.strip()]

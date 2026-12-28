@@ -454,6 +454,20 @@ awk '/x/{f=1} END{exit !f}' log
 set -e\nmake a\nmake test\necho done
 trap 'rm -rf x' EXIT; make test
 cp build/out here
+fail=0; for t in a b; do ./run $t || fail=$((fail+1)); done; exit $fail
+fail=0; ./run || fail=$(expr $fail + 1); exit $fail
+fail=0; ./run || let fail+=1; exit $fail
+pids=""; for x in a b; do ./run $x & pids="$pids $!"; done; for p in $pids; do wait "$p" || r=1; done; exit $r
+n=$(grep -c bad log); echo "$n bad"; exit $n
+main() { check a; echo ok; }; check() { sh $1 || exit 1; }; main
+trap 'exit 1' ERR; sh a.sh; echo ok
+sh a.sh || exit $((1+1)); echo ok
+make test || { docker logs x; exit 1; }
+make test; r=$?; docker compose down; exit $r
+make test || exit 1; if grep -q WARN log; then echo w; fi
+set -e\nmake test\ngit diff --stat | tail -1
+command -v make || make() { gmake "$@"; }; make test
+retry() { ./x && return 0; retry; }; retry
 cat names | sort -cu
 sort --check=quiet names; exit $?
 while read -r f; do test -f "$f" || exit 1; done < list
@@ -466,6 +480,13 @@ until curl -sf x; do sleep 1; done
 cd app; make test; cd ..
 make test && echo ok || echo no
 fail=0; make test || fail=1; echo $fail
+rc=0; ./run || echo bad; [ $rc = 0 ]
+sh build.sh && sh t.sh | tail -3
+sh build.sh && (sh t.sh | tail -3)
+sh build.sh && { sh t.sh || true; }
+set -e; sh build.sh; sh t.sh | tail -3
+export OUT=$(sh t.sh)
+f() { local out=$(sh t.sh) || exit 1; echo ok; }; f
 r=$(make test); echo $r
 f() { make test; echo ok; }; f
 make test; test $? -eq 1 || true
@@ -474,6 +495,15 @@ for a in 1; do for b in 2; do make test; echo ok; done; done"""
             for cmd in text.split("\n"):
                 self.assertEqual(blind(cmd.replace(r"\n", "\n")), hides, cmd)
         (self.d / "a").write_text("x")
+        t = time.time()
+        old, os.environ["PATH"] = os.environ["PATH"], f"{self.d}:{os.environ['PATH']}"
+        try:
+            (self.d / "tool").write_text(f"#!/bin/sh\ntouch {self.d}/b\n")
+            (self.d / "tool").chmod(0o755)
+            blind("command -v x || tool() { y; }; tool; PATH=/bin; tool")
+        finally:
+            os.environ["PATH"] = old
+        self.assertLess(time.time() - t, 15)
         blind("touch b; x=$(touch b); `touch b`; echo > b; [ $(touch b) ]; exit $(touch b)")
         self.assertFalse((self.d / "b").exists())  # it runs no program of the command
 
@@ -504,7 +534,7 @@ for a in 1; do for b in 2; do make test; echo ok; done; done"""
         self.of("start", text="a\n")
         self.of("prove", "L1", TRUE)
         self.of("close", "--abandon", "the user said stop")
-        for args in (("prove", "L1", TRUE), ("close",), ("run", "z", "L1", "x", "--files", "a.py", "--check", TRUE), *([("loop",)] * (os.name != "nt"))):
+        for args in (("prove", "L1", TRUE), ("close",), ("need", "L1", "x"), ("need", "--drop", "L1", "x"), ("plan", OF), ("split", "L1", "x", "y"), ("note", "L1", "later", "--gap"), ("keep", "x"), ("run", "z", "L1", "x", "--files", "a.py", "--check", TRUE), *([("loop",)] * (os.name != "nt"))):
             self.assertIn("the user cancelled this request: the user said stop", self.of(*args, rc=2))
         self.assertIn("ABANDONED", self.of("status"))
         self.of("amend", text="go on\n")

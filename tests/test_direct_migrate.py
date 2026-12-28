@@ -141,6 +141,17 @@ class Migrate(Base):
         (self.d / ".orderfield/1x/work/ran.txt").write_text("exit 1\n")
         self.assertIn("[ ] L1.1 same", self.of("resume"))
 
+    def test_what_1x_refused_to_close_stays_open(self):
+        home = self.old()
+        proof = {"proof_cite": "log.json", "proof_sha": hashlib.sha256(b"{}\n").hexdigest()}
+        rows = [("inside only", "verified_internal", {"surface": "contract"}), ("one side of a pair", "verified_contract", {"pair": True, "pair_checked": False}),
+                ("both sides", "verified_contract", {"pair": True, "pair_checked": True}), ("an inner part", "verified_internal", {"surface": "internal"})]
+        (home / "REQUIREMENTS.json").write_text(json.dumps({"requirements": [{"text": t, "status": x, **more, **proof} for t, x, more in rows]}))
+        self.of("start", "--migrate")
+        out = self.of("resume")
+        for text in ("[ ] L1.1 inside only", "[ ] L1.2 one side", "[n] L1.3 both sides", "[n] L1.4 an inner part"):
+            self.assertIn(text, out)
+
     def test_a_receipt_command_uses_the_new_place_of_its_file(self):
         home = self.old()
         (home / "work").mkdir()
