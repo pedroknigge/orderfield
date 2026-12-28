@@ -551,7 +551,8 @@ def skeleton(cmd: str) -> tuple[str, dict[int, tuple[int, int]], int]:
     s = WORDS.sub(plain, cmd)
     while (t := re.sub(r"[$<>]\([^()]*\)", "OUTPUT", re.sub(r"\$\(\([^()]*\)\)", "MATH", s))) != s:
         s = t
-    s = re.sub(r"\(\(\s*(?:\+\+)?(\w+)\s*(?:\+\+|\+?=[^()]*)?\)\)|\blet\s+(?:\+\+)?(\w+)[^\s;&|]*", r"\1\2=1", s)
+    s = re.sub(r"\(\(\s*(?:\+\+(\w+)|(\w+)\s*(?:\+\+|\+?=(?!=)[^()]*))\s*\)\)|\blet\s+(?:\+\+)?(\w+)[^\s;&|]*", r"\1\2\3=1", s)
+    s = re.sub(r"\(\([^()]*\)\)", " MATH ", s)  # a comparison is a test
     s = re.sub(r"&>>?\s*\S+|\d*[<>]+&?\s*[^\s;|&()]+", " ", s)
     names = set(re.findall(r"([A-Za-z]\w*)\s*\(\s*\)", s))
     sets = re.findall(r"\b(\w+)\+?=([^\s;&|()]*)", s)
@@ -590,6 +591,10 @@ def skeleton(cmd: str) -> tuple[str, dict[int, tuple[int, int]], int]:
         else:
             loops -= not words and x == "done"
             words.append(x)
+    for n in [n for n, (kind, _) in steps.items() if kind == 1]:  # `test -d app || exit 1` is a guard. `test -f out; r=$?` is a test
+        i = next(i for i, x in enumerate(out) if x.startswith(f"_t {n} "))
+        if steps[n][1] >= 0 and not (out[i + 1] == "||" and re.match(r"(exit|return|\{)", out[i + 2])):
+            steps[n] = (0, steps[n][1])
     return " ".join(out), steps, end_
 
 
@@ -607,7 +612,7 @@ def step(words: list[str], names: set[str], codes: set[str], steps: dict, at: tu
         if used and used <= codes:
             return text
         return f"{words[0]} 1" if op == "||" else f"{{ {stand(0)} || {words[0]} 1; {words[0]} 0; }}"
-    if re.fullmatch(r"(\w+\+?=\S*\s*)+", text) and (keyword or "OUTPUT" not in text):  # `export X=$(test)` has the code of `export`
+    if re.fullmatch(r"\w+\+?=\S*( \w+\+?=\S*)*", text) and (keyword or "OUTPUT" not in text):  # `export X=$(test)` has the code of `export`
         return re.sub(r"=(?!\$\?|\$\w+(?!\S)|\d+(?!\S))\S*", "=x", text)
     if used and used <= codes and re.fullmatch(r"(\[|test) [\w$?{}!=\- ]+\]?", text):
         return text
@@ -615,11 +620,11 @@ def step(words: list[str], names: set[str], codes: set[str], steps: dict, at: tu
     name = prog[0].rsplit("/", 1)[-1] if prog else ""
     if name == "trap" and "ERR" in words:
         raise ValueError("no usual form")
-    tests = name in ("sed", "awk") and "CODE" in text or name == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)", text)
+    tests = name in ("sed", "awk") and ("CODE" in text or "-f" in prog) or name == "kill" and "-0" in prog or name == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)", text)
     if name in QUIET or op in ("|", "|&") and name in FILTER and not tests:
         return ":"
     look = re.match(r"(\[\[?|test)\s+(!\s+)?-[a-zA-Z]\s|(command\s+-v|which|type|hash)\s", text)
-    shows = re.match(r"git (status|log|show|diff|branch)\b(?!.*--(exit-code|quiet|check))", text)
+    shows = re.match(r"git (status|log|show|diff|branch)(?![\w-])(?!.*--(exit-code|quiet|check|no-index))", text)
     return stand(0 if tests else 2 if name in WEAK or shows else 1 if look else 0)
 
 
@@ -635,31 +640,35 @@ def blind(cmd: str) -> bool:
         return False
     after = max((n for n, (kind, _) in steps.items() if not kind), default=0)  # `test -d app || exit 1; make test`: not a test. `make x; test -f x`: a test
     kinds = {n: 0 if kind == 1 and n > after else kind for n, (kind, _) in steps.items()}
-    tests = [n for n, kind in kinds.items() if kind == min(kinds.values())]
+    tests = [n for n, kind in kinds.items() if kind == min(kinds.values())][-40:]
     looks = [n for n, kind in kinds.items() if kind and n not in tests]
-    last = [n for n in tests if steps[n][1] == end_][-20:]
-    ones = [[n] for n in tests[-40:]]
-    sets = [[], tests, *ones, *([x for x in tests if x != n] for n in last)]
+    if len(tests) <= 5:
+        sets = [list(k) for size in range(len(tests) + 1) for k in itertools.combinations(tests, size)]
+    else:  # not all, but each one with a neighbor, and all but one
+        sets = [[], tests, *([n] for n in tests), *map(list, zip(tests, tests[1:])), *([x for x in tests if x != n] for n in tests)]
+    codes = sorted({1, 2} | {int(x) for x in re.findall(r"(?:\[|test) [^;&|\n]*?\b([1-9]\d{0,2})\b", text)})[-4:]  # `[ $? -lt 2 ]`
     turns = range(3 if "for _v" in text else 1)  # the steps of a set are bad in all turns of a loop, only in the first one, or only in the last one
     head = ('PATH=/nonexistent; exec 3>&1\n_t() { [ -z "$_s" ] || echo "@$1" >&3; case "$_k" in *" $1 "*) ;; *) return 0;; esac\n'
-            "[ $_m = 0 ] || [ $2 = 0 ] || [ $_n = $_m ] || return 0; return 1; }\n"
+            "[ $_m = 0 ] || [ $2 = 0 ] || [ $_n = $_m ] || return 0; return $_e; }\n"
             f'_c() {{ _d="x$_d"; [ ${{#_d}} -lt 99 ] || {{ echo "@deep" >&3; exit 1; }}; "$1"; }}\n_all() {{\n{text}\n}}\n')
     for base in ([], looks):  # `if [ ! -d app ]; then exit 1; fi` is good if the look is bad
-        runs = "".join(f"(_k='{''.join(f' {n} ' for n in k + base)}'; _m={m}; _n=0; _d=; _s={'1' * (not k and not m)}\n_all\n)\necho \"=$?\"\n" for k in sets for m in turns)
+        runs = [(k, m, e) for e in codes for k in sets for m in turns]
+        script = "".join(f"(_k='{''.join(f' {n} ' for n in k + base)}'; _m={m}; _e={e}; _n=0; _d=; _s={'' if i else 1}\n_all\n)\necho \"=$?\"\n" for i, (k, m, e) in enumerate(runs))
         try:
-            _, out = execute(head + runs, Path("/"), 20)
+            _, out = execute(head + script, Path("/"), 20)
         except OSError:
             return False
-        code = [x != "0" for x in re.findall(r"^=(\d+)$", out, re.M) for _ in range(3 // len(turns))]
-        if len(code) != 3 * len(sets) or "@deep" in out:  # an error of syntax, or a function that calls itself: the real run tells
+        got = [x != "0" for x in re.findall(r"^=(\d+)$", out, re.M)]
+        if len(got) != len(runs) or "@deep" in out:  # an error of syntax, or a function that calls itself: the real run tells
             return False
-        if not code[0]:
-            tells = [every and not (final and not first) for every, first, final in zip(*[iter(code)] * 3)]
-            if not any(tells[1:len(ones) + 2]):
+        if not got[0]:
+            red = {(frozenset(k), m, e): x for (k, m, e), x in zip(runs, got)}
+            tells = {(k, e): x and not (len(turns) > 1 and red[k, 2, e] and not red[k, 1, e]) for (k, m, e), x in red.items() if not m}
+            if not any(tells.values()):
                 return True
-            # `make && sh t.sh | tail`: the last test of the last statement must count, alone or after the others
-            ran = [n for n in last if f"@{n}\n" in out]
-            return bool(ran) and not tells[2 + ones.index([ran[-1]])] and code[3] == code[3 * (2 + len(ones) + last.index(ran[-1]))]
+            # `make && sh t.sh | tail`: the last test of the last statement must count for some results of the others
+            ran = [n for n in tests if steps[n][1] == end_ and f"@{n}\n" in out][-1:]
+            return bool(ran) and not any(x != tells.get((k ^ {ran[0]}, e), x) for (k, e), x in tells.items())
     return False
 
 
@@ -720,13 +729,13 @@ def made(before: dict[Path, dict]) -> dict:
 
 LATE = 1000  # the code of a check that did not end in its time; a signal gives a number below 0
 RUNNING: set[int] = set()  # the checks of this process
-STARTING: list[int] = []  # one for each check that starts now: its number is not known, so a signal waits in HITS
-HITS: list[int] = []
+CHECKS: list[int] = []  # one for each check that starts or runs now
+HITS: list[int] = []  # the signals that came during a check. An exception inside `Popen` can lose its process or its lock
 
 
 def interrupt(*_) -> None:
     """The handler of a signal. A check has its own process group, and it must end with `of`."""
-    if STARTING:
+    if CHECKS:
         return HITS.append(1)
     raise KeyboardInterrupt
 
@@ -747,30 +756,26 @@ def shell(cmd: str, root: Path, started=lambda pid: None) -> tuple[bool, str]:
 def execute(cmd: str, root: Path, limit: int = CHECK_TIMEOUT_S, started=lambda pid: None) -> tuple[int, str]:
     """(exit code, output). The output goes to a file: a pipe stays open while a background process has it."""
     with tempfile.TemporaryFile() as f:
-        STARTING.append(1)
+        CHECKS.append(1)
         try:
             p = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=os.name == "posix")
-        except BaseException:
-            STARTING.pop()
-            raise
-        try:
             RUNNING.add(p.pid)
-            STARTING.pop()
-            if HITS:
-                raise KeyboardInterrupt
-            started(p.pid)
-            code = p.wait(timeout=limit)
-        except BaseException as e:
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
-            p.wait()
-            if not isinstance(e, subprocess.TimeoutExpired):
-                raise
-            code = LATE
-        if os.name == "posix":  # what the check left in the background
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)
-        RUNNING.discard(p.pid)
+            try:
+                started(p.pid)
+                until, pause = time.monotonic() + limit, .001
+                while (code := p.poll()) is None and not HITS and time.monotonic() < until:
+                    time.sleep(pause)
+                    pause = min(pause * 2, .05)
+            finally:  # also what the check left in the background
+                with contextlib.suppress(OSError):
+                    os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
+                p.wait()
+                RUNNING.discard(p.pid)
+        finally:
+            CHECKS.pop()
+        if HITS:
+            raise KeyboardInterrupt
+        code = LATE if code is None else code
         f.seek(0)
         out = f.read().decode("utf-8", "replace").strip()
     return code, out if code != LATE else f"{out[-2000:]}\nno result after {limit} s".strip()

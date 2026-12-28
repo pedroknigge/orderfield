@@ -43,7 +43,7 @@ class Redact(unittest.TestCase):
                              ("DB_PASSWORDS: abc", "abc"), ('password: "hunter", "swordfish"', "fish"), ("password='don't tell anyone'", "tell"), ("password=007-bondx", "bond"), ("password: true love waits", "love"), ("password: null-terminated9", "term"),
                              ("API key: a1b2c3d4e5f6g7h8", "a1b2"), ("private key = abcdef", "abc"), ('{"password": "a\\"bcd"}', "bcd"), ("DB_PASSWORD=$ecret1", "ecret1"),
                              ("SECRET_KEY=/abc/def", "abc"), ('--password "two words" x', "words"), ("postgres://u:p/s@s@host/db", "p/s"), ('curl -u "me:pa ss" http://x', "ss"),
-                             ("host 2001:db8::1 is down", "db8"), ("fe80::1%en0", "fe80"), ("::ffff:10.1.2.3", "10.1")):
+                             ("_auth=dXNlcjpwYXNz", "dXNl"), ("//r.x/:_auth = dXNlcjpwYXNz", "dXNl"), ("https://api.x.com/?key=letters&x=1", "letters"), ("https://x.com/a?b=1&sig=abcdef", "abcdef"), ("host 2001:db8::1 is down", "db8"), ("fe80::1%en0", "fe80"), ("::ffff:10.1.2.3", "10.1")):
             self.assertNotIn(secret, redact_text(text), text)
 
     def test_normal_text_stays(self):

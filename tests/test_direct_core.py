@@ -468,6 +468,19 @@ make test || exit 1; if grep -q WARN log; then echo w; fi
 set -e\nmake test\ngit diff --stat | tail -1
 command -v make || make() { gmake "$@"; }; make test
 retry() { ./x && return 0; retry; }; retry
+sh a.sh; r=$?; ((r == 0))
+n=$(grep -c ok log); ((n))
+grep -c TODO src.txt || [ $? -eq 1 ]
+diff a b > d.out; [ $? -lt 2 ]
+sh a.sh; r=$?; test $r -ne 124 || exit 1; echo ok
+sh a.sh && (grep -q one log || grep -q two log)
+set -e; sh a.sh; grep -q one log || grep -q two log
+sh a.sh; test -f out.txt; r=$?; sh clean.sh; exit $r
+f=0; [ -f out.txt ] || f=1; sh clean.sh; exit $f
+sh a.sh; git diff --no-index want.txt got.txt
+git show-ref --verify refs/tags/v1
+sh server.sh & sleep 1; kill -0 $!
+cat log | awk -f check.awk
 cat names | sort -cu
 sort --check=quiet names; exit $?
 while read -r f; do test -f "$f" || exit 1; done < list
@@ -496,6 +509,7 @@ for a in 1; do for b in 2; do make test; echo ok; done; done"""
                 self.assertEqual(blind(cmd.replace(r"\n", "\n")), hides, cmd)
         (self.d / "a").write_text("x")
         t = time.time()
+        self.assertFalse(blind("X=" + ",".join(f"feature{i}=true" for i in range(40)) + " sh a.sh"))
         old, os.environ["PATH"] = os.environ["PATH"], f"{self.d}:{os.environ['PATH']}"
         try:
             (self.d / "tool").write_text(f"#!/bin/sh\ntouch {self.d}/b\n")
@@ -610,8 +624,21 @@ real, pids = subprocess.Popen, []
 def popen(*a, **k):
     p = real(*a, **k)
     pids.append(p.pid)
-    os.kill(os.getpid(), signal.SIGTERM)
+    if sys.argv[1] == "start":
+        os.kill(os.getpid(), signal.SIGTERM)
+    p._waitpid_lock = Lock(p._waitpid_lock)
     return p
+class Lock:  # the signal comes when Popen has its lock, and before it can release it
+    def __init__(self, real): self.real, self.sent = real, sys.argv[1] == "start"
+    def acquire(self, *a):
+        got = self.real.acquire(*a)
+        if not self.sent:
+            self.sent = True
+            os.kill(os.getpid(), signal.SIGTERM)
+        return got
+    def release(self): self.real.release()
+    def __enter__(self): return self.real.__enter__()
+    def __exit__(self, *a): return self.real.__exit__(*a)
 subprocess.Popen = popen
 try:
     core.execute("sleep 40", Path("."))
@@ -619,8 +646,9 @@ except KeyboardInterrupt:
     sys.exit(core.alive(pids[0]))
 sys.exit("no interrupt")
 """
-        r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": os.path.dirname(OF)}, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        for when in ("start", "wait"):
+            r = subprocess.run([sys.executable, "-c", code, when], env={**os.environ, "PYTHONPATH": os.path.dirname(OF)}, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stderr)
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_check_that_a_signal_ends_is_not_late(self):

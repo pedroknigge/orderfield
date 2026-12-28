@@ -266,7 +266,6 @@ def run(o) -> None:
         known[p.pid] = of.born(p.pid)
         c.update(pid=p.pid, born=known[p.pid], known=known)
         save(path, c)
-        release()
         say(f"{' '.join(filter(None, (name, o.model, o.effort)))} started for {of.spans(ids)}")
         q: queue.Queue = queue.Queue()
 
@@ -289,9 +288,11 @@ def run(o) -> None:
         limit = o.quiet_limit or math.inf
         while True:
             try:
-                line = q.get(timeout=1)
+                line = q.get(timeout=.5)
             except queue.Empty:
                 line = None if p.poll() is not None else ""  # a tool can hold the pipe after the harness ended
+            if hits:
+                raise KeyboardInterrupt
             now = time.time()
             if now - tick > 10:  # the machine slept; the child did not work in that time
                 c["seen"] += now - tick

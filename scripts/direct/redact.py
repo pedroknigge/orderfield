@@ -43,6 +43,7 @@ STRICT = (
     *(re.compile(rf"({k}[ \t]*[?:]?=>?[ \t]*)(?!=|(?i:{PLAIN})(?:\s|\Z)){VALUE}") for k in (f"(?i:{OUT})", NAME)),
     *(re.compile(rf"({k}[ \t]*:[ \t]*)(?!(?i:{PLAIN})[ \t]*(?:\n|\Z))[^\s][^\n]*") for k in (f"(?i:{OUT})", NAME)),
     re.compile(r"(?i)(\bbearer\s+)[^\s\"']{8,}"),
+    re.compile(r"(?i)((?<![A-Za-z0-9])_auth\s*=\s*|[?&](?:key|auth|sig|signature)=)[^\s\"'&]+"),  # npm, and a parameter of a URL
     re.compile(rf"(?i)((?<!\S)--(?:[a-z\-]{{1,30}}-)?(?:api-key|token|secret|password|passphrase)[ \t]+)(?!-){VALUE}"),
     re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]{0,20}://[^/\s@:]{0,100}:)\S+(?=@)"),
     re.compile(rf"(\bcurl\b(?:[^\n|;]|\\\n){{0,300}}?\s(?:-u\s*|--user[\s=]+)){VALUE}"),
