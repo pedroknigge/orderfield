@@ -153,6 +153,20 @@ class Need(Base):
         self.assertTrue((self.d / ".orderfield/done/1/ORDER.md").exists())
         self.assertIn("only the user", self.of("close", "--abandon", " ", rc=2))
 
+    def test_the_end_of_the_loop_does_not_open_a_closed_request(self):
+        self.of("start", "--loop", text="a\n")
+        self.of("close", "--abandon", "stop this")
+        self.of("loop", "--off", "no loop")
+        self.assertIn("ABANDONED", self.of("resume"))
+
+    def test_a_short_item_of_a_plan_is_a_requirement(self):
+        self.of("start", text="do plan.md\n")
+        (self.d / "plan.md").write_text("- Login\n- 2 doors\n- **\n")
+        out = self.of("plan", "plan.md")
+        self.assertIn("L1.1 Login", out)
+        self.assertIn("L1.2 2 doors", out)
+        self.assertNotIn("L1.3", out)
+
     def test_a_requirement_needs_evidence_and_a_changed_file_opens_it(self):
         self.of("start", text="a\n")
         self.of("need", "L1", "the sofa is red", "--from", "photo 3")
@@ -326,6 +340,13 @@ class Sessions(Base):
         self.go("s3", "amend", text="a correction\n")  # to the request that the session selected, not to the open one
         self.assertIn("a correction", self.go("s3", "status"))
         self.assertNotIn("a correction", self.go("s1", "status").split("also open")[0])
+
+    def test_the_done_requests_are_in_one_place(self):
+        self.go("s1", "start", text="first\n")
+        self.go("s2", "new", text="second\n")
+        self.go("s2", "close", "--abandon", "stop")
+        self.go("s2", "start", text="third\n")
+        self.assertEqual((self.d / "w/.orderfield/done/1/ORDER.md").read_text(), "second\n")
 
     def test_new_requests_at_the_same_time_are_all_stored(self):
         self.go("s0", "start", text="first\n")

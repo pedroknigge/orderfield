@@ -2,9 +2,10 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 
-from tests.test_direct_core import TRUE, Base
+from tests.test_direct_core import OF, TRUE, Base
 
 
 
@@ -47,6 +48,26 @@ class Migrate(Base):
         self.assertIn("request 2:", out)
         self.assertNotIn("closed one", out)
         self.assertTrue((self.d / ".orderfield/1x/fields/ord_3/ORDER.json").is_file())
+
+    def test_an_old_copy_at_the_top_is_not_a_field(self):
+        self.old(mission="old copy")
+        self.old(".orderfield/fields/ord_1", "the field")
+        out = self.of("start", "--migrate")
+        self.assertIn("the field", out)
+        self.assertNotIn("request 2:", out)
+        self.assertTrue((self.d / ".orderfield/1x/ORDER.json").is_file())
+        shutil.rmtree(self.d / ".orderfield")
+        self.old(mission="old copy")
+        self.old(".orderfield/fields/ord_1", "the field", spec_closed=True)
+        self.of("start", text="new\n")
+
+    def test_a_closed_field_in_a_package_does_not_hide_the_request_of_the_project(self):
+        self.of("start", text="translate the page\n")
+        self.old("web/.orderfield", spec_closed=True)
+        for verb, text in (("amend", "translate the footer\n"), ("resume", ""), ("hook", "{}")):
+            r = subprocess.run([sys.executable, OF, verb, *(["start"] if verb == "hook" else [])], cwd=self.d / "web", input=text, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("translate the footer", r.stdout)
 
     def test_goals_notes_and_open_backlog_go_with_it(self):
         self.old(constraints=["keep the old API stable"], notes=["port 4000 is taken"], done_when=["the export opens in Excel"],

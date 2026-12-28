@@ -26,6 +26,7 @@ if mode in ("slow", "stubborn", "leave"):
     open("kid", "w").write(str(k.pid))
     say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Ready"}}]}})
 if mode in ("slow", "stubborn"): time.sleep(30)
+if mode == "late": time.sleep(4)
 if mode == "die": sys.exit(3)
 if mode == "busy":  # silent, but at work
     t = time.time()
@@ -230,6 +231,10 @@ sleep 20
         self.assertEqual(rc, 1)
         self.assertIn("HUNG", out)
 
+    def test_a_quiet_limit_of_0_never_stops_a_child(self):
+        self.assertIn("HUNG", self.child("--quiet-limit", "1", mode="late")[1])
+        self.assertEqual(self.child("--quiet-limit", "0", mode="late")[0], 0)
+
     def test_files_must_be_in_the_project(self):
         for bad in ("../x", "/etc", ".orderfield/ORDER.md"):
             self.assertEqual(self.child(files=bad)[0], 2)
@@ -343,9 +348,10 @@ sleep 20
         p = self.child(mode="slow", wait=False)
         self.of("amend", "--changes", "L2", text="a is different\n")
         self.of("stop", "a")
+        self.assertNotIn("in work", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
         p.wait(timeout=10)
         self.assertIn("[ ] L2", self.of("resume"))
-        flag = f'"{sys.executable}" {OF} amend --changes L2 < /dev/null; echo more | "{sys.executable}" {OF} amend --changes L2'
+        flag = f'"{sys.executable}" "{OF}" amend --changes L2 < /dev/null; echo more | "{sys.executable}" "{OF}" amend --changes L2'
         rc, out = self.child(check=flag)
         self.assertEqual(rc, 1)
         self.assertIn("changed while a worked", out)

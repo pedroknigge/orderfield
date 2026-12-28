@@ -22,7 +22,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from direct import has_direct, homes, open_1x
+from direct import has_direct, homes, nearest, open_1x
 
 HERE = Path(__file__).resolve()
 VERSION = (HERE.parents[2] / "VERSION").read_text(encoding="utf-8").strip()
@@ -66,7 +66,7 @@ class Field:
 
     @staticmethod
     def find() -> "Field":
-        home = next(homes(Path.cwd()), None)
+        home = nearest(Path.cwd())
         if home and has_direct(home):
             f = Field.select(home, session()[1])
             if not f:
@@ -328,7 +328,7 @@ class Field:
         for e in self.events():
             if e["k"] == "closed":
                 out = e
-            elif e["k"] in ("start", "amend", "split", "need", "plan", "gap", "loop") or e.get("ok") is False:
+            elif e["k"] in ("start", "amend", "split", "need", "plan", "gap") or e.get("loop") or e.get("ok") is False:
                 out = None
         return out
 
@@ -337,7 +337,7 @@ class Field:
 
     def archive(self) -> None:
         """Keep a closed request in done/, so that its proofs do not run again for the next one."""
-        done = self.home / "done"
+        done = (self.home if self.n == 1 else self.home.parents[1]) / "done"  # one place for all requests
         done.mkdir(exist_ok=True)
         to = done / str(max((int(p.name) for p in done.iterdir() if p.name.isdigit()), default=0) + 1)
         to.mkdir()

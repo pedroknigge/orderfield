@@ -21,14 +21,21 @@ def has_direct(home: Path) -> bool:
     return (home / "log.jsonl").is_file() or (home / "ORDER.md").is_file()
 
 
+def nearest(cwd: Path) -> Path | None:
+    """The home that each command uses: a closed field of version 1 does not hide a request above it."""
+    found = list(homes(cwd))
+    return next((h for h in found if has_direct(h) or open_1x(h)), found[0] if found else None)
+
+
 def open_1x(home: Path) -> list[Path]:
     """The orders of version 1 in this home that are not closed. A file that is not readable counts as open."""
-    out = []
-    for p in (home / "ORDER.json", *sorted(home.glob("fields/*/ORDER.json"))):
+    out, fields = [], sorted(home.glob("fields/*/ORDER.json"))
+    for p in (home / "ORDER.json", *fields):
         if p.is_file():
             try:
-                closed = json.loads(p.read_text(encoding="utf-8")).get("spec_closed") is True
-            except (ValueError, AttributeError, OSError):
+                data = json.loads(p.read_text(encoding="utf-8"))
+                closed = data.get("spec_closed") is True or p.parent == home and data.get("id") in {x.parent.name for x in fields}  # an old copy
+            except (ValueError, AttributeError, OSError, TypeError):
                 closed = False
             if not closed:
                 out.append(p)

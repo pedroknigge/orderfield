@@ -11,7 +11,6 @@ ITEM = re.compile(r"(?:[-*+]|\d+[.)])\s+(?=\S)")
 FENCE = re.compile(r"(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})")
 NOT_ID = r"(?!\W{0,3}(?:SHA|ISO|RFC|UTF|TLS|SSL|HTTP|IPV|MD|AES|CRC|PEP|V|P)-?\d)"
 HEAD = re.compile(rf"#+\s+({NOT_ID}\W{{0,3}}(?:[A-Z][A-Z0-9]{{0,15}}(?:-[A-Z]?\d+)+\b|[A-Z]\d+(?:\s*[:—–)-]|\.\s)).*)")
-MIN = 8  # characters; a shorter item is a label
 
 
 def indent(line: str) -> int:
@@ -46,6 +45,6 @@ def items(text: str) -> list[tuple[str, int, int]]:
     seen: dict[str, tuple] = {}
     for t, a, b in out:
         t = " ".join(re.sub(r"^\[[ xX]\]\s*", "", t).split())
-        if len(t) >= MIN:
+        if re.search(r"\w", t):
             seen.setdefault(t.casefold(), (t, a, b))
     return list(seen.values())

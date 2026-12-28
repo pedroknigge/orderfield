@@ -15,8 +15,8 @@ class Items(unittest.TestCase):
         self.assertEqual(items("- [x] first item that\n  wraps here\n  - nested item one\n1. numbered item\n2) with a bracket\n"),
                          [("first item that wraps here", 1, 2), ("nested item one", 3, 3), ("numbered item", 4, 4), ("with a bracket", 5, 5)])
 
-    def test_code_rules_bold_text_and_labels_are_no_items(self):
-        self.assertEqual(items("```\n- in a block\n```\n---\n**bold** paragraph\n- a\n- ```sh\n  - in a block\n  ```\n~~~~\n- x y z here\n~~~\n~~~~\n"), [])
+    def test_code_rules_and_bold_text_are_no_items(self):
+        self.assertEqual(items("```\n- in a block\n```\n---\n**bold** paragraph\n- **\n- ```sh\n  - in a block\n  ```\n~~~~\n- x y z here\n~~~\n~~~~\n"), [])
 
     def test_a_heading_with_an_identifier_is_an_item(self):
         self.assertEqual([t for t, _, _ in items("# Plan\n## REQ-002 Login works\n## P0 — first\n### C5. Check it\n## SHA-256 sums\n## R1: Alpha\n")],

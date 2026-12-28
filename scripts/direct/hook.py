@@ -41,7 +41,7 @@ def hook(o) -> None:
     if data.get("cwd") and os.path.isdir(data["cwd"]):
         os.chdir(data["cwd"])
     try:
-        home = next(of.homes(of.Path.cwd()), None)
+        home = of.nearest(of.Path.cwd())
     except OSError:  # the directory was deleted
         return
     if not home or not of.has_direct(home):

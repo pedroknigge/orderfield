@@ -207,7 +207,7 @@ class Loop(Base):
 
     def test_words_of_the_user_during_a_pass_go_to_the_next_pass(self):
         self.of("prove", "L1-L2", TRUE)
-        self.plan(p1={"L1": [[None, f"echo more | '{sys.executable}' {OF} amend --changes L2 >/dev/null"]]})
+        self.plan(p1={"L1": [[None, f"echo more | '{sys.executable}' '{OF}' amend --changes L2 >/dev/null"]]})
         out = self.loop()
         self.assertIn("L2,L4 has no proof yet; prove it, then: of loop", out)
         self.assertIn("L2 changed while the reviewers worked", out)

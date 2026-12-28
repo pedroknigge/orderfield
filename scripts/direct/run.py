@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import queue
 import re
@@ -270,6 +271,7 @@ def run(o) -> None:
             threading.Thread(target=job, daemon=True).start()
         shown = saved = told = tick = busy = time.time()
         used, cpu, outside = 0.0, {}, set()
+        limit = o.quiet_limit or math.inf
         while True:
             try:
                 line = q.get(timeout=1)
@@ -312,7 +314,7 @@ def run(o) -> None:
             if now - shown >= 15:
                 shown = now
                 say(f"working; last: {c['last']}; last sign {now - c['seen']:.0f}s ago"
-                    + (f". The model writes a long answer or waits; `of` stops it at {o.quiet_limit}s" if now - c["seen"] >= 60 else ""))
+                    + (f". The model writes a long answer or waits; `of` stops it at {limit}s" if now - c["seen"] >= 60 and o.quiet_limit else ""))
             if now - told >= 10:
                 told = now
                 of.tell_host(f)
@@ -320,14 +322,14 @@ def run(o) -> None:
                 saved = now
                 was, cpu = cpu, tree(known)
                 used += sum(max(0, t - was.get(a, 0)) for a, t in cpu.items())  # not a sum of all: processes end
-                if now - busy >= min(BUSY_S, o.quiet_limit / 2):
+                if now - busy >= min(BUSY_S, limit / 2):
                     if used >= (now - busy) * 0.05:
                         c["seen"] = now
                     used, busy = 0.0, now
                 save(path, c)
-            if state == "reported" and now - c["seen"] >= min(LINGER_S, o.quiet_limit):
+            if state == "reported" and now - c["seen"] >= min(LINGER_S, limit):
                 break
-            if now - c["seen"] >= o.quiet_limit:
+            if now - c["seen"] >= limit:
                 state = "hung"
                 break
         if state == "failed" and not report:
@@ -454,6 +456,7 @@ def stop(o) -> None:
     end(known, getattr(signal, "SIGKILL", signal.SIGTERM))
     c.update(state="stopped", t1=time.time())
     save(path, c)
+    of.table(f)
     print(f"stopped {o.name}")
 
 
@@ -469,6 +472,6 @@ def register(verb) -> None:
     a.add_argument("--model")
     a.add_argument("--effort")
     a.add_argument("--review", action="store_true", help=argparse.SUPPRESS)  # only for `of loop`
-    a.add_argument("--quiet-limit", type=int, default=QUIET_LIMIT_S, metavar="S", help="stop a child with no output for S seconds")
+    a.add_argument("--quiet-limit", type=int, default=QUIET_LIMIT_S, metavar="S", help="stop a child with no output for S seconds; 0: never")
     a = verb("stop", stop, "stop one child")
     a.add_argument("name")

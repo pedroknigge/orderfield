@@ -158,6 +158,12 @@ class Files(unittest.TestCase):
                 r = subprocess.run(["python3", ROOT / "scripts/of.py", *args], input="{}", capture_output=True, text=True, cwd=tempfile.gettempdir())
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
+    def test_each_action_of_the_ci_is_in_the_list(self):
+        import re
+        text = (ROOT / "DEPENDENCIES.md").read_text(encoding="utf-8")
+        used = {x for p in (ROOT / ".github/workflows").glob("*.yml") for x in re.findall(r"uses: *([^@\s]+)@", p.read_text(encoding="utf-8"))}
+        self.assertEqual([x for x in sorted(used) if f"`{x}`" not in text], [])
+
     def test_the_skill_names_only_verbs_and_flags_that_exist(self):
         import re
         helps = {}
