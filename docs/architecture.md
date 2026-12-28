@@ -8,7 +8,7 @@
 
 | Path in `.orderfield/` | What | Who writes it |
 |---|---|---|
-| `ORDER.md` | The words of the user, read-only | `of start`, `of amend` |
+| `ORDER.md` | The words of the user, read-only (not on Windows) | `of start`, `of amend` |
 | `log.jsonl` | One event for each line, only added | each verb that changes something |
 | `REQUIREMENTS.md` | The list for people, written again by each command | derived |
 | `live/NAME.json`, `live/NAME.out` | State and raw output of a child | `of run` |
