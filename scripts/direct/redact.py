@@ -6,7 +6,7 @@ requirement. A match with only short lower-case words is a name (`sk-learn-pipel
 import re
 
 HIDDEN = "<redacted>"
-PREFIX = re.compile(r"(?:\b|(?<=/bot))(?:(?:sk|xai|gsk|pplx|hf|glpat|npm|whsec|vc[pkia]|sbp|sb_secret|dop_v1|GOCSPX|github_pat|gh[oprsu]|[sr]k_(?:live|test)|xox[a-z]|xapp)[-_]"
+PREFIX = re.compile(r"(?:\b|(?<=/bot))(?:(?:sk|pypi|xai|gsk|pplx|hf|glpat|npm|whsec|vc[pkia]|sbp|sb_secret|dop_v1|GOCSPX|github_pat|gh[oprsu]|[sr]k_(?:live|test)|xox[a-z]|xapp)[-_]"
                     r"[A-Za-z0-9_\-]{16,}|ya29\.[A-Za-z0-9_\-]{16,}|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}|AIza[A-Za-z0-9_\-]{35}|(?:AKIA|ASIA)[0-9A-Z]{16}"
                     r"|\d{8,10}:[A-Za-z0-9_\-]{35}|eyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+)")
 PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S)
@@ -25,6 +25,8 @@ VALUES = (  # the name stays, the value goes
     # but not a comparison, a color, a count or an empty value
     re.compile(rf"(?i)({KEY}(?:\s*[:=]\s*(?=\\?[\"'])|=(?=[^\s\"'])|\s*[:=]\s*(?=[^\s,;\"'\d]{{0,200}}\d)(?=[^\s,;\"']{{6}})))"
                r"(?!<redacted>|=|#[0-9a-f]{3,8}\b|(?:none|null|true|false|\d{1,3})\b)(?:\\\"[^\"\n]+\"|\"[^\"\n]+\"|'[^'\n]+'|[^\s,;\"'&]+)"),
+    # the name of a variable: SECRET_KEY_BASE, RAILS_MASTER_KEY, but not a path or another variable
+    re.compile(rf"((?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)[A-Z0-9_]{{0,20}}{QUOTE}\]?\s*[:=]\s*{QUOTE})(?![/.$<])(?=[^\s\"']{{0,200}}\d)[^\s\"',;&]{{16,}}"),
     FLAG,
     re.compile(r"(\bcurl\b(?:[^\n|;]|\\\n){0,300}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']+:)[^\s\"']+"),
 )

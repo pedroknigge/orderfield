@@ -47,6 +47,11 @@ class Readers(unittest.TestCase):
             for noise in ("", "not json", "[]", '"x"', "{}"):
                 self.assertEqual(h.read(noise), {}, name)
 
+    def test_half_of_a_character_can_go_to_a_file(self):
+        out = HARNESS["claude"].read('{"type": "result", "is_error": false, "result": "done \\ud83d", "usage": {}}')
+        self.assertEqual(out["report"], "done ?")
+        self.assertEqual(HARNESS["claude"].read('{"type": "result", "result": "\\ud83d\\ude00", "usage": {}}')["report"], "\U0001f600")
+
     def test_success_with_no_report_is_an_error(self):
         out = HARNESS["agy"].read('{"event":"result","result":{"status":"SUCCESS","response":""}}')
         self.assertTrue(out["error"])

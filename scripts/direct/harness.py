@@ -13,6 +13,8 @@ from pathlib import Path
 def load(line: str) -> dict:
     try:
         j = json.loads(line)
+        if "\\ud" in line.lower():  # half of a surrogate pair, which a cut of the harness can leave, cannot go to a file
+            j = json.loads(json.dumps(j, ensure_ascii=False).encode("utf-8", "replace"))
     except ValueError:
         return {}
     return j if isinstance(j, dict) else {}

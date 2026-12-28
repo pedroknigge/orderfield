@@ -197,7 +197,7 @@ def run(o) -> None:
                       "the slice and prove its lines yourself, or run this command with escalation")
     before = len(f.events())
     ids = f.pick(o.lines)
-    of.lasting(o.check, f.root)
+    of.lasting(o.check, f)
     name = o.harness or detect()
     if not name:
         raise of.Stop(f"this harness is not known. Ask the user which one the children can use, because it is a different account: --with {'|'.join(HARNESS)}")
@@ -469,7 +469,7 @@ def register(verb) -> None:
     a.add_argument("task", help="what to build, in one or two sentences")
     a.add_argument("--check", required=True, metavar="CMD", help="the command that proves the slice")
     a.add_argument("--files", required=True, type=lambda s: [x for x in s.split(",") if x], metavar="A,B",
-                   help="files or directories that only this child writes")
+                   help="files or directories that only this child writes, from the root of the project")
     a.add_argument("--with", dest="harness", metavar="HARNESS", help=f"{', '.join(HARNESS)}; default: this one, with its model")
     a.add_argument("--model")
     a.add_argument("--effort")

@@ -155,7 +155,7 @@ class Field:
         with open(self.log, "ab") as f:
             if f.tell() and not self.log.read_bytes().endswith(b"\n"):
                 f.write(b"\n")
-            f.write(line.encode() + b"\n")
+            f.write(line.encode("utf-8", "replace") + b"\n")
             f.flush()
             os.fsync(f.fileno())
 
@@ -241,9 +241,10 @@ class Field:
             read = set(e["read"])
             # the line numbers of an earlier version are not those of this one
             for x in [x for x in events[n:] if x["k"] == "need"] + [x for x in kept if x["t"] >= e["t"]]:
-                for name, a, b in re.findall(rf"(?<![\w./\\-])(?:\./)?({names}):(\d+)(?:-(\d+))?", x.get("from") or ""):
-                    if name == e["name"]:
-                        read |= set(range(int(a), int(b or a) + 1))
+                for name, spans_ in re.findall(rf"(?<![\w./\\-])(?:\./)?({names}):(\d+(?:[-,]\d+)*)", x.get("from") or ""):
+                    for part in spans_.split(",") if name == e["name"] else ():
+                        ends = part.split("-")
+                        read |= set(range(int(ends[0]), int(ends[-1]) + 1))
             path = self.root / e["path"]
             out.append((e, [n for n in e["lines"] if n not in read], path.is_file() and digest(path.read_bytes()) != e["file_sha"]))
         return out
@@ -495,13 +496,16 @@ def blind(cmd: str) -> str:
         steps = steps[:-2]
 
 
-def lasting(cmd: str, root: Path) -> None:
+def lasting(cmd: str, f: Field) -> None:
     """Refuse a command that cannot fail, or that cannot run again at close, perhaps on another day and by another agent."""
     if not re.sub(r"(?m)(^|\s)#.*$", "", cmd).strip():
         raise Stop("this command is empty, so it proves nothing")
     if hides := blind(cmd):
         raise Stop(f"the exit code of this command is that of `{hides}`, so it cannot fail, and it proves nothing. "
                    "The test itself must be the last command; `of` prints only the end of the output")
+    if any(e.get("cmd") == cmd and e.get("ok") for e in f.events()):  # it passed before, so it makes the temporary file itself
+        return
+    root = f.root
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
     made = re.findall(r"(?:>|\btee\s+(?:-a\s+)?|\s-o\s+)\s*['\"]?([^\s'\"`;|&<>()]+)", cmd)  # the command writes these itself
     for word in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
@@ -810,8 +814,8 @@ def need(o) -> None:
             ids = {base(i) for i in f.pick(o.line)}
             if len(ids) != 1 or not all(texts):
                 raise Stop("give one line of the user: of need L1 --from SOURCE 'REQUIREMENT' ...")
-            have = {p["text"].casefold() for p in f.parts().get(min(ids), []) if "drop" not in p}
-            if new := [t for t in dict.fromkeys(texts) if t.casefold() not in have]:
+            have = {(p["text"].casefold(), p.get("from", "")) for p in f.parts().get(min(ids), []) if "drop" not in p}
+            if new := [t for t in dict.fromkeys(texts) if (t.casefold(), o.source or "") not in have]:  # the same words from another place are other work
                 f.add("need", to=min(ids), needs=new, **{"from": o.source or ""})
     show(f)
 
@@ -956,7 +960,7 @@ def prove(o) -> None:
     f = Field.find().sound()
     before = len(f.events())
     ids = f.pick(o.lines)
-    lasting(o.command, f.root)
+    lasting(o.command, f)
     ok, out = shell(o.command, f.root)
     late = f.record(before, ids, cmd=o.command, ok=ok)
     from direct import loop
@@ -980,7 +984,7 @@ def note(o) -> None:
         why = " ".join(o.why.split())
         seen = {}
         for p in o.evidence or []:
-            path = f.root / p
+            path = Path(p).resolve() if Path(p).is_file() else f.root / p
             if not path.is_file():
                 raise Stop(f"--evidence {p}: no such file")
             seen[os.path.relpath(path, f.root)] = digest(path.read_bytes())
@@ -1155,6 +1159,10 @@ def main(argv=None) -> None:
         with contextlib.suppress(AttributeError):
             stream.reconfigure(encoding="utf-8", errors="replace")
     argv = sys.argv[1:] if argv is None else argv
+    if any(re.search("[\ud800-\udfff]", a) for a in argv):
+        raise Stop("a word of this command is not UTF-8, so it cannot be stored")
+    if bad := next((a for a in argv[:argv.index("--") if "--" in argv else None] if re.match(r"-h.*\s", a) or argv[0] == "need" and re.match(r"--(from|drop)=.*\s", a)), None):
+        raise Stop(f"{bad!r} looks like an option. Put -- before a text that starts with a hyphen, and write --from SOURCE as two words before it")
     o = parser(argv[0] if argv else "").parse_args(argv)
     if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook"):
         raise Stop(f"{child} is a child, and only the leader changes the field or posts. Put it in your report")

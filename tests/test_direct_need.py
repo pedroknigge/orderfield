@@ -170,6 +170,33 @@ class Need(Base):
         self.of("plan", "chat.md")
         self.assertEqual(talk.read_text(), "the talk")
 
+    def test_the_lines_of_a_plan_as_of_prints_them(self):
+        self.of("start", text="do plan.md\n")
+        (self.d / "plan.md").write_text("# iOS\n- Add login\n# Android\n- Add login\nblue\n- item two\nred\n")
+        self.assertIn("no requirement has lines 4-5,7", self.of("plan", "plan.md"))
+        self.of("keep", "context", "--from", "plan.md:5,7")
+        self.assertIn("no requirement has lines 4\n", self.of("status"))
+        for _ in range(2):  # the same command again adds nothing
+            out = self.of("need", "L1", "--from", "plan.md:4", "Add login")
+        self.assertNotIn("no requirement has", out)
+        self.assertEqual(out.count("Add login"), 2)
+
+    def test_a_text_that_looks_like_an_option_is_not_lost(self):
+        self.of("start", text="a tool\n")
+        for a in (("-h prints the usage",), ("it is fast", "--from=FILE reads FILE")):
+            self.assertIn("looks like an option", self.of("need", "L1", *a, rc=2))
+        self.assertIn("L1.1 -h prints the usage", self.of("need", "L1", "--from", "chat", "--", "-h prints the usage"))
+        if os.name != "nt":
+            self.assertIn("not UTF-8", self.of("keep", os.fsdecode(b"caf\xe9"), rc=2))
+
+    def test_the_evidence_is_in_the_directory_of_the_command(self):
+        self.of("start", text="a\n")
+        (self.d / "web").mkdir()
+        (self.d / "shot.png").write_text("another")
+        (self.d / "web/shot.png").write_text("this")
+        self.of("note", "L1", "blue", "--evidence", "shot.png", cwd=self.d / "web")
+        self.assertIn("L1: web/shot.png", self.of("resume"))
+
     def test_a_short_item_of_a_plan_is_a_requirement(self):
         self.of("start", text="do plan.md\n")
         (self.d / "plan.md").write_text("- Login\n- 2 doors\n- **\n")
@@ -206,6 +233,9 @@ class Need(Base):
             self.assertIn("temporary directory", self.of("prove", "L1", f'"{sys.executable}" {t.name}', rc=2))
         (self.d / "t.py").touch()
         self.of("prove", "L1", f'"{sys.executable}" {self.d / "t.py"}')
+        with tempfile.TemporaryDirectory() as t:
+            for _ in range(2):  # the command makes this file itself
+                self.of("prove", "L1", f"cp t.py {t}/out && cmp t.py {t}/out")
 
     def test_decisions_are_in_resume(self):
         self.of("start", text="a\n")
