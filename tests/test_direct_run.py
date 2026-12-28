@@ -275,6 +275,22 @@ sleep 20
             time.sleep(.05)
         return False
 
+    def test_a_tool_that_starts_during_the_stop_does_not_stay(self):
+        from direct import core, run
+        name = f"48.{os.getpid()}"
+        code = f"import subprocess, time\nfor _ in range(900): subprocess.Popen(['sleep', '{name}'], start_new_session=True); time.sleep(.003)"
+        p = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+        time.sleep(.5)
+        known = {p.pid: core.born(p.pid)}
+        run.end(known, signal.SIGKILL)
+        p.wait()
+        time.sleep(.2)
+        rows = [x.split(None, 2) for x in subprocess.run(["ps", "-axo", "pid=,stat=,command="], capture_output=True, text=True).stdout.splitlines()]
+        stay = [int(x[0]) for x in rows if x[1:][-1] == f"sleep {name}" and x[1][0] != "Z"]
+        for x in stay:
+            os.kill(x, signal.SIGKILL)
+        self.assertEqual(stay, [])
+
     def test_no_process_stays(self):
         self.assertEqual(self.child(mode="leave")[0], 0)
         self.assertTrue(self.kid_is_gone())

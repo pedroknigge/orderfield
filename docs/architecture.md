@@ -1,6 +1,6 @@
 # Architecture
 
-**Version:** `2.0.0` · Python 3.11+ standard library · no daemon, no database, no network of its own
+**Version:** `2.0.1` · Python 3.11+ standard library · no daemon, no database, no network of its own
 
 `of` stores the request of the user and events about it. It derives all other state from those two files each time that it runs.
 
@@ -62,6 +62,6 @@
 - `of` can see that a CLI is installed. It cannot see that the user is signed in.
 - A check can start a service in a session of its own (a daemon). That service stays, because other programs can use it.
 - `of` refuses a check whose exit code does not depend on its test. It asks the shell, with a stand-in for each program. It does not see a hidden result inside a script, in `sh -c '...'`, or in a `case`.
-- `of` looks at the processes of a child each 2 seconds. A tool that starts another process and ends in less time can leave it.
+- `of` looks at the processes of a child each 2 seconds. A tool that starts another process and ends in less time can leave it. The same is true if a kill ends the launcher before it stored the tool.
 - The sign of life of a child is its output or its processor time. After 15 minutes with neither, it is stopped.
 - The records of a harness have no public format. If a new version changes them, `of resume` finds less, and the field stays correct.

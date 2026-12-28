@@ -257,8 +257,21 @@ def finish(f: of.Field) -> None:
     print(f"\nLOOP CLEAN after {n} passes, {sum(counts)} defects found. next: {then}")
 
 
+RULES = """rules of the loop:
+- Run it in the background, as a swarm. New reviewers that do not know your work try to break each line that has proof.
+- A defect is a case: a command that fails now, with the words of the request that it breaks.
+- Find the cause of each defect and repair it, also in the other places where it can occur. Add a test to the project.
+  `of prove` the line again: this also runs its cases. Then `of loop` again.
+- A line with no defect leaves the loop. There is no fixed number of passes: continue until it prints LOOP CLEAN.
+  If it prints NO PROGRESS, ask the user.
+- If a case reads the request wrong: of loop --reject c3 'why'. The user sees this at the end.
+- If the user stops the loop: of loop --off 'the words of the user'
+- Do a step that nobody can undo (push, release, send) only after LOOP CLEAN.
+- At the end, tell the user the passes and the defects. Propose at most three improvements with a number that you measured; do not do them."""
+
+
 def register(verb) -> None:
-    a = verb("loop", loop, "one pass: new reviewers try to break each line that has no clean pass yet")
+    a = verb("loop", loop, "one pass: new reviewers try to break each line that has no clean pass yet", RULES)
     a.add_argument("--reject", nargs="+", metavar=("CASE", "WHY"), help="a case that reads the request wrong; close prints it")
     a.add_argument("--off", metavar="WHY", help="only if the user stops the loop: close needs no clean pass; close prints it")
     a.add_argument("--with", dest="harness", metavar="HARNESS", help="only if the user selected it")

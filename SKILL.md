@@ -1,11 +1,11 @@
 ---
 name: orderfield
-description: "v2.0.0. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
+description: "v2.0.1. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
 license: MIT
 compatibility: "Requires Python 3.11+. Children need one of these CLIs: claude, codex, grok, agy, opencode. Stdlib only."
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/of.py" *)
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -30,30 +30,8 @@ If `of` says that a field of version 1 is open: `of start --migrate` moves it to
 5. **Work.** Three or more independent parts with different files: use a swarm (rule 8). All other work: do it yourself.
 6. **Prove.** Compare each rule of a line with the code and with the test. Then: `of prove L5-L9 'TEST COMMAND'`. One command can prove many lines. Use `of note L1 'why'` only for a line of the user that is context, or that no command can test. A requirement from `of need` or `of plan` (`L1.2`) always needs `of prove`, or a note with `--evidence FILE`. Save a report or a comparison in a file, and give that file. Do not prove it with a command that tests something else, or that cannot fail (`true`, `| tail`, `; echo done`). Read a secret from the environment, because the command is stored. If only the eye can judge a requirement (an image, a design), look at the result and at the source together: `of note L1.2 'what you see, and what the source shows' --evidence render.png`. If they differ, repair it. If a line is not done: `of note --gap L7 'why'`. If a line is done but an item must stay out of it ("update all", and one package cannot): `of note --except L7 'item: why'`, one for each item.
 7. **Finish.** `of close` runs each proof again. Do not say that the work is complete before it prints CLOSED.
-8. **Swarm.** Children work at the same time, so eight parts take almost the time of one. Do not write the parts yourself first.
-   - Write only the shared base (package files, common types, configuration). Skip this if there is none.
-   - Start all children in one shell command, in the background if your harness can wake you when it ends:
-     ```sh
-     of() { python3 /ABSOLUTE/PATH/scripts/of.py "$@"; }
-     of run a L5 'Build a and its tests.' --files src/a.py,tests/test_a.py --check 'TEST COMMAND FOR a' &
-     of run b L6 'Build b and its tests.' --files src/b.py,tests/test_b.py --check 'TEST COMMAND FOR b' &
-     wait
-     ```
-   - One child for each part. `of run` holds the children for which the machine has no memory. A child sees the complete request, its lines, and its files. It has none of your context, so put a decision that it needs in the task.
-   - `--files` must not overlap; `of` refuses a second writer. Give each child its requirements (`of run living L1.4-L1.19 ...`). Many children can also have the same line: then write in the task which part is for each one.
-   - Only Claude and OpenCode stop a write outside `--files`. For codex, grok and agy, `of` prints WROTE OUTSIDE ITS FILES after an edit tool did it. It does not see a write from a shell command.
-   - Look one time, 10 seconds after the start, that no child was refused. Then do not poll. Each child ends with its report, and `of` runs the check and records the proof. The word of a child is no proof.
-   - If a check fails, correct a small defect yourself. Run the child again for a large one.
-   - At the end, prove the general lines with one short command that tests all parts, and run the complete test suite. Do not review again what a check proves.
-   - Children use your harness and your model. Do not ask the user about this. If `of run` says that the quota is low or empty, run `of team`, ask the user the question that it prints, and use the answer (`--with`, `--model`) for all children. Only the user can select another harness, because it uses a different account. If there is no answer, start no child: do the work yourself.
-   - If the user asks for other harnesses or models before that: `of team --all` prints them.
-9. **Loop.** Only if the user asks for a loop: `of start --loop`. When the lines have proof, run `of loop` (in the background, as a swarm). New reviewers that do not know your work try to break each line. A defect is a case: a command that fails now, with the words of the request that it breaks.
-   - Find the cause of each defect and repair it, also in the other places where it can occur. Add a test to the project. `of prove` the line again: this also runs its cases. Then `of loop` again.
-   - A line with no defect leaves the loop. There is no fixed number of passes: continue until it prints LOOP CLEAN. If it prints NO PROGRESS, ask the user.
-   - If a case reads the request wrong: `of loop --reject c3 'why'`. The user sees this at the end. If the user stops the loop: `of loop --off 'the words of the user'`.
-   - Do a step that nobody can undo (push, release, send) only after LOOP CLEAN.
-   - At the end, tell the user the passes and the defects. Propose at most three improvements with a number that you measured; do not do them.
-
-10. **A defect of `of`.** A traceback, lost data, or a message that contradicts this file. Finish the user's work first if you can. Then show the user the report and ask: `of issue 'TITLE' <<'EOF'` with the command, the result, and the wanted result. It posts nothing: it prints the text, similar open issues and a code. If one is the same, stop. Only after the user says yes: the same command with `--yes CODE`. The repository is public, so use no name, path or data of the user's project. A child never posts; it writes the defect in its report. A security defect goes to `SECURITY.md`, not here.
+8. **Swarm.** Children work at the same time, so eight parts take almost the time of one. Do not write the parts yourself first. Before the first child, read `of run --help`: it has the command for all children, and the rules for files, quota and a check that fails.
+9. **Loop.** Only if the user asks for a loop: `of start --loop`. When the lines have proof, read `of loop --help`, and run `of loop` until it prints LOOP CLEAN. Do a step that nobody can undo (push, release, send) only after that.
+10. **A defect of `of`.** A traceback, lost data, or a message that contradicts this file or a `--help`. Finish the user's work first if you can. Then read `of issue --help`. The report goes to a public repository, so it needs the yes of the user. A child never posts; it writes the defect in its report.
 
 The user sees progress in the output of each background command, or with `of watch` in a terminal.

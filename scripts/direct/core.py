@@ -187,8 +187,8 @@ class Field:
         return {i for i in ids if i in new or base(i) in new or i not in have}
 
     def add(self, kind: str, **data) -> None:
-        if kind in ("need", "drop", "plan", "split", "keep", "unkeep", "note", "gap", "except", "proof", "pass"):
-            self.going()  # the user can cancel the request while a command waits for the lock
+        if kind not in ("start", "amend", "join", "chat") and not (kind in ("closed", "loop") and "why" in data):
+            self.going()  # the user can cancel the request while a command waits for the lock, or before its first look
         name, sid = session()
         who = {"sid": sid} if sid else {}
         if sid and not any(e.get("sid") == sid for e in self.events()):
@@ -1377,8 +1377,8 @@ def parser(first: str = "") -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=VERSION)
     s = p.add_subparsers(dest="verb", required=True, metavar="VERB")
 
-    def verb(name, fn, text):
-        q = s.add_parser(name, help=text, description=text)
+    def verb(name, fn, text, rules=""):
+        q = s.add_parser(name, help=text, description=text, epilog=rules, formatter_class=argparse.RawDescriptionHelpFormatter)
         q.set_defaults(fn=fn)
         return q
 
@@ -1439,10 +1439,10 @@ def main(argv=None) -> None:
     if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook"):
         raise Stop(f"{child} is a child, and only the leader changes the field or posts. Put it in your report")
 
-    for s in (getattr(signal, x) for x in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, x)):
-        if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps its meaning
-            signal.signal(s, interrupt)
     try:
+        for s in (getattr(signal, x) for x in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, x)):
+            if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps its meaning
+                signal.signal(s, interrupt)
         if o.verb in ("need", "plan", "split", "keep", "prove", "note", "run") or o.verb == "close" and o.abandon is None or o.verb == "loop" and o.off is None:
             Field.find().going()
         o.fn(o)

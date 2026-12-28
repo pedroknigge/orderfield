@@ -2,7 +2,13 @@
 
 Each step needs the one before it. The owner says yes before the push, the tag and the release.
 
-## Before the pull request
+## Order of the work
+
+1. Open a draft pull request with the first commit. CI then runs each push on Linux, macOS and Windows, before a person or an agent reviews it.
+2. When CI is green and the work is complete, do one review round. Repair its findings, each with a test.
+3. Do not start a second round to get to zero findings. For 2.0.0, nine rounds found 62 defects, and the first run of CI found two that no round saw.
+
+## Before the merge
 
 ```bash
 git status --short
@@ -12,6 +18,8 @@ python3 scripts/run_tests.py
 bash scripts/validate-skill.sh
 npx --yes skills add . --list --full-depth
 ```
+
+If the engine changed, search longer than CI does: `python3 -m tests.test_direct_random 1000 200` runs 200 other random sequences, in 10 to 20 minutes.
 
 All commands must exit 0. The last one must list `orderfield` and `of`. Files of the user in the worktree stay out of the commit.
 
