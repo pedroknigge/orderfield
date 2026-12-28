@@ -150,9 +150,11 @@ def save(path: Path, c: dict) -> None:
     os.replace(tmp, path)
 
 
-def claim(f: of.Field, o, ids: list[int], name: str, places: int) -> dict | None:
+def claim(f: of.Field, o, ids: list[int], name: str, places: int, before: tuple) -> dict | None:
     """Refuse a second writer before a process starts. None: no free place now."""
-    with of.Field(f.root / of.DIR).lock():  # one lock for all requests, because they share the files
+    with of.Field(f.root / of.DIR).lock(), f.lock() if f.n > 1 else contextlib.nullcontext():  # one lock for all requests, because they share the files
+        if late := f.moved(before, ids):
+            raise of.Stop(f"{o.name} did not start: " + ("the request ended" if f.ended(before) else f"{of.spans(late)} changed. Read it again"))
         f.live.mkdir(exist_ok=True)
         for x, c in [(x, c) for x in of.Field.all(f.root / of.DIR) for c in x.children()]:  # also those of other sessions
             if c["state"] not in ("running", "lost") or (c["state"] == "lost" and not orphan(c)):
@@ -172,10 +174,10 @@ def claim(f: of.Field, o, ids: list[int], name: str, places: int) -> dict | None
     return c
 
 
-def wait_claim(f: of.Field, o, ids: list[int], name: str) -> dict:
+def wait_claim(f: of.Field, o, ids: list[int], name: str, before: tuple) -> dict:
     """A place is free when another launcher ends. That process is not a child of this one, so its state file is read."""
     places, told = team.limit(), False
-    while not (c := claim(f, o, ids, name, places)):
+    while not (c := claim(f, o, ids, name, places, before)):
         if not told:
             print(f"{o.name}: waits for a free place; {places} children run now", flush=True)
             told = True
@@ -225,7 +227,7 @@ def run(o) -> None:
     exe = shutil.which(h.binary)
     if not exe:
         raise of.Stop(f"{h.binary} is not on PATH; do the slice yourself or use --with")
-    c = wait_claim(f, o, ids, name)
+    c = wait_claim(f, o, ids, name, before)
     path, t0 = f.live / f"{o.name}.json", c["t0"]
 
     def say(text: str) -> None:
@@ -410,7 +412,7 @@ def run(o) -> None:
         raise SystemExit(130)
     late = []
     if state == "reported" or not ok:  # a check that passes before the work proves nothing
-        late = f.record(before, ids, cmd=o.check, ok=ok, by=o.name, files=o.files, harness=name, child=state, s=round(final["t1"] - t0, 1), **cost)
+        late = f.record(before, ids, cmd=o.check, ok=ok, **of.made(loans), by=o.name, files=o.files, harness=name, child=state, s=round(final["t1"] - t0, 1), **cost)
     c.update(final)
     save(path, c)
     for s, handler in old.items():
@@ -435,7 +437,7 @@ def run(o) -> None:
 
 def touched(root: Path, files: list[str], since: float) -> bool:
     for x in (root / y for y in files):
-        for p in (x, *(Path(d) / n for d, _, names in os.walk(x) for n in names)):
+        for p in (x, *(Path(d) / n for d, _, names in os.walk(x) for n in ("", *names))):  # a removed file changes only its directory
             if p.exists() and p.stat().st_mtime >= since - 1:
                 return True
     return False

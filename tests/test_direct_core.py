@@ -67,6 +67,20 @@ class Core(Base):
         self.assertIn("[x] L1", out)
         self.assertIn("already holds", self.of("amend", text="b is now c\n"))
 
+    def test_the_same_amend_with_its_lines_is_stored_one_time(self):
+        self.of("start", text="a\nb\n")
+        for _ in range(2):
+            out = self.of("amend", "--changes", "L2", text="b is now c\n")
+        self.assertIn("already holds", out)
+        self.assertEqual(out.count("b is now c"), 1)
+        self.assertEqual(self.of("amend", "--changes", "L1", text="b is now c\n").count("b is now c"), 2)  # it is for another line
+
+    def test_a_requirement_has_no_number_zero(self):
+        self.of("start", text="a\n")
+        self.of("need", "L1", "one", "two")
+        for args in (("need", "--drop", "L1.0", "wrong"), ("prove", "L1.0", TRUE), ("prove", "L1.0-L1.2", TRUE)):
+            self.assertIn("bad line list", self.of(*args, rc=2))
+
     def test_direct_edit_of_the_order_is_restored(self):
         self.of("start", text="a\nb\n")
         p = self.d / ".orderfield/ORDER.md"
@@ -403,7 +417,12 @@ class Core(Base):
                      "echo start; grep -q 1.0 v", "grep -q TODO v && exit 1; exit 0", "if grep -q TODO v; then exit 1; fi; true", "set -e; grep -q 1.0 v; echo ok", "set -o errexit; grep -q 1.0 v; echo ok", "set -u -e; grep -q 1.0 v || true; test -f v; echo ok", "set -euo pipefail; grep 1 v | tail -1; echo ok",
                      "test -f v && echo ok", "echo a | grep a", "echo a | awk '{exit $1 != \"a\"}'", "if test -f v; then echo ok; else exit 1; fi",
                      "for f in v; do test -f $f || exit 1; done", "grep -q TODO v && exit 1 || true", "grep -q TODO v && { echo found; exit 1; } || echo clean",
-                     "grep -q 1.0 v || exit 1", "grep -q 1.0 v; exit $?", "grep -q 1.0 v & p=$!; wait $p", "cat v | sort -c", "cat v | tail -1 > out.txt; grep -q 1 out.txt"):
+                     "grep -q 1.0 v || exit 1", "grep -q 1.0 v; exit $?", "grep -q 1.0 v & p=$!; wait $p", "cat v | sort -c", "cat v | tail -1 > out.txt; grep -q 1 out.txt",
+                     "grep -q 1.0 v &&\n echo ok", "grep -q 1.0 v \\\n && echo ok", "cat v |\n grep -q 1.0", "cd . || exit 1; grep -q 1.0 v || exit 1; echo ok",
+                     "cd . && grep -q 1.0 v || exit 1; echo ok", "grep -q 1.0 v || { rm -f log; exit 1; }; echo ok", "test -f v || exit 1; echo ok",
+                     "test -f v || exit 1; test -d . || exit 1; echo ok", "if ! grep -q 1.0 v; then echo no; exit 1; fi; echo ok",
+                     "for f in v; do grep -q 1.0 $f || exit 1; done; echo ok", "grep -q 1.0 v & p=$!; wait $p || exit 1; echo ok", "true; [ $? = 0 ] || exit 1; echo ok",
+                     "grep -q 1.0 v; r=$?; rm -f log; [ $r -eq 0 ] || exit $r; echo ok"):
             self.of("prove", "L1", good)
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
@@ -412,6 +431,19 @@ class Core(Base):
         with tempfile.TemporaryDirectory() as t:
             for _ in range(2):
                 self.of("prove", "L1", f"echo hi > {t}/out && grep -q hi {t}/out")
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_failed_first_run_leaves_its_temporary_files(self):
+        self.of("start", text="a\n")
+        with tempfile.TemporaryDirectory() as t:
+            cmd = f"test -d {t}/v || (mkdir {t}/v && echo hi > {t}/v/tool); grep -q hi {t}/v/tool && test -f ok.txt"
+            late = f"sh {t}/late.sh"
+            self.of("prove", "L1", cmd, rc=1)
+            self.of("prove", "L1", late, rc=1)
+            (self.d / "ok.txt").touch()
+            Path(t, "late.sh").write_text("exit 0\n")  # the agent made this one, not the command
+            self.of("prove", "L1", cmd)
+            self.assertIn("temporary directory", self.of("prove", "L1", late, rc=2))
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
     def test_a_check_in_a_temporary_directory_is_refused(self):
@@ -508,7 +540,11 @@ sys.exit("no interrupt")
                     "make test | LC_ALL=C sort", "make test | /usr/bin/tail", "make test || /bin/true", "make test & wait", "if ! make test; then echo FAILED; fi",
                     "for f in *; do echo $f; done", "test a = b &", "make test | tail && echo ok",
                     "make test | tail -5 || exit 1", "make test | tail -5; exit $?", 'make test | tail -5; exit "$?"', "make test || true; exit", "set -e; make test || true", "set -e; make test | tail -3; echo ok", "set -e; make test || true; echo ok", "make test & exit $?", "make test & exit", "if ! make test; then cat log; fi", "if make test; then echo ok; else tail -3 log; fi",
-                    "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log"):
+                    "make test > log; tail -3 log", "make test || cat log", "make test; rm -f log",
+                    "make test | \\\n tail -5", "make test; \\\n echo ok", "make test || \\\n true", "make test |\n tail -5",
+                    "cd app || exit 1; make test; echo ok", "cd app || { echo no; exit 1; }; make test; echo ok", "test -d app || exit 1\nmake test\necho ok",
+                    "if [ ! -d app ]; then exit 1; fi; make test; echo ok", "command -v make || exit 1; make test; echo ok", "make test; cd .. || exit 1; echo ok",
+                    "make test | tail -3 || exit 1; echo ok"):
             self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
         for bad in ("", "  ", "# make test"):
             self.assertIn("empty", self.of("prove", "L1", bad, rc=2), bad)

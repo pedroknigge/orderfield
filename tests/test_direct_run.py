@@ -30,7 +30,7 @@ if mode == "late": time.sleep(4)
 if mode == "die": sys.exit(3)
 if mode == "busy":  # silent, but at work
     t = time.time()
-    while time.time() - t < 7: pass
+    while time.time() - t < 12: pass
 if mode == "short":  # many processes, one after the other
     import subprocess
     t = time.time()
@@ -40,7 +40,7 @@ if mode == "pipe":  # the tool is in its own group, and the harness ends on its 
     open("kid", "w").write(str(subprocess.Popen(["sleep", "40"], stdout=subprocess.DEVNULL, start_new_session=True).pid))
     while True: say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Ready"}}]}}); time.sleep(.2)
 if mode == "delete":
-    os.remove("old.py"); say(type="result", is_error=False, result="gone"); sys.exit()
+    [os.remove(x) for x in ("old.py", "src/sub/old.py") if os.path.exists(x)]; say(type="result", is_error=False, result="gone"); sys.exit()
 if mode == "linger":  # the final message, and then it does not end
     import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if mode == "alive":
@@ -209,7 +209,7 @@ sleep 20
 
     def test_a_silent_child_at_work_is_not_stopped_but_a_keep_alive_is_no_work(self):
         with ThreadPoolExecutor() as x:
-            busy = x.submit(self.child, "--quiet-limit", "4", mode="busy")
+            busy = x.submit(self.child, "--quiet-limit", "8", mode="busy")
             alive = x.submit(self.child, "--quiet-limit", "3", name="b", lines="L3", files="b.py", mode="alive")
             self.assertEqual(busy.result()[0], 0, busy.result()[1])
             self.assertIn("HUNG", alive.result()[1])
@@ -246,6 +246,8 @@ sleep 20
                              env={**env, "OF_REQUEST": "2"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
         self.assertIn("waits for a free place", p.stdout.readline())
+        subprocess.run([sys.executable, OF, "close", "--abandon", "the user cancelled"], cwd=self.d, env={**env, "OF_REQUEST": "2"}, check=True, capture_output=True)
+        self.assertIn("b did not start: the request ended", p.communicate(timeout=60)[0])  # child a still runs
 
     def test_files_must_be_in_the_project(self):
         for bad in ("../x", "/etc", ".orderfield/ORDER.md"):
@@ -334,6 +336,13 @@ sleep 20
         self.assertEqual(rc, 0, out)
         self.assertNotIn("changed nothing", out)
         self.assertIn("L2 **proved**", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
+
+    def test_a_file_deleted_in_a_subdirectory_is_a_change(self):
+        (self.d / "src/sub").mkdir(parents=True)
+        for x in ("src/sub/old.py", "src/sub/stay.py", "src/sub", "src"):
+            (self.d / x).touch()
+            os.utime(self.d / x, (1, 1))
+        self.assertNotIn("changed nothing", self.child(files="src", mode="delete")[1])
 
     def test_stop_does_not_kill_a_process_that_got_the_old_number(self):
         other = subprocess.Popen(["sleep", "30"])

@@ -274,6 +274,25 @@ class Need(Base):
         self.of("prove", "L1.1", TRUE)
         self.assertIn("plan.md lines 1", self.of("close", rc=1))
 
+    def test_a_later_line_that_names_the_plan_gets_only_its_new_items(self):
+        plan = self.d / "plan.md"
+        plan.write_text("- a login form\n- a logout button\n- a map\n")
+        self.of("start", text="Do the plan\n")
+        self.of("plan", "plan.md")
+        self.of("prove", "L1", TRUE)
+        self.of("need", "--drop", "L1.3", "the user said no")
+        self.of("amend", text="I added one item to plan.md\n")
+        plan.write_text("- a login form\n- a logout button\n- a map\n- a search box\n")
+        out = self.of("plan", "plan.md")
+        self.assertIn("[ ] L3.1 a search box", out)
+        self.assertEqual([out.count(x) for x in ("a login form", "a logout button", "a map")], [1, 1, 0])
+        self.assertIn("a map", self.of("plan", "plan.md", "--line", "L3"))  # the leader puts a dropped item below this line
+
+    def test_a_rule_below_a_heading_is_no_text(self):
+        (self.d / "plan.md").write_text("# Shop\n\n## Add a login form\n---\n## Add a search box\n***\n## Example\n```sh\n```\n- the page is blue\n## Colors\n```\nred\n```\n")
+        self.of("start", text="Do plan.md\n")
+        self.assertIn("no requirement has lines 3,5,13\n", self.of("plan", "plan.md"))
+
     def test_a_cut_plan_is_read_again(self):
         plan = self.d / "plan.md"
         plan.write_text("Intro prose here.\n- The page has a login form\n")

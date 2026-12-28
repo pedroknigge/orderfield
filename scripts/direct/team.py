@@ -72,7 +72,7 @@ def quotas() -> dict[str, tuple[float, float]]:
     out = {}
     if exe := shutil.which("orca"):
         with contextlib.suppress(OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
-            r = subprocess.run([exe, "account", "list", "--json"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+            r = subprocess.run([exe, "account", "list", "--json"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
             data = json.loads(r.stdout)
             limits = (data.get("result") or data).get("rateLimits") or {}
             for name, key in ORCA.items():

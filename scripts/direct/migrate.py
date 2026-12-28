@@ -143,7 +143,7 @@ def build(f: Field, old: Path, kept: str) -> str:
     proofs = [verified(r, left, f.root) for r in rows]
     for n, (r, proof) in enumerate(zip(rows, proofs), 1):
         if proof and "cmd" in proof:
-            f.add("proof", lines=[PART + n], cmd=proof["cmd"], ok=True)
+            f.add("proof", lines=[PART + n], cmd=re.sub(rf"(?<![\w.-]){re.escape(DIR)}(?![\w.-])", away, proof["cmd"]), ok=True)
         elif proof is not None:
             seen = {f"{away}/{p.removeprefix(DIR + '/')}" if p.startswith(DIR + "/") else p: sha for p, sha in proof.items()}
             f.add("note", lines=[PART + n], why=f"verified in the 1.x field: {r.get('proof_cite') or r.get('id')}", **({"seen": seen} if seen else {}))

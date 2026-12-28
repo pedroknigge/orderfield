@@ -141,6 +141,17 @@ class Migrate(Base):
         (self.d / ".orderfield/1x/work/ran.txt").write_text("exit 1\n")
         self.assertIn("[ ] L1.1 same", self.of("resume"))
 
+    def test_a_receipt_command_uses_the_new_place_of_its_file(self):
+        home = self.old()
+        (home / "work").mkdir()
+        (home / "work/check.txt").write_text("x")
+        (self.d / "run.json").write_text(json.dumps({"kernel_attested": True, "command": "test -f .orderfield/work/check.txt && test ! -e my.orderfield"}))
+        (home / "REQUIREMENTS.json").write_text(json.dumps({"requirements": [
+            {"text": "a", "status": "verified_contract", "proof_cite": "run.json", "proof_sha": hashlib.sha256((self.d / "run.json").read_bytes()).hexdigest()}]}))
+        self.of("start", "--migrate")
+        self.assertIn("test -f .orderfield/1x/work/check.txt && test ! -e my.orderfield", self.of("resume"))
+        self.assertIn("CLOSED", self.of("close"))
+
     def test_a_proof_of_1x_is_also_about_the_files_of_the_product(self):
         home = self.old()
         subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)

@@ -70,7 +70,8 @@ class Claude(Harness):
 
     def argv(self, exe, o, root, text):
         name = lambda x: re.sub(r"([\\\[\]*?!])", r"\\\1", x)  # noqa: E731  # app/[id]/page.tsx is a name, not a pattern
-        edit = ["Edit(./**)" if x == "." else f"Edit(./{name(x)}{'/**' if (Path(root) / x).is_dir() or not Path(x).suffix else ''})" for x in o.files]
+        ends = lambda p: ["/**"] if p.is_dir() else [""] if p.is_file() else ["", "/**"]  # noqa: E731  # a new name can be a file or a directory
+        edit = [r for x in o.files for r in (["Edit(./**)"] if x == "." else [f"Edit(./{name(x)}{e})" for e in ends(Path(root) / x)])]
         rules = {"permissions": {"allow": ["Read(./**)", *edit, f"Bash({o.command})"], "deny": ["Edit(./.orderfield/**)"]}}
         a = [exe, "-p", "--restricted", "--tools", "Bash,Read,Edit,Write,Grep,Glob", "--strict-mcp-config", "--permission-mode", "dontAsk",
              "--permission-prompts", "none", "--settings", json.dumps(rules), "--no-session-persistence",

@@ -315,7 +315,7 @@ class Field:
     def pick(self, spec: str) -> list[int]:
         have, out = self.lines(), []
         for part in filter(None, re.split(r"[,\s]+", spec)):
-            m = re.fullmatch(r"L?(\d+)(?:\.(\d+))?(?:-L?(\d+)(?:\.(\d+))?)?", part, re.I)
+            m = re.fullmatch(r"L?(\d+)(?:\.([1-9]\d*))?(?:-L?(\d+)(?:\.([1-9]\d*))?)?", part, re.I)
             if not m:
                 raise Stop(f"bad line list {spec!r}; use L3,L5-L9 or L3.1")
             a = (int(m[1]), int(m[2] or 0))
@@ -525,13 +525,60 @@ def word(step: str) -> str:
     return names[0].rsplit("/", 1)[-1] if names else ""
 
 
+def step(s: str) -> str:
+    """A step with no `(`, `{`, `!` or keyword around its command."""
+    return re.sub(r"[\s)}]+$", "", re.sub(r"^[\s({!]*(?:(?:if|elif|while|until|then|else|do)\b[\s({!]*)*", "", s))
+
+
+def tests(x: str) -> bool:
+    """The exit code of this step tells something. A copy or a message is no test."""
+    if re.match(r"(for|case|esac|fi|done|set|exit|trap)\b", x) or not word(x):
+        return False
+    return word(x) not in AFTER or word(x) in ("sed", "awk") or bool(re.match(r"wait\s+\S|sort\s.*(-[a-zA-Z]*[cC]\b|--check)", x))
+
+
+def stops(steps: list[str]) -> bool:
+    """An `exit N` in these steps comes from a test. That of a guard (`cd app || exit 1`) counts only if no test comes after it."""
+    for k in (k for k in range(0, len(steps), 2) if re.search(r"\bexit [1-9$]", steps[k])):
+        j = k  # the start of its block
+        while j and steps[j - 1] not in ("&&", "||") and not re.match(r"[\s({]*(then|else|do)\b", steps[j]):
+            j -= 2
+        if not j:
+            return True
+        why = []
+        if steps[j - 1] in ("&&", "||"):
+            for i in range(j - 2, -1, -2):
+                why += [i] if steps[i + 1] != "|" else []  # a pipe gives the code of its last program
+                if i and steps[i - 1] not in ("&&", "||", "|"):
+                    break
+        else:
+            i = j - 2
+            while i > 0 and not re.match(r"[\s({]*(if|elif|while|until|for|case)\b", steps[i]):
+                i -= 2
+            why = [i]
+            while i + 2 < j and not re.match(r"[\s({]*(then|do)\b", steps[i + 2]):
+                why.append(i := i + 2)
+        guard = [i for i in why if re.match(r"(\[\[?|test)\s+(!\s+)?-[a-zA-Z]\s|(command\s+-v|which|type|hash)\s", step(steps[i]))]
+        moves = [i for i in why if word(step(steps[i])) in AFTER - QUIET and not tests(step(steps[i]))]
+        if any(i not in guard + moves and word(step(steps[i])) not in QUIET for i in why):
+            return True
+        others = [i for i in range(k + 2 if guard else 0, len(steps), 2) if i not in why]
+        if guard + moves and not any(tests(step(steps[i])) for i in others):
+            return True
+    return False
+
+
 def blind(cmd: str) -> str:
-    """The last command of `cmd`, if it hides the exit code of what comes before it. Empty: the command can fail."""
-    s = re.sub(r"\\.", "x", cmd, flags=re.S)
+    """The last command of `cmd`, if it hides the exit code of what comes before it. Empty: the command can fail.
+
+    It knows the usual forms. It is no shell, so a command that is made to deceive it can pass.
+    """
+    s = re.sub(r"\\(.)", lambda m: " " if m[1] == "\n" else "x", cmd, flags=re.S)
     s = re.sub(r"""'[^']*'|"[^"]*"|`[^`]*`""", "x", s.replace('"$?"', "$?"))
     while (t := re.sub(r"\$\(\([^()]*\)\)|\$\([^()]*\)", "x", s)) != s:
         s = t
     s = re.sub(r"(?m)(^|\s)#.*$", "", s)
+    s = re.sub(r"(&&|\|\|?)\s*\n\s*", r"\1 ", s)
     s = re.sub(r"&>>?\s*\S+|\d*[<>]+&?\s*[^\s;|&()]+", " ", s)
     s = re.sub(r"[\s;)}]+$", "", s)
     steps = re.split(r"(\|\||&&|\|&?|;|&|\n)", s)
@@ -567,7 +614,7 @@ def blind(cmd: str) -> str:
             return ""
         if op != "&&":  # `test && echo ok` has the exit code of the test
             before = "".join(steps[:-1])
-            if op in (";", "\n", "||") and re.search(r"\bexit [1-9$]", before):  # `grep x f && exit 1; exit 0` can fail
+            if op in (";", "\n", "||") and stops(steps[:-2]):  # `grep x f && exit 1; exit 0` can fail
                 return ""
             if op in (";", "\n") and (m := STRICT.search(before)):  # after `set -e` each step that can fail is a test
                 pipe = "set -o pipefail; " * ("pipefail" in cmd)
@@ -589,7 +636,8 @@ def testing(cmd: str) -> None:
 
 
 def borrowed(cmd: str, f: Field) -> dict[Path, dict]:
-    """{temporary file or directory that the command names and that is here before it runs: the state of its files}"""
+    """{temporary file or directory that the command names: the state of its files before it runs}"""
+    own = {p for e in f.events() if e.get("cmd") == cmd for p in e.get("made", [])}
     if any(e.get("cmd") == cmd and e.get("ok") for e in f.events()):  # it passed before, so it makes the file itself
         return {}
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
@@ -598,7 +646,11 @@ def borrowed(cmd: str, f: Field) -> dict[Path, dict]:
         path = Path(name).resolve()
         if path in tmp or path.is_relative_to(f.root) or not any(path.is_relative_to(t) for t in tmp):
             continue
-        if path.is_file():
+        if str(path) in own:
+            continue
+        if not path.exists():
+            out[path] = {}
+        elif path.is_file():
             out[path] = marks(path)
         elif path.is_dir() and re.search(rf"(?:\b(?:cd|pushd)|\s-C)\s+['\"]?{re.escape(name)}", cmd) and (old := marks(path)):
             out[path] = old
@@ -617,10 +669,16 @@ def marks(path: Path) -> dict[str, tuple]:
 def lent(before: dict[Path, dict]) -> str:
     """The proof is good, but it read a temporary file that it did not write. Later, or for another agent, that file is gone."""
     for path, old in before.items():
-        if old.items() <= marks(path).items():
+        if old and old.items() <= marks(path).items():
             return (f"{path} is in a temporary directory and the command does not write it, so the proof cannot run again later. "
                     f"Move it to the tests of the project or to {DIR}/checks")
     return ""
+
+
+def made(before: dict[Path, dict]) -> dict:
+    """What the command itself put in the temporary directory. If it failed, its next run can find that there."""
+    out = [str(p) for p, old in before.items() if not old and marks(p)]
+    return {"made": out} if out else {}
 
 
 LATE = 1000  # the code of a check that did not end in its time; a signal gives a number below 0
@@ -903,7 +961,8 @@ def amend(o) -> None:
         old = f.order.read_text(encoding="utf-8").rstrip("\n")
         last = next((e for e in reversed(f.events()) if "sha" in e), {})
         later = {e["k"] for e in f.events() if e["t"] > last.get("t", 0)}  # the same words after some work: the user says it again
-        if not o.changes and not later - {"join", "chat"} and text == last.get("msg", last.get("text")):  # the same command, sent again
+        same_ = text == last.get("msg", last.get("text")) and (not o.changes or o.changes == last.get("asked"))
+        if same_ and not later - {"join", "chat"}:  # the same command, sent again
             print("the order already holds this message; nothing was added\n")
         else:
             at = old.count("\n") + 3
@@ -915,7 +974,7 @@ def amend(o) -> None:
                     one = i >= PART and "." in word and "from" in parts[base(i)][order(i)[1] - 1]
                     ends.add(i) if one else whole.add(base(i))
             gone = [i for i in f.lines() if i >= PART and base(i) in whole and "from" in parts[base(i)][order(i)[1] - 1]]
-            f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, changes=sorted(whole),
+            f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, asked=o.changes, changes=sorted(whole),
                           ends=sorted(i for i in ends if base(i) not in whole))
             if gone:
                 print(f"{spans(gone)} are open again. If the new words end one of them: of need --drop {label(gone[0])} 'why'\n")
@@ -948,12 +1007,12 @@ def need(o) -> None:
 def bare_headings(text: list[str]) -> list[int]:
     """Headings with nothing below them: there the heading itself can be the requirement."""
     from direct.items import HEADING, blocks
-    out, last, (_, code) = [], (0, 0), blocks(text)
+    out, last, (marks, code) = [], (0, 0), blocks(text)
     for n, s in enumerate([*text, "# "], 1):
         m = None if n in code else HEADING.match(s)
         if m and last[0] >= len(m[1]):
             out.append(last[1])
-        if s.strip():
+        if m or n not in marks and re.search(r"\w", s):  # a rule (---) is no text
             last = (len(m[1]), n) if m else (0, 0)
     return out
 
@@ -995,6 +1054,8 @@ def plan(o) -> None:
                     read.add(n)
             other = tuple(f"{e['name']}:" for e, _, _ in plans if e["name"] != name)  # the same item of another plan is other work
             have = {x["text"].casefold() for x in f.parts().get(to, []) if not other or not x.get("from", "").startswith(other)}  # also the dropped ones: they stay out
+            # An item of this plan that is below an earlier line stays there. With --line, the user can want a dropped one here.
+            have |= {x["text"].casefold() for p in f.parts().values() for x in p if x.get("from", "").startswith(f"{name}:") and not (o.line and "drop" in x)}
             needs = [{"text": t, "from": f"{name}:{a}" + (f"-{b}" if b > a else "")} for t, a, b in found if t.casefold() not in have]
             # One event, so that a cut stores the complete plan or nothing. The copy comes after it.
             f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read), needs=needs)
@@ -1094,7 +1155,7 @@ def prove(o) -> None:
     ok, out = shell(o.command, f.root)
     if ok and (why := lent(old)):
         raise Stop(why)
-    late = f.record(before, ids, cmd=o.command, ok=ok)
+    late = f.record(before, ids, cmd=o.command, ok=ok, **made(old))
     from direct import loop
     if bad := loop.again(f, [i for i in ids if i not in late]):
         ok, out = False, f"{out}\n{bad}"
