@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 OF = str(Path(__file__).resolve().parents[1] / "scripts/of.py")
+sys.path.insert(0, str(Path(OF).parent))
+from direct.core import Field, blind  # noqa: E402
 TRUE, FALSE = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "raise SystemExit(1)"'
 
 for k in [k for k in os.environ if k.startswith("OF_")]:  # the suite can be the check of a child
@@ -421,9 +423,91 @@ class Core(Base):
                      "grep -q 1.0 v &&\n echo ok", "grep -q 1.0 v \\\n && echo ok", "cat v |\n grep -q 1.0", "cd . || exit 1; grep -q 1.0 v || exit 1; echo ok",
                      "cd . && grep -q 1.0 v || exit 1; echo ok", "grep -q 1.0 v || { rm -f log; exit 1; }; echo ok", "test -f v || exit 1; echo ok",
                      "test -f v || exit 1; test -d . || exit 1; echo ok", "if ! grep -q 1.0 v; then echo no; exit 1; fi; echo ok",
-                     "for f in v; do grep -q 1.0 $f || exit 1; done; echo ok", "grep -q 1.0 v & p=$!; wait $p || exit 1; echo ok", "true; [ $? = 0 ] || exit 1; echo ok",
+                     "for f in v; do grep -q 1.0 $f || exit 1; done; echo ok", "grep -q 1.0 v & p=$!; wait $p || exit 1; echo ok", "grep -q 1.0 v; [ $? = 0 ] || exit 1; echo ok",
+                     "grep -q 1 <<'E'\n1 | tail\nE", "echo start # it's slow\ngrep -q '1.0' v", "cat <<E | grep -q 1; exit $?\n1\nE", "grep -q '#' <<< '#'" if Path("/bin/sh").resolve().name == "bash" else "true && test -d .",
                      "grep -q 1.0 v; r=$?; rm -f log; [ $r -eq 0 ] || exit $r; echo ok"):
             self.of("prove", "L1", good)
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_the_shell_tells_if_a_command_can_fail(self):
+        good = r"""python gen.py; test -f out.txt
+npm run build && test -s dist/index.js && echo ok
+diff <(sort a) <(sort b)
+K=5; make test
+bash -c "pytest | tail"; exit $?
+out=$(make test) && echo "$out" | grep -q OK
+out=$(make test); echo "$out" | grep -q "0 failed"
+test "$(cat v | wc -l)" -eq 3
+fail=0; for f in a b; do sh $f || fail=1; done; exit $fail
+r=0; for f in a b; do sh $f || r=$((r+1)); done; [ $r -eq 0 ]
+fail=0; for f in a b; do sh $f || ((fail++)); done; [ "$fail" -eq 0 ]
+export r=0; make test || r=1; rm -f log; exit $r
+for i in 1 2 3; do curl -sf x && exit 0; sleep 1; done; exit 1
+node server.js & p=$!; curl -sf localhost; r=$?; kill $p; exit $r
+make test > log 2>&1 || { tail -50 log; exit 1; }
+! grep -rn TODO src
+check() { sh $1 || exit 1; }; check a; check b; echo ok
+case $x in a) make test;; *) exit 1;; esac
+python3 - <<'E'\nassert x\nE
+[[ -f a && -f b ]] && echo ok
+awk '/x/{f=1} END{exit !f}' log
+set -e\nmake a\nmake test\necho done
+trap 'rm -rf x' EXIT; make test
+cp build/out here
+while read -r f; do test -f "$f" || exit 1; done < list
+while ! curl -sf x; do n=$((n+1)); [ $n -gt 9 ] && exit 1; sleep 1; done
+if [ ! -d app ]; then exit 1; fi; make test"""
+        bad = r"""make test; rc=$?
+for t in a b; do test -f no-$t; echo "$t ok"; done
+for t in a b; do sh $t; done
+until curl -sf x; do sleep 1; done
+cd app; make test; cd ..
+make test && echo ok || echo no
+fail=0; make test || fail=1; echo $fail
+r=$(make test); echo $r
+f() { make test; echo ok; }; f
+make test; test $? -eq 1 || true
+for a in 1; do for b in 2; do make test; echo ok; done; done"""
+        for text, hides in ((good, False), (bad, True)):
+            for cmd in text.split("\n"):
+                self.assertEqual(blind(cmd.replace(r"\n", "\n")), hides, cmd)
+        (self.d / "a").write_text("x")
+        blind("touch b; x=$(touch b); `touch b`; echo > b; [ $(touch b) ]; exit $(touch b)")
+        self.assertFalse((self.d / "b").exists())  # it runs no program of the command
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell")
+    def test_a_path_in_the_project_is_not_a_temporary_file(self):
+        self.of("start", text="a\n")
+        with tempfile.NamedTemporaryFile(dir="/tmp") as t:
+            t.write(b".\n")
+            t.flush()
+            (self.d / "build/tmp").mkdir(parents=True)
+            (self.d / "build" / t.name[1:]).write_text("x")
+            self.of("prove", "L1", f"test -s build{t.name} && test -s ./build{t.name}")
+            for cmd in (f"grep -c '' {t.name}; test -f {t.name}", f"grep -f{t.name} .orderfield/ORDER.md", f"X={t.name} test -e {t.name}"):
+                self.assertIn("temporary directory", self.of("prove", "L1", cmd, rc=None), cmd)
+
+    def test_a_proof_does_not_go_to_a_line_that_got_requirements(self):
+        self.of("start", text="a\nb\n")
+        f = Field(self.d / ".orderfield")
+        before = f.mark()
+        self.of("need", "L1", "one")
+        self.assertEqual(f.record(before, [1, 2], cmd=TRUE, ok=True), [1])
+        self.of("need", "--drop", "L1.1", "wrong")
+        out = self.of("status")
+        self.assertIn("[ ] L1 a", out)
+        self.assertIn("[x] L2 b", out)
+
+    def test_no_work_on_a_request_that_the_user_cancelled(self):
+        self.of("start", text="a\n")
+        self.of("prove", "L1", TRUE)
+        self.of("close", "--abandon", "the user said stop")
+        for args in (("prove", "L1", TRUE), ("close",), ("run", "z", "L1", "x", "--files", "a.py", "--check", TRUE), *([("loop",)] * (os.name != "nt"))):
+            self.assertIn("the user cancelled this request: the user said stop", self.of(*args, rc=2))
+        self.assertIn("ABANDONED", self.of("status"))
+        self.of("amend", text="go on\n")
+        self.of("prove", "L1-L3", TRUE)
+        self.assertIn("CLOSED", self.of("close"))
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
     def test_a_check_can_write_its_own_temporary_file(self):
@@ -544,11 +628,13 @@ sys.exit("no interrupt")
                     "make test | \\\n tail -5", "make test; \\\n echo ok", "make test || \\\n true", "make test |\n tail -5",
                     "cd app || exit 1; make test; echo ok", "cd app || { echo no; exit 1; }; make test; echo ok", "test -d app || exit 1\nmake test\necho ok",
                     "if [ ! -d app ]; then exit 1; fi; make test; echo ok", "command -v make || exit 1; make test; echo ok", "make test; cd .. || exit 1; echo ok",
-                    "make test | tail -3 || exit 1; echo ok"):
-            self.assertIn("cannot fail", self.of("prove", "L1", bad, rc=2), bad)
+                    "make test | tail -3 || exit 1; echo ok", "sh - <<'E' | tail -3\nmake test\nE", "sh <<-E || true\nmake test\n\tE", "sh <<E; echo done\nE",
+                    "sh <<A 3<<B | tail\nx\nA\ny\nB", "# don't use the cache\nmake test\necho 'done'", "make test # it's the build\necho 'done'"):
+            self.assertTrue(blind(bad), bad)
+        self.assertIn("cannot fail", self.of("prove", "L1", "make test | tail -3", rc=2))
         for bad in ("", "  ", "# make test"):
             self.assertIn("empty", self.of("prove", "L1", bad, rc=2), bad)
-        for good in ("echo a | grep a", "set -o pipefail; echo a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md", "test -d . && rm -f log", "test -d .; r=$?; rm -f log; exit $r"):
+        for good in ("echo a | grep a", "set -o pipefail; cat a | tail -1", "test -d . && true", "cat .orderfield/ORDER.md", "test -d . && rm -f log", "test -d .; r=$?; rm -f log; exit $r"):
             self.of("prove", "L1", good, rc=None)
         self.assertNotIn("cannot fail", self.of("prove", "L1", "echo a | grep a"))
 

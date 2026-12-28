@@ -19,7 +19,7 @@ VALUES = (  # the name stays, the value goes
     # all cookies of a line, if one of them has the form of a secret
     re.compile(rf"(?i)(\bcookie{QUOTE}\]?\s*[:=]\s*{QUOTE})(?=[^\n\"']*=(?!\d+\b)(?=[^\s;\"']{{0,200}}\d)[^\s;\"']{{8}})[^\n\"'\\]+"),
     re.compile(r"(?i)(\bbearer\s+)(?=\S*\d)[A-Za-z0-9._\-+/=]{8,}"),
-    re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]{0,20}://[^/\s@:]{0,100}:)[^/\s@]+(?=@)"),  # the password in a URL
+    re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]{0,20}://[^/\s@:]{0,100}:)[^/\s\"']+(?=@)"),  # the password in a URL, which can hold an @
     re.compile(r"(\bhooks\.slack\.com/services/)[^\s\"']+"),
     # quoted; or directly after "="; or six characters with a digit, so that "password: at least 8 characters" stays
     # but not a comparison, a color, a count or an empty value

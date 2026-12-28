@@ -61,7 +61,7 @@
 - The files that a leader edits itself are not locked.
 - `of` can see that a CLI is installed. It cannot see that the user is signed in.
 - A check can start a service in a session of its own (a daemon). That service stays, because other programs can use it.
-- `of` refuses the usual forms of a check that cannot fail. It does not understand each shell command.
+- `of` refuses a check whose exit code does not depend on its test. It asks the shell, with a stand-in for each program. It does not see a hidden result inside a script, in `sh -c '...'`, or in a `case`.
 - `of` looks at the processes of a child each 2 seconds. A tool that starts another process and ends in less time can leave it.
 - The sign of life of a child is its output or its processor time. After 15 minutes with neither, it is stopped.
 - The records of a harness have no public format. If a new version changes them, `of resume` finds less, and the field stays correct.

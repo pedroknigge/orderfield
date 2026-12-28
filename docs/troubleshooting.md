@@ -27,7 +27,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 
 | Message | Reason and next step |
 |---|---|
-| `cannot fail, and it proves nothing` | The last command hides the result of the test: `\| tail`, `\| sort`, `\|\| true`, `; echo done`. Remove it. `of` prints only the end of the output |
+| `cannot fail, and it proves nothing` | The last command hides the result of the test: `\| tail`, `\| sort`, `\|\| true`, `; echo done`, `; rc=$?`, a loop. Remove it, or write `\|\| exit 1` after the test in the loop. `of` prints only the end of the output |
 | `is in a temporary directory` | Move the check to the tests of the project, or to `.orderfield/checks/` |
 | `a requirement needs a proof` | Give a command, or a note with `--evidence FILE` |
 | `changed while the command ran` | The user added words in that time. Read the line again and prove it again |

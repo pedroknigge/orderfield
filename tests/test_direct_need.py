@@ -288,6 +288,31 @@ class Need(Base):
         self.assertEqual([out.count(x) for x in ("a login form", "a logout button", "a map")], [1, 1, 0])
         self.assertIn("a map", self.of("plan", "plan.md", "--line", "L3"))  # the leader puts a dropped item below this line
 
+    @unittest.skipIf(os.name == "nt" or os.name == "posix" and os.getuid() == 0, "POSIX permissions")
+    def test_a_file_that_cannot_be_read_does_not_stop_the_request(self):
+        for name in ("plan.md", "shot.png"):
+            (self.d / name).write_text("- a map\n")
+        self.of("start", text="Do plan.md\nlook\n")
+        self.of("plan", "plan.md")
+        self.of("note", "L2", "grey", "--evidence", "shot.png")
+        for name in ("plan.md", "shot.png"):
+            (self.d / name).chmod(0)
+        for verb in ("status", "resume"):
+            self.assertIn("[ ] L2 look", self.of(verb))
+        self.assertIn("cannot read it", self.of("note", "L2", "grey", "--evidence", "shot.png", rc=2))
+        self.assertIn("no such file", self.of("plan", "plan.md", rc=2))
+
+    @unittest.skipIf(os.name == "nt", "Windows has a limit for the complete path")
+    def test_a_plan_can_have_a_long_path(self):
+        d = self.d / "/".join(x * 90 for x in "abc")
+        d.mkdir(parents=True)
+        (d / "plan.md").write_text("Intro prose.\n- a map\n")
+        self.of("start", text="Do the plan\n")
+        self.assertIn("L1.1 a map", self.of("plan", str(d / "plan.md")))
+        self.of("keep", "context", "--from", f"{(d / 'plan.md').relative_to(self.d)}:1")
+        (d / "plan.md").write_text("Intro prose.\n- a map\n- a door\n")
+        self.assertNotIn("no requirement has", self.of("plan", str(d / "plan.md")))  # the copy of the earlier version was read
+
     def test_a_rule_below_a_heading_is_no_text(self):
         (self.d / "plan.md").write_text("# Shop\n\n## Add a login form\n---\n## Add a search box\n***\n## Example\n```sh\n```\n- the page is blue\n## Colors\n```\nred\n```\n")
         self.of("start", text="Do plan.md\n")

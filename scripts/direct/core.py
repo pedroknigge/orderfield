@@ -179,11 +179,12 @@ class Field:
         return self.mark()[0] != before[0] or any(e["k"] == "closed" and "why" in e for e in self.events()[before[1]:])
 
     def moved(self, before: tuple[float, int], ids) -> set[int]:
-        """Which of `ids` the user changed after the mark `before`."""
+        """Which of `ids` changed after the mark `before`: new words of the user, new requirements, or a dropped one."""
         if self.ended(before):
             return set(ids)
         new = {i for e in self.events()[before[1]:] for i in (*e.get("changes", []), *e.get("ends", []))}
-        return {i for i in ids if i in new or base(i) in new}
+        have = self.lines()
+        return {i for i in ids if i in new or base(i) in new or i not in have}
 
     def add(self, kind: str, **data) -> None:
         name, sid = session()
@@ -287,7 +288,7 @@ class Field:
                         ends = part.split("-")
                         read |= set(range(int(ends[0]), int(ends[-1]) + 1))
             path = self.root / e["path"]
-            out.append((e, [n for n in e["lines"] if n not in read], path.is_file() and digest(path.read_bytes()) != e["file_sha"]))
+            out.append((e, [n for n in e["lines"] if n not in read], os.path.exists(path) and sha(path) != e["file_sha"]))
         return out
 
     def facts(self) -> list[dict]:
@@ -392,6 +393,12 @@ class Field:
     def closed(self) -> bool:
         return self.end() is not None
 
+    def going(self) -> "Field":
+        """Refuse work on a request that the user cancelled."""
+        if why := (self.end() or {}).get("why"):
+            raise Stop(f"the user cancelled this request: {why}. Only new words of the user open it again: of amend")
+        return self
+
     def archive(self) -> None:
         """Keep a closed request in done/, so that its proofs do not run again for the next one."""
         done = (self.home if self.n == 1 else self.home.parents[1]) / "done"  # one place for all requests
@@ -445,9 +452,17 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def sha(path: Path) -> str:
+    """The hash of a file. Empty if `of` cannot read it."""
+    try:
+        return digest(path.read_bytes())
+    except OSError:
+        return ""
+
+
 def stale(root: Path, e: dict) -> str:
     """The first evidence file that changed after an agent looked at it."""
-    return next((p for p, sha in e.get("seen", {}).items() if not (root / p).is_file() or digest((root / p).read_bytes()) != sha), "")
+    return next((p for p, was in e.get("seen", {}).items() if sha(root / p) != was), "")
 
 
 def alive(pid: int) -> bool:
@@ -511,128 +526,126 @@ def spans(ids) -> str:
     return ",".join(label(a) if a == b else f"{label(a)}-{label(b)}" for a, b in out)
 
 
-FILTER = {"tail", "head", "cat", "tee", "less", "more", "sort", "uniq", "wc", "nl", "tr", "cut", "column", "fold", "rev", "sed", "awk"}
-QUIET = {"true", ":", "echo", "printf"}  # these do not fail
-AFTER = QUIET | FILTER | set("rm rmdir mkdir touch cp mv ls cd pwd popd date sleep kill export unset wait".split())  # after `;` or `||`, no test
+QUIET = {"true", ":", "echo", "printf", "trap"}  # these do not fail
+FILTER = set("tail head cat tee less more sort uniq wc nl tr cut column fold rev sed awk".split())  # after a pipe
+WEAK = FILTER | set("rm rmdir mkdir touch cp mv ls cd pwd popd pushd date sleep kill unset".split())  # they can fail, but they are no test
+HERE_DOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"\\]?)(\w+)['\"]?([^\n]*)\n(?:.*?\n)??[ \t]*\2(?=\n|$)", re.S)
+WORDS = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|`[^`]*`|(?:^|(?<=[\s;&|(]))#[^\n]*""", re.S)  # one pass: a comment can hold an apostrophe
 
 
-STRICT = re.compile(r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*(?:-\w*e\w*(?:\s+pipefail)?|-\w*o\s+errexit)\b")
+def plain(m: re.Match) -> str:
+    """A quoted text, an escape or a comment as one word: OUTPUT holds a command, CODE is a program with its own exit code."""
+    s = m[0]
+    if s[0] == "#" or s == "\\\n":
+        return " " * (s[0] != "#")
+    if re.fullmatch(r"""(['"])[\w$?{}.\-]+\1""", s) and (s[0] == '"' or "$" not in s):
+        return s[1:-1]
+    return "OUTPUT" if s[0] == "`" or s[0] == '"' and re.search(r"\$\(|`", s) else "CODE" if re.search(r"\bexit\b|[qQ]\s*[1-9]", s) else "x"
 
 
-def word(step: str) -> str:
-    """The program of a step, with no variable and no directory before it."""
-    names = [x for x in step.split() if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env")]
-    return names[0].rsplit("/", 1)[-1] if names else ""
-
-
-def step(s: str) -> str:
-    """A step with no `(`, `{`, `!` or keyword around its command."""
-    return re.sub(r"[\s)}]+$", "", re.sub(r"^[\s({!]*(?:(?:if|elif|while|until|then|else|do)\b[\s({!]*)*", "", s))
-
-
-def tests(x: str) -> bool:
-    """The exit code of this step tells something. A copy or a message is no test."""
-    if re.match(r"(for|case|esac|fi|done|set|exit|trap)\b", x) or not word(x):
-        return False
-    return word(x) not in AFTER or word(x) in ("sed", "awk") or bool(re.match(r"wait\s+\S|sort\s.*(-[a-zA-Z]*[cC]\b|--check)", x))
-
-
-def stops(steps: list[str]) -> bool:
-    """An `exit N` in these steps comes from a test. That of a guard (`cd app || exit 1`) counts only if no test comes after it."""
-    for k in (k for k in range(0, len(steps), 2) if re.search(r"\bexit [1-9$]", steps[k])):
-        j = k  # the start of its block
-        while j and steps[j - 1] not in ("&&", "||") and not re.match(r"[\s({]*(then|else|do)\b", steps[j]):
-            j -= 2
-        if not j:
-            return True
-        why = []
-        if steps[j - 1] in ("&&", "||"):
-            for i in range(j - 2, -1, -2):
-                why += [i] if steps[i + 1] != "|" else []  # a pipe gives the code of its last program
-                if i and steps[i - 1] not in ("&&", "||", "|"):
-                    break
-        else:
-            i = j - 2
-            while i > 0 and not re.match(r"[\s({]*(if|elif|while|until|for|case)\b", steps[i]):
-                i -= 2
-            why = [i]
-            while i + 2 < j and not re.match(r"[\s({]*(then|do)\b", steps[i + 2]):
-                why.append(i := i + 2)
-        guard = [i for i in why if re.match(r"(\[\[?|test)\s+(!\s+)?-[a-zA-Z]\s|(command\s+-v|which|type|hash)\s", step(steps[i]))]
-        moves = [i for i in why if word(step(steps[i])) in AFTER - QUIET and not tests(step(steps[i]))]
-        if any(i not in guard + moves and word(step(steps[i])) not in QUIET for i in why):
-            return True
-        others = [i for i in range(k + 2 if guard else 0, len(steps), 2) if i not in why]
-        if guard + moves and not any(tests(step(steps[i])) for i in others):
-            return True
-    return False
-
-
-def blind(cmd: str) -> str:
-    """The last command of `cmd`, if it hides the exit code of what comes before it. Empty: the command can fail.
-
-    It knows the usual forms. It is no shell, so a command that is made to deceive it can pass.
-    """
-    s = re.sub(r"\\(.)", lambda m: " " if m[1] == "\n" else "x", cmd, flags=re.S)
-    s = re.sub(r"""'[^']*'|"[^"]*"|`[^`]*`""", "x", s.replace('"$?"', "$?"))
-    while (t := re.sub(r"\$\(\([^()]*\)\)|\$\([^()]*\)", "x", s)) != s:
+def skeleton(cmd: str) -> tuple[str, dict[int, tuple[int, bool]]]:
+    """The command with no program in it: `_t N` is step N. And {N: (0 a test, 1 a look for a file, 2 no test; in a loop)}."""
+    while (t := HERE_DOC.sub(r" \3", cmd)) != cmd:  # its text is data
+        cmd = t
+    s = re.sub(r"\(\(\s*(\w+)\s*(?:\+\+|\+?=[^()]*)\)\)", r"\1=1", WORDS.sub(plain, cmd))
+    while (t := re.sub(r"\$\(\([^()]*\)\)|[$<>]\([^()]*\)", "OUTPUT", s)) != s:
         s = t
-    s = re.sub(r"(?m)(^|\s)#.*$", "", s)
-    s = re.sub(r"(&&|\|\|?)\s*\n\s*", r"\1 ", s)
     s = re.sub(r"&>>?\s*\S+|\d*[<>]+&?\s*[^\s;|&()]+", " ", s)
-    s = re.sub(r"[\s;)}]+$", "", s)
-    steps = re.split(r"(\|\||&&|\|&?|;|&|\n)", s)
-    while True:
-        last, op = steps[-1].strip(" \t({"), steps[-2] if len(steps) > 1 else ""
-        if op == "&" and re.fullmatch(r"|wait|exit( \$\?| 0)?", last):
-            return "&"
-        if op and re.fullmatch(r"exit( \$\?)?", last) or op == "||" and re.fullmatch(r"exit [1-9]\d*", last):
-            steps = steps[:-2]  # it gives the exit code of what comes before it
-            continue
-        if op.startswith("|") and op != "||" and word(last) in FILTER:
-            if word(last) == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)", last):  # it tests the order
-                return ""
-            return "" if "pipefail" in cmd or word(last) in ("sed", "awk") and re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) else last
-        if last in ("fi", "done"):  # with only messages in it, or with nothing true, its exit code is 0
-            body, inside = [], False
-            for x in map(str.strip, steps[-3::-2]):  # from the end to `if`, `for` or `while`
-                body.append(x)
-                if re.match(r"(if|for|while|until|case)\b", x):
-                    break
-            for x in reversed(body):
-                if m := re.match(r"(then|else|do)\b\s*", x):
-                    inside, x = True, x[m.end():]
-                elif re.match(r"(if|elif|for|while|until)\b", x):
-                    inside = False
-                if inside and x and (word(x) not in AFTER or word(x) in ("sed", "awk") and "exit" in cmd) and x != "exit 0":
-                    return ""
-            return last
-        if re.match(r"wait\s+\S", last):  # it gives the exit code of that process
-            return ""
-        can = re.search(r"\bexit\b|[qQ]\s*[1-9]", cmd) if word(last) in ("sed", "awk") else None
-        if word(last) not in (AFTER if op in (";", "\n", "||") and not can else QUIET) and last != "exit 0":
-            return ""
-        if op != "&&":  # `test && echo ok` has the exit code of the test
-            before = "".join(steps[:-1])
-            if op in (";", "\n", "||") and stops(steps[:-2]):  # `grep x f && exit 1; exit 0` can fail
-                return ""
-            if op in (";", "\n") and (m := STRICT.search(before)):  # after `set -e` each step that can fail is a test
-                pipe = "set -o pipefail; " * ("pipefail" in cmd)
-                for x in re.split(r"[;\n]", before[m.end():]):
-                    x = re.sub(r"^[\s({]*(?:(?:then|else|do)\b\s*)?", "", x).strip()
-                    if x and word(x) not in AFTER and not re.match(r"(if|elif|while|until|for|case|fi|done|esac|set)\b", x) and not blind(pipe + x):
-                        return ""
-            return last
-        steps = steps[:-2]
+    out, words, steps, names, codes, loops, pipe = [], [], {}, set(), set(re.findall(r"\b(\w+)=(?:\$\?|\d+)(?!\S)", s)), 0, False
+    codes -= set(re.findall(r"\b(\w+)=(?!\$\?|\d+(?!\S))", s))
+    rows = iter(re.findall(r"\n|;;|&&|\|\||\|&|[;&|()]|[^\s;&|()]+", s) + ["\n"])
+    for x in rows:
+        if x in ("(", ")", "\n") or re.match(r"[;&|]", x):
+            if x == "(" and words:
+                if len(words) > 1 or next(rows) != ")" or not re.fullmatch(r"[A-Za-z]\w*", words[0]):
+                    raise ValueError("no usual form")
+                names.add(words[0])
+                out.append(words.pop() + "()")
+                continue
+            if words and words[0] not in ("fi", "done", "}"):
+                out.append(known(words, names, codes) or act(words, steps, loops > 0, pipe))
+            elif words:
+                out.append(words[0])
+            words, pipe = [], x in ("|", "|&")
+            out.append("|" if x == "|&" else x)
+        elif not words and x in ("if", "then", "elif", "else", "!", "{"):
+            out.append(x)
+        elif not words and x in ("for", "while", "until"):  # two turns
+            while next(rows) != "do":
+                pass
+            loops += 1
+            out.append("for _v in 1 2; do _n=$_v;" if loops == 1 else "for _w in 1 2; do")
+        elif not words and x in ("case", "select", "function", ";;"):
+            raise ValueError("no usual form")
+        else:
+            loops -= not words and x == "done"
+            words.append(x)
+    return " ".join(out), steps
+
+
+def known(words: list[str], names: set[str], codes: set[str]) -> str:
+    """A step that the shell does itself. Empty: it is a program."""
+    text = " ".join(words)
+    text = re.sub(r"^(?:export|local|declare|readonly)\s+(?=\w+=)", "", text)
+    if words[0] in names:
+        return words[0]
+    if re.fullmatch(r"(exit|return|break|continue|wait)( (\d+|\$\?|\$!|%\d|\$\w+|\$\{\w+(\[\w\])?\}))*|set( [-+]\w+| pipefail| errexit| nounset)+", text):
+        return text
+    if re.fullmatch(r"(\w+\+?=\S*\s*)+", text) and "OUTPUT" not in text:
+        return re.sub(r"=(?!\$\?|\$!|\$\w+(?!\S)|\d+(?!\S))\S*", "=x", text)
+    used = set(re.findall(r"\$\{?(\w+|\?)", text))
+    if used and used <= codes | {"?"} and re.fullmatch(r"(\[|test) [\w$?{}!=\- ]+\]?", text):
+        return text
+    return ""
+
+
+def act(words: list[str], steps: dict, loop: bool, pipe: bool) -> str:
+    names = [x for x in words if not re.match(r"\w+=", x) and x not in ("command", "builtin", "time", "env", "export")]
+    text, name = " ".join(words), names[0].rsplit("/", 1)[-1] if names else ""
+    tests = name in ("sed", "awk") and "CODE" in text or name == "sort" and re.search(r"\s(-[a-zA-Z]*[cC]|--check)\b", text)
+    if name in QUIET or pipe and name in FILTER and not tests:
+        return ":"
+    look = re.match(r"(\[\[?|test)\s+(!\s+)?-[a-zA-Z]\s|(command\s+-v|which|type|hash)\s", text)
+    steps[len(steps) + 1] = (0 if tests else 2 if name in WEAK else 1 if look else 0, loop)
+    return f"_t {len(steps)} {int(loop)}"
+
+
+def blind(cmd: str) -> bool:
+    """The exit code of `cmd` does not depend on its test. The shell itself tells: it runs the skeleton of the command,
+    first with each step good, and then with one step, or all of them, bad. No program of the command runs here.
+    """
+    if os.name != "posix":
+        return cmd.split()[0].lower() in QUIET and not re.search(r"[|&]", cmd)
+    try:
+        text, steps = skeleton(cmd)
+    except (ValueError, StopIteration):  # `case`, or an error of syntax: the real run tells
+        return False
+    after = max((n for n, (kind, _) in steps.items() if not kind), default=0)  # `test -d app || exit 1; make test`: not a test. `make x; test -f x`: a test
+    kinds = {n: 0 if kind == 1 and n > after else kind for n, (kind, _) in steps.items()}
+    tests = [str(n) for n, kind in kinds.items() if kind == min(kinds.values())]
+    looks = " ".join(str(n) for n, kind in kinds.items() if kind and str(n) not in tests)
+    sets = ["", *tests[-40:], " ".join(tests)]
+    # each step is bad in all turns of a loop, only in the first one, or only in the last one
+    runs = "".join(f"(_k=' {k} {base} '; _m={m}; _n=0\n{text}\n)\necho \"=$?\"\n" for base in ("", looks) for k in sets for m in range(3))
+    head = "_t() { case \"$_k\" in *\" $1 \"*) ;; *) return 0;; esac; [ $_m = 0 ] || [ $2 = 0 ] || [ $_n = $_m ] || return 0; return 1; }\n"
+    try:
+        r = subprocess.run(["/bin/sh", "-c", head + runs], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    codes = [int(x) for x in re.findall(r"^=(\d+)$", r.stdout, re.M)]
+    for some in (codes[:len(codes) // 2], codes[len(codes) // 2:]):  # `if [ ! -d app ]; then exit 1; fi` is good if the look is bad
+        if len(codes) == 6 * len(sets) and not some[0]:
+            return not any(each and not (last and not first) for each, first, last in zip(*[iter(some[3:])] * 3))
+    return False
 
 
 def testing(cmd: str) -> None:
     """Refuse a command that cannot fail."""
     if not re.sub(r"(?m)(^|\s)#.*$", "", cmd).strip():
         raise Stop("this command is empty, so it proves nothing")
-    if hides := blind(cmd):
-        raise Stop(f"the exit code of this command is that of `{hides}`, so it cannot fail, and it proves nothing. "
-                   "The test itself must be the last command; `of` prints only the end of the output")
+    if blind(cmd):
+        raise Stop("the exit code of this command does not depend on its test, so it cannot fail, and it proves nothing. "
+                   "The test itself must be the last command. In a loop, write `|| exit 1` after the test. `of` prints only the end of the output")
 
 
 def borrowed(cmd: str, f: Field) -> dict[Path, dict]:
@@ -642,7 +655,7 @@ def borrowed(cmd: str, f: Field) -> dict[Path, dict]:
         return {}
     tmp = {Path(p).resolve() for p in (tempfile.gettempdir(), "/tmp", "/var/tmp") if Path(p).is_dir()}
     out = {}
-    for name in re.findall(r"(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):
+    for name in re.findall(r"(?:(?<![\w.~$}\])/\\-])|(?<=\s-\w))(?:[A-Za-z]:)?[\\/][^\s'\"`;|&<>()]+", cmd):  # build/tmp/x is not /tmp/x
         path = Path(name).resolve()
         if path in tmp or path.is_relative_to(f.root) or not any(path.is_relative_to(t) for t in tmp):
             continue
@@ -1025,8 +1038,8 @@ def plan(o) -> None:
         found_ = sorted(x for x in p.rglob("*.md") if not {DIR, ".orderfield-loop"} & {*x.relative_to(p).parts}) if p.is_dir() else []
         files += found_ or [p]
         given.update(dict.fromkeys(found_ or [p], str(p)))
-    if bad := [str(p) for p in files if not p.is_file()]:
-        raise Stop(f"no such file, or a directory with no .md file: {', '.join(bad)}. Give the files of the plan")
+    if bad := [str(p) for p in files if not sha(p)]:
+        raise Stop(f"no such file, a file that `of` cannot read, or a directory with no .md file: {', '.join(bad)}. Give the files of the plan")
     with f.lock():
         f.check()
         text = {i: s for i, s, _ in f.rows() if i < PART}
@@ -1038,7 +1051,9 @@ def plan(o) -> None:
                 (i for x, before in ((name, r"[\w./-]"), (given[p], r"[\w.-]"), (p.name, r"[\w.-]")) if x != "."
                  for i, s in text.items() if re.search(rf"(?<!{before})(?:\./)?{re.escape(x)}(?![\w-]|\.\w)", s)), min(text))
             (f.home / "sources").mkdir(exist_ok=True)
-            store, known, plans = f.home / "sources" / (".__" * (name.casefold() == "chat.md") + name.replace("/", "__")), Counter(), f.plans()
+            flat = ".__" * (name.casefold() == "chat.md") + name.replace("/", "__")
+            flat = flat if len(flat.encode("utf-8", "replace")) < 200 else digest(name.encode("utf-8", "replace")) + ".md"  # a file name has a limit
+            store, known, plans = f.home / "sources" / flat, Counter(), f.plans()
             for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
                 if e["name"] == name and digest(store.read_bytes()) == e["file_sha"]:
                     was = store.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -1147,7 +1162,7 @@ def changes(f: Field) -> None:
 
 
 def prove(o) -> None:
-    f = Field.find().sound()
+    f = Field.find().sound().going()
     before = f.mark()
     ids = f.pick(o.lines)
     testing(o.command)
@@ -1181,9 +1196,9 @@ def note(o) -> None:
         seen = {}
         for p in o.evidence or []:
             path = Path(os.path.abspath(p)) if Path(p).is_file() else f.root / p  # not the target of a link: it can change
-            if not path.is_file():
-                raise Stop(f"--evidence {p}: no such file")
-            seen[os.path.relpath(path, f.root)] = digest(path.read_bytes())
+            if not (now := sha(path)):
+                raise Stop(f"--evidence {p}: no such file, or `of` cannot read it")
+            seen[os.path.relpath(path, f.root)] = now
         if any(i >= PART and "from" in f.parts()[base(i)][order(i)[1] - 1] for i in ids) and not (seen or o.gap or o.out):
             raise Stop("a requirement needs a proof. A command: of prove LINES 'CMD'. Only the eye can judge it: "
                        "of note LINES 'what you see, and what the source shows' --evidence FILE")
@@ -1213,7 +1228,7 @@ def close(o) -> None:
             f.add("closed", why=why)
         tell_host(f)
         return show(f)
-    before = f.mark()
+    before = f.going().mark()
     code, now, _ = view(f.frozen(), strict=True)
     bad = [i for i, v in code.items() if v not in ("ok", "note")]
     if unread := [f"{e['name']} lines {ranges(left)}" for e, left, _ in f.plans() if left]:

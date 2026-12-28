@@ -121,6 +121,7 @@ def loop(o) -> None:
         with f.lock():
             f.add("loop", loop=False, why=" ".join(o.off.split()))
         return of.show(f)
+    f.going()
     import fcntl
     with open(f.home / "loop.lock", "a") as lock:  # the system releases it when this process ends
         try:

@@ -73,6 +73,7 @@ class Redact(unittest.TestCase):
             out = redact_text(text, personal=False)
             self.assertNotIn(k, out, text)
             self.assertNotIn("aB3x", out)
+        self.assertEqual(redact_text("psql postgres://u:p@ss@h/db", personal=False), "psql postgres://u:<redacted>@h/db")
 
     def test_long_text_is_fast(self):
         t = time.time()
