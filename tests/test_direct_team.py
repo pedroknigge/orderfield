@@ -10,7 +10,6 @@ import unittest
 from tests.test_direct_core import OF, TRUE, Base
 from tests.test_direct_run import FAKE
 
-INPROCESS_OPT_OUT = True  # real processes and a fake PATH
 
 
 @unittest.skipIf(os.name == "nt", "uses a POSIX script as a fake harness")
@@ -70,9 +69,22 @@ class Team(Base):
         self.assertIn("has no quota", out)
         self.assertNotIn("--with claude", self.call("team")[1])
 
+    def test_a_harness_that_gives_no_models_does_not_stop_the_list(self):
+        (self.d / "bin/codex").write_text("#!/bin/sh\nexit 1\n")
+        (self.d / "bin/codex").chmod(0o755)
+        self.assertIn("--with codex --model (its default)", self.call("team", "--all")[1])
+
+    def test_the_list_has_this_harness_and_an_unknown_one_asks(self):
+        self.assertIn("--with claude --model sonnet", self.call("team", "--all")[1])
+        out = self.call("team", OF_HARNESS="")[1]
+        self.assertIn("ASK THE USER", out)
+        self.assertNotIn("do not ask", out)
+
     def test_a_broken_orca_blocks_nothing(self):
         exe = self.bin / "orca"
-        for text in ("#!/bin/sh\necho no json\n", "#!/bin/sh\necho '[]'\n", "#!/bin/sh\nexit 3\n"):
+        for text in ("#!/bin/sh\necho no json\n", "#!/bin/sh\necho '[]'\n", "#!/bin/sh\nexit 3\n",
+                     *("#!/bin/sh\necho '" + json.dumps({"result": {"rateLimits": {"claude": {"session": w}}}}) + "'\n" for w in (
+                         {"usedPercent": 10, "resetsAt": "2099-01-01T00:00:00Z"}, {"usedPercent": [10]}))):
             exe.write_text(text)
             exe.chmod(0o755)
             self.assertIn("quota unknown", self.call("team")[1])

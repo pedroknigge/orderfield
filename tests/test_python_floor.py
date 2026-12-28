@@ -29,11 +29,11 @@ def read(name: str) -> str:
 class PythonFloorTest(unittest.TestCase):
     def test_kernel_shim_declares_the_floor(self) -> None:
         text = (ROOT / "scripts" / "of.py").read_text(encoding="utf-8")
-        match = re.search(r"PYTHON_FLOOR\s*=\s*\((\d+),\s*(\d+)\)", text)
-        self.assertIsNotNone(match, "scripts/of.py must declare PYTHON_FLOOR")
+        match = re.search(r"FLOOR\s*=\s*\((\d+),\s*(\d+)\)", text)
+        self.assertIsNotNone(match, "scripts/of.py must declare FLOOR")
         self.assertEqual((int(match.group(1)), int(match.group(2))), FLOOR)
         # The guard must run before any package import.
-        self.assertLess(text.index("PYTHON_FLOOR"), text.index("from of.cli import main"))
+        self.assertLess(text.index("FLOOR"), text.index("from direct.core import main"))
 
     def test_kernel_shim_dies_with_one_line_below_the_floor(self) -> None:
         code = (
@@ -46,13 +46,13 @@ class PythonFloorTest(unittest.TestCase):
             [sys.executable, "-c", code],
             capture_output=True,
             text=True,
-            env={"OF_NO_UPDATE_CHECK": "1", "PATH": "/usr/bin:/bin"},
+            env={"PATH": "/usr/bin:/bin"},
         )
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(proc.stdout, "")
         lines = proc.stderr.strip().splitlines()
         self.assertEqual(len(lines), 1, proc.stderr)
-        self.assertTrue(lines[0].startswith("of: error: python: "), lines[0])
+        self.assertTrue(lines[0].startswith("of: "), lines[0])
         self.assertIn(f"Python {FLOOR_TEXT}+", lines[0])
         self.assertIn("found 3.10", lines[0])
         self.assertNotIn("Traceback", proc.stderr)

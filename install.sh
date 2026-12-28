@@ -6,8 +6,7 @@ set -euo pipefail
 NAME="orderfield"
 REPO_URL="${ORDERFIELD_REPO:-https://github.com/pedroknigge/orderfield.git}"
 # INSTALL-001: remote fetch pins this release; keep in lockstep with VERSION.
-DEFAULT_VERSION="1.15.3"
-# Same names as ADAPTER_ORDER minus agy (gemini dests) and generic (no HOME tree).
+DEFAULT_VERSION="2.0.0"
 KNOWN_HARNESSES=(claude codex cursor opencode orca grok qwen)
 # agy is not a KNOWN_HARNESSES entry; dests are under .gemini/ (see agy_dests).
 BEGIN_MARKER="<!-- BEGIN orderfield skill -->"
@@ -100,6 +99,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
 cleanup_src=""
+trap '[[ -n "$cleanup_src" ]] && rm -rf "$cleanup_src"' EXIT
 
 have_local() {
   [[ -n "${SRC}" && -f "${SRC}/SKILL.md" && -f "${SRC}/scripts/of.py" ]]
@@ -257,13 +257,10 @@ if [[ "$UNINSTALL" -eq 0 ]] && { [[ "$FROM_RELEASE" -eq 1 ]] || ! have_local; };
   SRC="$(pinned_source_root "$SRC")"
 fi
 
-# Skill surface only — not the git tree (tests/, docs/, evals/, CHANGELOG).
-# Dest must still run: kernel + schemas + appendix + VERSION + install.sh
-# (UpdateAsk) + child contract + /of alias + README (SKILL pointer).
-# Child contract is CHILD.md (#316). Dest list must not name SLAVE.md.
-SKILL_SURFACE_FILES=(SKILL.md CHILD.md VERSION install.sh README.md)
-SKILL_SURFACE_TREES=(of schemas references scripts/of scripts/direct hooks .claude-plugin)
-SKILL_SURFACE_SCRIPTS=(scripts/of.py scripts/of_adapters.py scripts/skill_artifact_prove.py)
+# Only what the skill needs to run, not the git tree.
+SKILL_SURFACE_FILES=(SKILL.md VERSION LICENSE SECURITY.md install.sh)
+SKILL_SURFACE_TREES=(of scripts/direct hooks .claude-plugin)
+SKILL_SURFACE_SCRIPTS=(scripts/of.py)
 
 copy_skill_surface() {
   local dest="$1" rel
@@ -292,21 +289,13 @@ copy_skill_surface() {
   done
 }
 
-# A literal `./install.sh --project` installs below its own checkout. Stage the
-# skill surface so the destination cannot recurse into the source while it is
-# being populated.
+# The destination can be below the source, or be the source: each installed copy
+# has this script. So the files go to a temporary directory first.
 if [[ "$UNINSTALL" -eq 0 && -z "$cleanup_src" ]]; then
-  case "$base/" in
-    "$SRC/"*)
-      staged_src="$(mktemp -d "${TMPDIR:-/tmp}/orderfield-install.XXXXXX")"
-      cleanup_src="$staged_src"
-      copy_skill_surface "$staged_src"
-      SRC="$staged_src"
-      ;;
-  esac
+  cleanup_src="$(mktemp -d "${TMPDIR:-/tmp}/orderfield-install.XXXXXX")"
+  copy_skill_surface "$cleanup_src"
+  SRC="$cleanup_src"
 fi
-
-trap '[[ -n "$cleanup_src" ]] && rm -rf "$cleanup_src"' EXIT
 
 alias_skill_md() {
   # Keep classic installs identical to the repository-owned npx alias surface.
@@ -337,6 +326,7 @@ copy_one() {
 link_one() {
   local dest="$1" target="$base/.agents/skills/$NAME"
   mkdir -p "$(dirname "$dest")"
+  [[ "$(dirname "$dest")" -ef "$base/.agents/skills" ]] && return 0  # a link to the generic directory
   rm -rf "$dest"
   ln -s "$target" "$dest"
   echo "linked $dest -> $target"
@@ -355,14 +345,14 @@ install_one() {
 
 remove_one() {
   local dest="$1" alias_dest hit=1
-  if [[ -d "$dest" ]]; then
+  if [[ -d "$dest" || -L "$dest" ]]; then  # after --link the generic copy goes first, so the link points to nothing
     rm -rf "$dest"
     echo "removed $dest"
     hit=0
   fi
-  if [[ "$(basename "$dest")" == "$NAME" ]]; then
+  if [[ "$hit" -eq 0 && "$(basename "$dest")" == "$NAME" ]]; then  # another `of` skill is not ours
     alias_dest="$(dirname "$dest")/of"
-    if [[ -d "$alias_dest" ]]; then
+    if [[ -d "$alias_dest" || -L "$alias_dest" ]]; then
       rm -rf "$alias_dest"
       echo "removed $alias_dest"
     fi
@@ -419,14 +409,11 @@ codex_pointer_block() {
   cat <<'EOF'
 # orderfield skill
 
-Install location (full skill + kernel): `~/.agents/skills/orderfield/`
+Install location: `~/.agents/skills/orderfield/`
 
-Use when explicitly invoked, when `.orderfield/ORDER.json` exists, or for a
-genuinely multi-slice / multi-writer wave. A harness name alone or one ordinary
-subagent is not a trigger.
-Slash / invoke: `/orderfield` (alias: `/of`)
-
-Unknown harnesses: `of spawn --adapter generic` (or `OF_AGENT='your-cli …'`).
+Use it when the user says `/of` or `/orderfield`, when `.orderfield/` exists in
+the project, or for a request that does not fit in one session. A harness name
+alone or one ordinary subagent is not a trigger.
 If the skill folder is missing: `npx skills add pedroknigge/orderfield -g -y --full-depth -s '*'`
 EOF
 }
@@ -451,11 +438,9 @@ write_codex_pointer() {
   touch "$agents_md"
   strip_block "$agents_md"
   {
-    echo ""
     echo "$BEGIN_MARKER"
     codex_pointer_block
     echo "$END_MARKER"
-    echo ""
   } >> "$agents_md"
   echo "pointer $agents_md"
 }
@@ -581,4 +566,4 @@ chmod +x "$SRC/scripts/of.py" || true
 install_of_path
 echo "copied to $copied skill dir(s)"
 echo "generic: $base/.agents/skills/$NAME"
-echo "kernel: of status  # or: python3 $(of_installed_kernel) status"
+echo "check: of --version  # or: python3 $(of_installed_kernel) --version"

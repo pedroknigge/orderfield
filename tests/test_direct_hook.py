@@ -2,11 +2,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 
 from tests.test_direct_core import OF, TRUE, Base
 
-INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
 
 
 class Hook(Base):
@@ -27,12 +27,36 @@ class Hook(Base):
         self.as_session("start", text="a\n")
         self.assertEqual(self.hook("start", OF_CHILD="x") + self.hook("stop", OF_CHILD="x"), "")
 
+    def test_an_old_request_number_is_no_error_in_each_turn(self):
+        self.as_session("start", text="a\n")
+        r = subprocess.run([sys.executable, OF, "hook", "stop"], cwd=self.d, text=True, capture_output=True, input="{}", env={**os.environ, "OF_REQUEST": "9"})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("no request 9", r.stderr)
+
+    @unittest.skipUnless(os.name == "nt", "a process group does this on POSIX")
+    def test_a_check_that_hangs_leaves_no_process(self):
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct import core
+        (self.d / "slow.py").write_text("import time\nopen('begin', 'w').close()\ntime.sleep(12)\nopen('late', 'w').close()\n")
+        self.assertEqual(core.execute(f'"{sys.executable}" slow.py', self.d, 6)[0], core.LATE)
+        time.sleep(10)
+        self.assertEqual((os.path.exists(self.d / "begin"), os.path.exists(self.d / "late")), (True, False))
+
     def test_start_gives_the_open_lines(self):
         self.as_session("start", text="alpha\nbeta\n")
         self.as_session("prove", "L1", TRUE)
         out = self.hook("start")
         self.assertIn("L2 beta", out)
         self.assertNotIn("L1 alpha", out)
+
+    def test_an_earlier_request_of_the_session_is_still_open(self):
+        self.as_session("start", text="first work\n")
+        self.as_session("new", text="second work\n")
+        self.as_session("close", "--abandon", "no")
+        self.assertIn("first work", self.hook("start"))
+        self.assertIn("of.py resume 1`", self.hook("start"))
+        self.assertIn("`of resume 1` first", self.hook("stop"))
+        self.assertIn("block", self.hook("stop"))
 
     def test_stop_speaks_only_to_the_session_that_worked(self):
         self.as_session("start", text="a\n")
@@ -52,6 +76,31 @@ class Hook(Base):
             top, self.d = self.d, self.d / name
             self.assertEqual(self.hook("start") + self.hook("stop"), "")
             self.d = top
+
+    def test_stop_is_silent_after_a_stored_gap(self):
+        self.as_session("start", text="a\nb\n")
+        self.as_session("note", "--gap", "L2", "the user must give the key")
+        self.assertIn("L1-L2 have no proof", self.hook("stop"))
+        self.as_session("prove", "L1", TRUE)
+        self.assertEqual(self.hook("stop"), "")
+
+    def test_a_damaged_field_does_not_stop_a_session(self):
+        self.as_session("start", text="a\n")
+        self.log().write_text("")
+        (self.d / ".orderfield/ORDER.md").unlink()
+        self.assertIn("cannot be read", self.hook("start"))
+        self.assertEqual(self.hook("stop"), "")
+
+    @unittest.skipIf(os.name == "nt", "a directory in use cannot be deleted")
+    def test_a_deleted_directory_does_not_stop_a_session(self):
+        cmd = f'mkdir gone && cd gone && rmdir ../gone && echo "{{}}" | "{sys.executable}" "{OF}" hook stop'
+        r = subprocess.run(["sh", "-c", cmd], cwd=self.d, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_silent_after_the_user_cancelled(self):
+        self.as_session("start", text="a\n")
+        self.as_session("close", "--abandon", "stop")
+        self.assertEqual(self.hook("start") + self.hook("stop"), "")
 
     def test_line_that_failed_after_close_is_reported(self):
         self.as_session("start", text="a\n")

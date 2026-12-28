@@ -1,0 +1,4 @@
+# Strings that are not secrets: the tests of `scripts/direct/redact.py` need text that looks like one.
+e97ee01b84bd0796d3b378c120243b24e448be10:tests/test_direct_text.py:curl-auth-user:52
+acf13001c7846dfff69940f794db270600c0385a:tests/test_direct_text.py:generic-api-key:43
+06d18975f033d471d929c667e59f5a521c270c8a:tests/test_direct_text.py:curl-auth-user:50

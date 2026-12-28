@@ -40,33 +40,49 @@ def hook(o) -> None:
         data = {}
     if data.get("cwd") and os.path.isdir(data["cwd"]):
         os.chdir(data["cwd"])
-    home = next(of.homes(of.Path.cwd()), None)
+    try:
+        home = of.nearest(of.Path.cwd())
+    except OSError:  # the directory was deleted
+        return
     if not home or not of.has_direct(home):
         return
-    f = of.Field.select(home, data.get("session_id") or "")
-    if not f:
+    try:
+        tell(o.event, home, data)
+    except of.Stop:  # it printed its reason; a code that is not 0 is an error in each turn
+        return
+    except Exception as e:  # a damaged field must not stop a session or a turn
         if o.event == "start":
+            print(f"The Orderfield field in {home} cannot be read: {type(e).__name__} {e}")
+
+
+def tell(event: str, home: of.Path, data: dict) -> None:
+    sid = data.get("session_id") or ""
+    mine = [(e["t"], x.n, x) for x in of.Field.all(home) if sid and not x.closed() for e in x.events() if e.get("sid") == sid]
+    f = max(mine)[2] if mine else of.Field.select(home, sid)  # the last request of the session can be closed, and an earlier one open
+    if not f:
+        if event == "start":
             print("More than one Orderfield request is open here. Ask the user which one, then `of resume N`:\n"
                   + "\n".join(x.title() for x in of.Field.all(home) if not x.closed()))
         return
-    f.check()
+    many = f"`of resume {f.n}` first, because more than one request is here. It is {f.title()}\n" if len(of.Field.all(home)) > 1 else ""
+    f = f.sound().frozen()
     events = f.events()
     code, _, _ = of.view(f)
     todo = [i for i, v in code.items() if v not in ("ok", "note")]
-    if not todo and f.closed():
+    if f.closed():
         return
-    if o.event == "start":
+    if event == "start":
         head = (f"An open Orderfield field is in {f.root}: {len(code) - len(todo)} of {len(code)} lines have proof. "
-                f"`{sys.executable} {of.ENTRY} resume` prints its state.\nOpen lines of the user's request:\n")
+                f"`{sys.executable} {of.ENTRY} resume{f' {f.n}' if many else ''}` prints its state.\n{many}Open lines of the user's request:\n")
         body = "\n".join(f"{of.label(i)} {s}" for i, s in f.lines().items() if i in todo)
         print((head + body)[:LIMIT] or head)
     elif not data.get("stop_hook_active"):
-        sid = data.get("session_id")
         mine = sid and any(e.get("sid") == sid for e in events)
-        if mine and not any(c["state"] == "running" for c in f.children()):
-            what = f"{of.spans(todo)} have no proof" if todo else "all lines have proof, but `of close` did not run"
+        told = todo and all(code[i] == "gap" for i in todo)  # a stored gap: the session told the reason
+        if mine and not told and not any(c["state"] == "running" for c in f.children()):
+            what = f"{of.spans(todo)[:200]} have no proof" if todo else "all lines have proof, but `of close` did not run"
             print(json.dumps({"decision": "block", "reason":
-                              f"Orderfield: {what}. Continue, or tell the user what is open and why."}))
+                              f"Orderfield: {what}. Continue, or tell the user what is open and why. {many}".strip()}))
 
 
 def register(verb) -> None:

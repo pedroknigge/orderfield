@@ -120,7 +120,7 @@ class ReleaseArchivePin(unittest.TestCase):
             archived = tf.extractfile(member).read().decode("utf-8").strip()
         self.assertEqual(archived, ver)
 
-    def test_release_archive_doctor_reports_kernel_version(self) -> None:
+    def test_the_release_archive_installs_and_runs(self) -> None:
         ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         tmp = Path(tempfile.mkdtemp(prefix="of-release-head-"))
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -156,10 +156,8 @@ class ReleaseArchivePin(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         of_bin = dest / ".local" / "bin" / "of"
         self.assertTrue(of_bin.is_file())
-        doctor = run(dest, str(of_bin), "doctor", env={"HOME": str(home)})
-        self.assertEqual(doctor.returncode, 0, doctor.stderr)
-        self.assertIn(f"kernel        {ver}", doctor.stdout)
-        self.assertIn("doctor        ok", doctor.stdout)
+        out = run(dest, str(of_bin), "--version", env={"HOME": str(home)})
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, ver), out.stderr)
 
 
 class ReleaseAssetAssertion(unittest.TestCase):

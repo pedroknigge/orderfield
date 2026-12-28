@@ -3,11 +3,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 
 from tests.test_direct_core import FALSE, OF, TRUE, Base
 
-INPROCESS_OPT_OUT = True  # real processes and a fake PATH
 
 # The fake reviewer writes cases.json[pass] for its lines, and keeps its prompt.
 FAKE = '''#!{py}
@@ -20,6 +20,7 @@ mine = re.findall(r"^>> (L[\\d.]+) ", text, re.M)
 n = int(re.match(r"p(\\d+)", name)[1])
 plan = json.load(open("cases.json")).get(str(n), {{}})
 k, report = 0, "done"
+import time; time.sleep(plan.get("wait", 0))
 for line in mine:
     if line in plan.get("skip", []): continue
     if line in plan.get("untestable", []): report += "\\n- " + line + ": not testable: words"; continue
@@ -50,6 +51,40 @@ class Loop(Base):
         self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
+    def test_a_case_that_ends_while_it_runs_does_not_come_back(self):
+        self.plan(p1={"L1": [["for all numbers", "test -f slow || exit 1; touch started; sleep 2; exit 0"]]})
+        self.of("prove", "L1-L2", TRUE)
+        self.loop(rc=1)
+        (self.d / "slow").touch()
+        p = subprocess.Popen([sys.executable, OF, "prove", "L1", TRUE], cwd=self.d, stdout=subprocess.DEVNULL)
+        while not (self.d / "started").exists():
+            time.sleep(.05)
+        self.loop("--reject", "c1", "reads it wrong")
+        p.wait(timeout=25)
+        self.of("prove", "L1-L2", TRUE)
+        self.loop("--off", "stop")
+        self.assertIn("The loop was turned off: stop", self.of("close"))
+        self.assertNotIn('"ok": true, "case"', self.log().read_text())
+
+    def test_a_note_also_runs_the_cases_of_its_line(self):
+        self.plan(p1={"L1": [["for all numbers", "test -f fixed"]]})
+        self.of("prove", "L1-L2", TRUE)
+        self.loop(rc=1)
+        self.assertIn("c1 still fails", self.of("note", "L1", "looked at it", rc=1))
+        (self.d / "fixed").touch()
+        self.of("note", "L1", "looked at it")
+        self.assertIn("[n] L1", self.of("resume"))
+
+    def test_a_signal_ends_the_cases(self):
+        self.plan(p1={"L1": [["for all numbers", "echo $$ > kid; sleep 40; exit 0"]]})
+        self.of("prove", "L1-L2", TRUE)
+        p = subprocess.Popen([sys.executable, OF, "loop"], cwd=self.d, env=self.env, stdout=subprocess.DEVNULL)
+        while not (self.d / "kid").exists() or not (self.d / "kid").read_text().strip():
+            time.sleep(.05)
+        p.terminate()
+        self.assertEqual(p.wait(timeout=25), 130)
+        self.assertNotEqual(subprocess.run(["ps", "-p", (self.d / "kid").read_text().strip()], capture_output=True).returncode, 0)
+
     def test_only_the_line_with_a_defect_goes_again_until_it_is_clean(self):
         fixed = "test -f fixed"
         self.plan(p1={"L1": [["for all numbers", fixed]]}, p2={"L1": [["add works", fixed + "2"]]})
@@ -58,6 +93,7 @@ class Loop(Base):
         self.of("prove", "L1-L2", TRUE)
         self.assertIn("NOT CLOSED: the loop is on", self.of("close", rc=1))
         self.assertIn("c1  L1  for all numbers", self.loop(rc=1))
+        self.assertIn("L1 **FAILS**", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
         self.assertIn("c1 still fails", self.of("prove", "L1", TRUE, rc=1))  # another command does not hide the case
         self.loop(rc=1)
         (self.d / "fixed").touch()
@@ -99,6 +135,21 @@ class Loop(Base):
         self.assertIn("complex numbers are out", (self.d / "prompt-p2-r1").read_text())
         self.assertIn("c1: complex numbers are out", self.of("close"))
 
+    def test_a_case_stays_if_its_line_gets_parts_or_requirements(self):
+        for verb in (("need", "L1", "the sum is in a file"), ("split", "L1", "add works", "for all numbers")):
+            with self.subTest(verb[0]):
+                self.of("start", "--loop", text="add works for all numbers\n")
+                self.plan(p1={"L1": [["for all numbers", "test -f fixed"]]})
+                self.of("prove", "L1", TRUE)
+                self.assertIn("c1  L1", self.loop(rc=1))
+                self.of(*verb)
+                self.assertIn("[!] L1.1", self.of("status"))
+                self.assertIn("c1 still fails", self.of("prove", "L1", TRUE, rc=1))
+                (self.d / "fixed").touch()
+                self.of("prove", "L1", TRUE)
+                (self.d / "fixed").unlink()
+                self.of("close", "--abandon", "the next one")
+
     def test_an_edited_case_is_restored(self):
         self.plan(p1={"L1": [["for all numbers", "exit 1"]]})
         self.of("prove", "L1-L2", TRUE)
@@ -133,6 +184,66 @@ class Loop(Base):
         self.assertIn("LOOP CLEAN", self.loop())
         self.of("prove", "L1.2", TRUE)
         self.of("close")
+
+    def test_the_user_can_turn_it_off(self):
+        self.of("prove", "L1-L2", TRUE)
+        self.of("close", rc=1)
+        self.of("loop", "--off", " ", rc=2)
+        self.of("loop", "--off", "it is good")
+        self.assertIn("The loop was turned off: it is good", self.of("close"))
+
+    def test_start_turns_it_on_for_an_open_request(self):
+        self.of("loop", "--off", "no")
+        self.of("start", "--loop", text="add works for all numbers\nsub works for zero\n")
+        self.of("prove", "L1-L2", TRUE)
+        self.assertIn("the loop is on", self.of("close", rc=1))
+
+    def test_each_requirement_needs_its_own_clean_pass(self):
+        self.of("need", "L1", "--from", "x", "floor is white", "sofa is grey")
+        self.of("note", "L2", "context")
+        self.of("prove", "L1", TRUE)
+        self.plan(p1={"skip": ["L1.2"]})
+        self.assertIn("no valid result for L1.2;", self.loop(rc=1))
+        self.assertIn("no clean pass yet: L1.2", self.of("resume"))
+        self.assertIn("reviewers for L1.2", self.loop())
+        self.of("need", "L1", "--from", "x", "wall is blue")  # a new one; the others stay clean
+        self.of("prove", "L1.3", TRUE)
+        self.assertIn("no clean pass yet: L1.3\n", self.of("resume"))
+
+    def test_a_case_that_hangs_or_changes_does_not_make_a_line_clean(self):
+        flip = "[ -f flip ] && exit 0; touch flip; exit 1"
+        self.plan(p1={"L1": [[None, "sleep 30"], [None, "exit 0"]], "L2": [[None, flip]]})
+        self.of("prove", "L1-L2", TRUE)
+        self.env["OF_CASE_S"] = "2"
+        out = self.loop(rc=1)
+        self.assertIn("no result after 2 s: sh .orderfield/cases/c1.sh", out)
+        self.assertIn("the result changes from run to run", out)
+        self.assertIn("no clean pass yet: L1-L2", out)
+
+    def test_words_of_the_user_during_a_pass_go_to_the_next_pass(self):
+        self.of("prove", "L1-L2", TRUE)
+        self.plan(p1={"L1": [[None, f"echo more | '{sys.executable}' '{OF}' amend --changes L2 >/dev/null"]]})
+        out = self.loop()
+        self.assertIn("L2,L4 has no proof yet; prove it, then: of loop", out)
+        self.assertIn("L2 changed while the reviewers worked", out)
+        self.assertIn("[ ] L2", self.of("resume"))
+        self.of("prove", "L2,L4", TRUE)
+        self.assertIn("no clean pass yet: L2,L4", self.of("resume"))
+
+    def test_one_loop_at_a_time_and_a_stop_ends_its_reviewers(self):
+        self.of("prove", "L1-L2", TRUE)
+        self.plan(p1={"wait": 20})
+        p = subprocess.Popen([sys.executable, OF, "loop"], cwd=self.d, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(200):
+            if (self.d / "prompt-p1-r1").exists():
+                break
+            time.sleep(.1)
+        self.assertIn("a loop runs here now", self.loop(rc=2))
+        p.terminate()
+        self.assertEqual(p.wait(timeout=30), 130)
+        self.assertNotIn("running", self.of("resume"))
+        self.plan()
+        self.assertIn("LOOP CLEAN", self.loop())
 
     def test_off_by_default(self):
         self.of("prove", "L1-L2", TRUE)

@@ -11,13 +11,12 @@ import re
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
 from direct import core as of
 
 WORK = ".orderfield-loop"  # in the project, because a child cannot write in .orderfield
 GROUP = 600  # characters of the request for one reviewer
-CASE_S = 60
+CASE_S = int(os.environ.get("OF_CASE_S") or 60)
 STALL = 3  # passes with defects that do not get fewer
 RUNNER = '''cd "$(dirname "$0")/../.." || exit 2
 for c in {d}/case-*.sh; do
@@ -31,17 +30,24 @@ exit 0
 
 
 def status(f: of.Field) -> tuple[bool, list[int], int]:
-    """(on, lines with proof and no clean pass, passes). A pass for one part of a split line counts for the line."""
-    on, clean, passes = False, set(), 0
+    """(on, lines with proof and no clean pass, passes).
+
+    Each requirement needs its own clean pass. For the steps of a split line one is sufficient: a pass for the first
+    step counts for a step that no reviewer looked at.
+    """
+    on, clean, seen, passes = False, set(), set(), 0
     for e in f.events():
-        on = on or bool(e.get("loop"))
-        clean -= {*e.get("changes", []), e.get("to")}
+        on = bool(e.get("loop", on))
+        gone = {*e.get("changes", []), *e.get("ends", [])}
+        clean, seen = ({i for i in x if not {i, of.base(i)} & gone} for x in (clean, seen))
         if "case" in e and e.get("ok") is False:
-            clean -= {of.base(i) for i in e.get("lines", [])}
+            clean -= set(e.get("lines", []))
         if e["k"] == "pass":
             passes += 1
-            clean |= {of.base(i) for i in e["clean"]}
-    return on, [i for i in f.lines() if of.base(i) not in clean], passes
+            clean |= set(e["clean"])
+            seen |= set(e["looked"])
+    steps = {of.base(i) for i in clean} - {i for i, p in f.parts().items() if any("from" in x for x in p)}
+    return on, [i for i in f.lines() if i not in clean and (i in seen or of.base(i) not in steps)], passes
 
 
 def command(f: of.Field, case: str) -> str:
@@ -63,6 +69,8 @@ def again(f: of.Field, ids: list[int]) -> str:
         if i in ids:
             code, out = of.execute(e["cmd"], f.root, CASE_S)
             with f.lock():
+                if (i, e["case"]) not in [(j, x["case"]) for j, x in f.cases()]:
+                    continue  # the user changed the line, or the leader rejected the case, while it ran
                 f.add("proof", lines=[i], case=e["case"], cmd=e["cmd"], ok=code == 0)
             if code:
                 bad.append(f"{e['case']} still fails: {e['rule']}\n{out[-600:]}")
@@ -82,7 +90,8 @@ def groups(f: of.Field, ids: list[int]) -> list[list[int]]:
 
 def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
     """(line, rule, why) of a case, if its rule is in the words of the user."""
-    head = dict(re.findall(r"^#\s*(LINE|RULE|WHY):\s*(.+?)\s*$", text, re.M))
+    top = re.match(r"(?:[ \t]*(?:#.*)?\n)*", text + "\n")[0]  # a case can hold a file with other lines of this form
+    head = dict(reversed(re.findall(r"^#\s*(LINE|RULE|WHY):\s*(.+?)\s*$", top, re.M)))
     flat = lambda s: " ".join(s.split()).strip("\"'“”`").casefold()  # noqa: E731
     try:
         ids = f.pick(head["LINE"])
@@ -95,12 +104,9 @@ def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
 
 
 def loop(o) -> None:
-    f = of.Field.find()
-    f.check()
+    f = of.Field.find().sound()
     if os.name != "posix":
         raise of.Stop("the loop needs a POSIX shell")
-    if os.environ.get("OF_CHILD"):
-        raise of.Stop("a child cannot start a loop")
     if o.reject:
         case, why = o.reject[0], " ".join(o.reject[1:]).strip()
         if case not in {e["case"] for _, e in f.cases()} or not why:
@@ -109,6 +115,24 @@ def loop(o) -> None:
         with f.lock():
             f.add("reject", case=case, rule=rule, why=why)
         return of.show(f)
+    if o.off is not None:
+        if not o.off.strip():
+            raise of.Stop("only the user can stop the loop: of loop --off 'the words of the user'")
+        with f.lock():
+            f.add("loop", loop=False, why=" ".join(o.off.split()))
+        return of.show(f)
+    import fcntl
+    with open(f.home / "loop.lock", "a") as lock:  # the system releases it when this process ends
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise of.Stop("a loop runs here now. Wait for it")
+        begin(f, o)
+
+
+def begin(f: of.Field, o) -> None:
+    if left := of.busy(f):
+        raise of.Stop(f"{', '.join(left)} still runs. Wait, or: of stop {left[0]}", 1)
     code, _, _ = of.view(f)
     if bad := [i for i, v in code.items() if v in ("fail", "gap", "run")]:
         raise of.Stop(f"{of.spans(bad)} is not ready. Repair it and prove it; then: of loop", 1)
@@ -133,7 +157,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
     teams = {f"p{n}-r{k}": g for k, g in enumerate(groups(f, ids), 1)}
     print(f"pass {n}: {len(teams)} reviewers for {of.spans(ids)}", flush=True)
     extra = [x for k in ("harness", "model", "effort") if (v := getattr(o, k)) for x in ({"harness": "--with"}.get(k, f"--{k}"), v)]
-    procs = {}
+    procs, before = {}, f.mark()
     try:
         for name, g in teams.items():
             d = f"{place}/{name}"
@@ -147,6 +171,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
             p.terminate()
         for p in procs.values():
             p.wait()
+        shutil.rmtree(work, ignore_errors=True)
         raise
     if all(c == 2 for c in codes.values()):  # refused before the start, for example with a low quota
         shutil.rmtree(work, ignore_errors=True)
@@ -166,26 +191,45 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
         path = f.home / "cases" / f"{case}.sh"
         path.write_text(text, encoding="utf-8")
         code, out = of.execute(command(f, case), f.root, CASE_S)
-        if code == 1:  # two times, because a result that changes is no defect
+        what = {0: "obeys", 1: "defect", of.LATE: "hangs"}.get(code, "broken")
+        if code == 1:  # two times, because a result that changes is no sure defect
             code, out = of.execute(command(f, case), f.root, CASE_S)
-        if code != 1:
+            what = what if code == 1 else "changes"
+        if what in ("obeys", "broken"):
             path.unlink()
-        return name, found, {0: "obeys", 1: "defect"}.get(code, "broken"), case, text, out
+        return name, found, what, case, text, out
 
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(4) as x:
-        rows = list(x.map(judge, enumerate(texts)))
+        try:
+            rows = list(x.map(judge, enumerate(texts)))
+        except KeyboardInterrupt:
+            x.shutdown(wait=False, cancel_futures=True)
+            of.abort()
+            raise
     defects = [r for r in rows if r[2] == "defect"]
     tested = {(name, found[0]) for name, found, what, *_ in rows if what in ("obeys", "defect")}
-    broken = {found[0] for _, found, *_ in defects}
+    unsure = [r for r in rows if r[2] in ("hangs", "changes")]  # an endless loop or a race in the project looks like this
+    broken = {found[0] for _, found, *_ in defects + unsure}
     clean = [i for name, g in teams.items() if codes[name] == 0 for i in g if i not in broken and (
         (name, i) in tested or re.search(rf"^\W*{re.escape(of.label(i))}\W+not testable", reports.get(name, ""), re.M | re.I))]
     with f.lock():
+        if f.ended(before):
+            raise of.Stop("the request ended during the pass, so nothing was stored", 1)
+        moved = f.moved(before, ids)  # the reviewers did not read the new words of the user
+        clean, defects = [i for i in clean if i not in moved], [r for r in defects if r[1][0] not in moved]
         for _, (i, rule, why), _, case, text, _ in defects:
             f.add("proof", lines=[i], ok=False, case=case, cmd=command(f, case), rule=rule, why=why, text=text)
         f.add("pass", clean=clean, looked=ids, defects=len(defects), tried=len(rows))
+    of.table(f)
     print(f"\npass {n}: {len(rows)} cases, {len(defects)} defects, {sum(r[2] not in ('obeys', 'defect') for r in rows)} not valid")
     for _, (i, rule, why), _, case, _, out in defects:
         print(f"\n{case}  {of.label(i)}  {rule}\n    {why}\n    {command(f, case)}\n    " + "\n    ".join(out[-500:].splitlines()))
+    for _, (i, rule, why), what, case, *_ in unsure:
+        print(f"\n{of.label(i)}  {rule}\n    {why}\n    {'no result after ' + str(CASE_S) + ' s' if what == 'hangs' else 'the result changes from run to run'}: "
+              f"{command(f, case)}\n    Read the case. If the project is the cause, repair it; the next pass looks again")
+    if moved:
+        print(f"\n{of.spans(moved)} changed while the reviewers worked; the next pass looks at the new words")
     if unread := [i for i in ids if i not in clean and i not in broken]:
         print(f"\nno valid result for {of.spans(unread)}; the next pass looks again")
 
@@ -194,7 +238,8 @@ def finish(f: of.Field) -> None:
     _, dirty, n = status(f)
     code, _, _ = of.view(f)
     bad = [i for i, v in code.items() if v == "fail"]
-    counts = [e["defects"] for e in f.events() if e["k"] == "pass"]
+    done = [e for e in f.events() if e["k"] == "pass"]
+    counts = [e["defects"] for e in done]
     of.tell_host(f)
     if bad:
         print(f"\nnext   repair {of.spans(bad)}, add a test to the project, prove the lines again, then: of loop"
@@ -204,13 +249,18 @@ def finish(f: of.Field) -> None:
         raise SystemExit(1)
     if left := [i for i in dirty if code[i] in ("ok", "note")]:
         print(f"\nnext   of loop (no clean pass yet: {of.spans(left)})")
+        if len(done) >= STALL and not any(e["clean"] for e in done[-STALL:]):
+            print("NO PROGRESS: the last passes made no line clean. Tell the user why and ask how to continue.")
         raise SystemExit(1)
-    print(f"\nLOOP CLEAN after {n} passes, {sum(counts)} defects found. next: the steps that wait, then of close")
+    wait = [i for i, v in code.items() if v not in ("ok", "note")]
+    then = f"{of.spans(wait)} has no proof yet; prove it, then: of {'loop' if set(wait) & set(dirty) else 'close'}" if wait else "of close"
+    print(f"\nLOOP CLEAN after {n} passes, {sum(counts)} defects found. next: {then}")
 
 
 def register(verb) -> None:
     a = verb("loop", loop, "one pass: new reviewers try to break each line that has no clean pass yet")
     a.add_argument("--reject", nargs="+", metavar=("CASE", "WHY"), help="a case that reads the request wrong; close prints it")
+    a.add_argument("--off", metavar="WHY", help="only if the user stops the loop: close needs no clean pass; close prints it")
     a.add_argument("--with", dest="harness", metavar="HARNESS", help="only if the user selected it")
     a.add_argument("--model")
     a.add_argument("--effort")

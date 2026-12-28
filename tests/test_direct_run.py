@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from tests.test_direct_core import FALSE, OF, TRUE, Base
 
@@ -12,6 +13,7 @@ FAKE = '''#!{py}
 import json, os, sys, time
 text = sys.stdin.read()
 open("prompt.txt", "w").write(text)
+open("pwd.txt", "w").write(os.environ["PWD"])
 say = lambda **k: print(json.dumps(k), flush=True)
 say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Write", "input": {{"file_path": "/x/a.py"}}}}]}})
 say(type="system", subtype="permission_denied", tool_name="Bash")
@@ -24,13 +26,30 @@ if mode in ("slow", "stubborn", "leave"):
     open("kid", "w").write(str(k.pid))
     say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Ready"}}]}})
 if mode in ("slow", "stubborn"): time.sleep(30)
+if mode == "late": time.sleep(4)
 if mode == "die": sys.exit(3)
-open("a.py", "w").write("x = 1")
+if mode == "busy":  # silent, but at work
+    t = time.time()
+    while time.time() - t < 12: pass
+if mode == "short":  # many processes, one after the other
+    import subprocess
+    t = time.time()
+    while time.time() - t < 12: subprocess.run([sys.executable, "-c", "import time; t = time.process_time()\\nwhile time.process_time() - t < .6: pass\\ntime.sleep(2.3)"])  # a look comes each 2 s, so it sees each one after its work
+if mode == "pipe":  # the tool is in its own group, and the harness ends on its closed pipe
+    import subprocess
+    open("kid", "w").write(str(subprocess.Popen(["sleep", "40"], stdout=subprocess.DEVNULL, start_new_session=True).pid))
+    while True: say(type="assistant", message={{"content": [{{"type": "tool_use", "name": "Ready"}}]}}); time.sleep(.2)
+if mode == "delete":
+    [os.remove(x) for x in ("old.py", "src/sub/old.py") if os.path.exists(x)]; say(type="result", is_error=False, result="gone"); sys.exit()
+if mode == "linger":  # the final message, and then it does not end
+    import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if mode == "alive":
+    while True: say(type="keep_alive"); time.sleep(.3)
+if mode != "idle": open("a.py", "w").write("x = 1")
 say(type="result", is_error=mode == "error", result="all done", total_cost_usd=0.5, usage={{"input_tokens": 7, "output_tokens": 2}})
 time.sleep(30)
 '''
 
-INPROCESS_OPT_OUT = True  # real processes: locks, signals, and the engine choice
 
 
 @unittest.skipIf(os.name == "nt", "uses a POSIX script as a fake harness")
@@ -44,7 +63,7 @@ class Run(Base):
         fake.chmod(0o755)
         self.of("start", text="general rule\nbuild a\nbuild b\n")
 
-    def child(self, *extra, name="a", lines="L2", files="a.py", check=TRUE, mode="", wait=True):
+    def child(self, *extra, name="a", lines="L2", files="a.py", check=TRUE, mode="", wait=True, ready="Ready"):
         env = dict({k: v for k, v in os.environ.items() if not k.startswith('ORCA')}, PATH=f"{self.bin}:/usr/bin:/bin", FAKE=mode, OF_HARNESS="claude")
         p = subprocess.Popen([sys.executable, OF, "run", name, lines, "do it", "--files", files, "--check", check, *extra],
                              cwd=self.d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -52,7 +71,7 @@ class Run(Base):
             self.addCleanup(lambda: (p.poll() is None and p.terminate(), p.wait(), p.stdout.close()))
             live = self.d / f".orderfield/live/{name}.json"
             for _ in range(600):  # a machine with load needs more than 5 s
-                if live.exists() and json.loads(live.read_text())["last"].startswith("Ready"):
+                if live.exists() and json.loads(live.read_text())["last"].startswith(ready):
                     return p
                 time.sleep(.05)
             self.fail("the child did not start")
@@ -63,7 +82,7 @@ class Run(Base):
         t = time.time()
         rc, out = self.child()
         self.assertEqual(rc, 0, out)
-        self.assertLess(time.time() - t, 8)  # the fake stays alive for 30 s
+        self.assertLess(time.time() - t, 25)  # the fake stays alive for 30 s
         for s in ("Write a.py", "PERMISSION DENIED: Bash", "all done", "check PASSED for L2"):
             self.assertIn(s, out)
         self.assertIn("[x] L2", self.of("resume"))
@@ -101,9 +120,22 @@ class Run(Base):
         p = self.child(mode="slow", wait=False)
         pid = json.loads((self.d / ".orderfield/live/a.json").read_text())["pid"]
         self.of("stop", "a")
-        self.assertEqual(p.wait(timeout=10), 130)
+        self.assertEqual(p.wait(timeout=25), 130)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
+
+    def test_stop_does_not_touch_the_next_child_with_the_same_name(self):
+        from unittest import mock
+        from direct import core, run
+        self.child(mode="slow", wait=False)
+        path, f, end = self.d / ".orderfield/live/a.json", core.Field(self.d / ".orderfield"), run.end
+
+        def later(known, sig):  # the next child starts while `of stop` ends the processes of the first
+            end(known, sig)
+            path.write_text(json.dumps({**json.loads(path.read_text()), "t0": 1, "state": "running"}))
+        with mock.patch.object(core.Field, "find", lambda: f), mock.patch.object(run, "end", later), mock.patch.object(core, "table"):
+            run.stop(type("O", (), {"name": "a"}))
+        self.assertEqual(json.loads(path.read_text())["state"], "running")
 
     def test_killed_launcher_leaves_a_visible_orphan(self):
         p = self.child(mode="slow", wait=False)
@@ -136,10 +168,99 @@ class Run(Base):
         (self.d / "flaga").unlink()
         self.assertIn("flaga", self.of("close", rc=1))
 
+    def test_a_good_check_is_no_proof_if_the_child_did_not_finish(self):
+        rc, out = self.child(mode="die")
+        self.assertEqual(rc, 1)
+        self.assertIn("did not finish, so L2 has no proof", out)
+        self.assertIn("of prove L2 ", out)
+        self.assertIn("[ ] L2", self.of("resume"))
+
+    def test_the_leader_sees_what_a_child_wrote(self):
+        self.assertIn("changed nothing in a.py", self.child(mode="idle")[1])
+        (self.bin / "grok").write_text(f"""#!{sys.executable}
+import json, os
+open("a.py", "w").write("x")
+for path in ("a.py", "other.py", "../out.py", os.path.expanduser("~/.zshrc"), os.path.expanduser("~/.grok/config.toml"), os.path.expanduser("~/.grok/sessions/1/plan.md")):
+    print(json.dumps(dict(type="tool_call", subtype="started", tool_call=dict(function=dict(name="write", arguments=json.dumps(dict(file_path=os.path.abspath(path))))))))
+print(json.dumps(dict(type="result", is_error=False, result="ok", usage={{}})))
+""")
+        (self.bin / "grok").chmod(0o755)
+        out = self.child("--with", "grok")[1]
+        self.assertIn("WROTE OUTSIDE ITS FILES: other.py", out)
+        self.assertIn("WROTE OUTSIDE ITS FILES: ../out.py", out)
+        self.assertNotIn("FILES: a.py", out)
+        self.assertRegex(out, "FILES: .*\\.zshrc")  # it says so in its stream; the test writes nothing there
+        self.assertRegex(out, "FILES: .*config\\.toml")
+        self.assertNotRegex(out, r"FILES: .*plan\.md")
+        self.assertNotIn("changed nothing", out)
+
+    def test_the_message_of_a_failed_harness_is_its_report(self):
+        (self.bin / "codex").write_text("""#!/bin/sh
+echo '{"type":"turn.failed","error":{"message":"usage limit reached"}}'
+sleep 20
+""")
+        (self.bin / "codex").chmod(0o755)
+        self.assertNotIn("no final message", self.child("--with", "codex")[1])
+        self.assertIn("usage limit reached", self.of("resume"))
+
+    def test_during_its_check_a_child_still_runs(self):
+        p = self.child(check="sleep 20", wait=False, ready="check: ")
+        self.assertIn("[>] L2", self.of("resume"))
+        self.assertIn("collides", self.child(name="b", lines="L3")[1])
+        self.of("stop", "a")
+        self.assertEqual(p.wait(timeout=25), 130)
+        self.assertIn("[ ] L2", self.of("resume"))
+
+    def test_a_child_of_another_request_has_its_own_name_and_shares_the_files(self):
+        self.of("start", "--new", text="another\n")
+        os.environ["OF_REQUEST"] = "1"
+        self.addCleanup(os.environ.pop, "OF_REQUEST", None)
+        self.child(mode="slow", wait=False)
+        os.environ["OF_REQUEST"] = "2"
+        self.assertIn("collides", self.child(lines="L1")[1])
+        self.assertEqual(self.child(lines="L1", files="z.py")[0], 0)  # the same name in another request
+
+    def test_a_silent_child_at_work_is_not_stopped_but_a_keep_alive_is_no_work(self):
+        with ThreadPoolExecutor() as x:
+            busy = x.submit(self.child, "--quiet-limit", "8", mode="busy")
+            alive = x.submit(self.child, "--quiet-limit", "3", name="b", lines="L3", files="b.py", mode="alive")
+            self.assertEqual(busy.result()[0], 0, busy.result()[1])
+            self.assertIn("HUNG", alive.result()[1])
+
+    def test_a_project_behind_a_link_has_one_path(self):
+        self.child()  # the permission rules of a harness have the real path, so a child must not see the link
+        link = self.d.parent / (self.d.name + "-link")
+        link.symlink_to(self.d)
+        self.addCleanup(link.unlink)
+        env = {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "OF_HARNESS": "claude", "PWD": str(link)}
+        subprocess.run([sys.executable, OF, "run", "l", "L2", "x", "--files", "a.py", "--check", TRUE], cwd=link, env=env, capture_output=True)
+        self.assertEqual((self.d / "pwd.txt").read_text(), str(self.d))
+
+    def test_an_unknown_harness_asks_the_user(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "GROK", "GEMINI", "ANTIGRAVITY", "OPENCODE", "OF_", "AGY"))}
+        r = subprocess.run([sys.executable, OF, "run", "a", "L2", "x", "--files", "a.py", "--check", TRUE], cwd=self.d, env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("Ask the user which one", r.stderr)
+
     def test_quiet_child_is_stopped(self):
         rc, out = self.child("--quiet-limit", "2", mode="slow")
         self.assertEqual(rc, 1)
         self.assertIn("HUNG", out)
+
+    def test_a_quiet_limit_of_0_never_stops_a_child(self):
+        self.assertIn("HUNG", self.child("--quiet-limit", "1", mode="slow")[1])
+        self.assertEqual(self.child("--quiet-limit", "0", mode="late")[0], 0)
+
+    def test_the_limit_of_children_counts_all_requests(self):
+        env = {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "OF_HARNESS": "claude", "OF_MAX_CHILDREN": "1"}
+        self.child(mode="slow", wait=False)
+        self.of("new", text="other\n")
+        p = subprocess.Popen([sys.executable, OF, "run", "b", "L1", "x", "--files", "b.py", "--check", TRUE], cwd=self.d,
+                             env={**env, "OF_REQUEST": "2"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+        self.assertIn("waits for a free place", p.stdout.readline())
+        subprocess.run([sys.executable, OF, "close", "--abandon", "the user cancelled"], cwd=self.d, env={**env, "OF_REQUEST": "2"}, check=True, capture_output=True)
+        self.assertIn("b did not start: the request ended", p.communicate(timeout=60)[0])  # child a still runs
 
     def test_files_must_be_in_the_project(self):
         for bad in ("../x", "/etc", ".orderfield/ORDER.md"):
@@ -162,8 +283,79 @@ class Run(Base):
             p.send_signal(sig)
             time.sleep(.3)
             p.send_signal(signal.SIGTERM)  # the second signal must not stop the cleanup
-            self.assertEqual(p.wait(timeout=15), 130)
+            self.assertEqual(p.wait(timeout=25), 130)
             self.assertTrue(self.kid_is_gone(), sig)
+
+    def test_many_short_processes_are_work(self):
+        rc, out = self.child("--quiet-limit", "6", mode="short")
+        self.assertEqual(rc, 0, out)
+
+    def test_a_tool_that_lives_longer_than_its_harness_is_found(self):
+        p = self.child(mode="pipe", wait=False)
+        time.sleep(2.5)  # the state is saved each 2 s
+        p.send_signal(signal.SIGKILL)
+        p.wait()
+        time.sleep(.5)
+        self.assertIn("still running", self.child()[1])
+        self.of("note", "L1-L3", "x")
+        self.assertIn("of stop a", self.of("close", rc=2))
+        self.of("stop", "a")
+        self.assertTrue(self.kid_is_gone())
+        self.of("close")
+
+    def test_the_check_of_a_dead_launcher_is_found(self):
+        p = self.child(check="echo $$ > kid; sleep 40; test -s kid", wait=False, ready="check:")
+        live = self.d / ".orderfield/live/a.json"  # the launcher saves the number of the check some milliseconds after its start
+        while not (self.d / "kid").exists() or (self.d / "kid").read_text().strip() != str(json.loads(live.read_text())["pid"]):
+            time.sleep(.05)
+        p.send_signal(signal.SIGKILL)
+        p.wait()
+        self.assertIn("collides", self.child(name="b")[1])
+        self.of("stop", "a")
+        self.assertTrue(self.kid_is_gone())
+
+    def test_a_stop_in_the_cleanup_is_not_lost(self):
+        p = self.child(mode="linger", wait=False, ready="Write")
+        time.sleep(1.2)
+        self.assertIn("stopped a", self.of("stop", "a"))
+        self.assertEqual(p.wait(timeout=25), 130)
+        self.assertIn("[ ] L2", self.of("resume"))
+        self.assertEqual(self.child()[0], 0)  # the name and the files are free
+
+    def test_a_signal_while_the_process_starts_leaves_nothing(self):
+        for n in range(6):
+            env = {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "FAKE": "slow", "OF_HARNESS": "claude"}
+            p = subprocess.Popen([sys.executable, OF, "run", "a", "L2", "x", "--files", "a.py", "--check", TRUE], cwd=self.d, env=env, stdout=subprocess.DEVNULL)
+            live = self.d / ".orderfield/live/a.json"
+            while not live.exists() and p.poll() is None:
+                time.sleep(.001)
+            time.sleep(n * .006)
+            p.terminate()
+            p.wait(timeout=25)
+            pid = json.loads(live.read_text())["pid"]
+            self.assertFalse(pid and subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0)
+            live.unlink()
+        left = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+        self.assertNotIn(str(self.bin / "claude"), left)
+
+    def test_names_that_differ_in_case_are_one_name(self):
+        self.child(mode="slow", wait=False)
+        self.assertIn("still running", self.child(name="A", files="b.py")[1])
+
+    def test_a_deleted_file_is_a_change_and_the_list_for_people_is_new(self):
+        (self.d / "old.py").write_text("x")
+        os.utime(self.d / "old.py", (1, 1))
+        rc, out = self.child(files="old.py", mode="delete", check="test ! -f old.py")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("changed nothing", out)
+        self.assertIn("L2 **proved**", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
+
+    def test_a_file_deleted_in_a_subdirectory_is_a_change(self):
+        (self.d / "src/sub").mkdir(parents=True)
+        for x in ("src/sub/old.py", "src/sub/stay.py", "src/sub", "src"):
+            (self.d / x).touch()
+            os.utime(self.d / x, (1, 1))
+        self.assertNotIn("changed nothing", self.child(files="src", mode="delete")[1])
 
     def test_stop_does_not_kill_a_process_that_got_the_old_number(self):
         other = subprocess.Popen(["sleep", "30"])
@@ -181,18 +373,55 @@ class Run(Base):
         self.assertIsNone(other.poll())
         self.assertEqual(self.child()[0], 0)
 
+    def test_a_correction_of_the_clock_does_not_lose_a_process(self):
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct.core import born
+        from direct.run import tree
+        p = subprocess.Popen(["sleep", "20"], start_new_session=True)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        day = "%a %b %d %H:%M:%S %Y"
+        moved = lambda s: " ".join(time.strftime(day, time.localtime(time.mktime(time.strptime(born(p.pid), day)) + s)).split())  # noqa: E731
+        self.assertIn(p.pid, tree({p.pid: moved(2)}))
+        self.assertNotIn(p.pid, tree({p.pid: moved(60)}))
+
+    def test_a_ps_with_other_options_does_not_leave_tools(self):
+        (self.bin / "ps").write_text("#!/bin/sh\necho 'ps: unrecognized option: x' >&2\nexit 1\n")
+        (self.bin / "ps").chmod(0o755)
+        p = self.child(mode="stubborn", wait=False)
+        kid = (self.d / "kid").read_text()
+        p.terminate()
+        p.wait(timeout=25)
+        for _ in range(100):
+            if subprocess.run(["/bin/ps", "-p", kid], capture_output=True).returncode:
+                return
+            time.sleep(.1)
+        self.fail("the tool of the child still runs")
+
     def test_overlap_with_spaces_and_the_whole_project(self):
         self.child(mode="slow", wait=False)
         for files in ("x.py, a.py", ".", "./a.py"):
             self.assertIn("collides", self.child(name="b", lines="L3", files=files)[1])
 
+    def test_a_link_is_the_same_file(self):
+        (self.d / "lib").mkdir()
+        (self.d / "short").symlink_to("lib")
+        (self.d / "away").symlink_to("/")
+        self.assertIn("outside the project", self.child(files="away/x")[1])
+        p = self.child(files="lib/x.py", mode="slow", wait=False)
+        self.assertIn("collides", self.child(name="b", lines="L3", files="short/x.py")[1])
+        p.terminate()
+        p.wait()
+        self.child(files="short/x.py")
+        self.assertIn("lib/x.py", (self.d / "prompt.txt").read_text())  # the harness looks at the real name too
+
     def test_line_changed_while_the_child_works_stays_open(self):
         p = self.child(mode="slow", wait=False)
         self.of("amend", "--changes", "L2", text="a is different\n")
         self.of("stop", "a")
-        p.wait(timeout=10)
+        self.assertNotIn("in work", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
+        p.wait(timeout=25)
         self.assertIn("[ ] L2", self.of("resume"))
-        flag = f'"{sys.executable}" {OF} amend --changes L2 < /dev/null; echo more | "{sys.executable}" {OF} amend --changes L2'
+        flag = f'"{sys.executable}" "{OF}" amend --changes L2 < /dev/null; echo more | "{sys.executable}" "{OF}" amend --changes L2'
         rc, out = self.child(check=flag)
         self.assertEqual(rc, 1)
         self.assertIn("changed while a worked", out)

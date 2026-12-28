@@ -55,6 +55,11 @@ class Site(unittest.TestCase):
             elif not link.startswith("https://"):
                 self.assertTrue((SITE / link).is_file(), link)
 
+    def test_the_number_of_tests_is_true(self) -> None:
+        from run_tests import names
+        count = len(names([]))
+        self.assertIn(f'<span class="stat__value">{count}</span><span class="stat__label">tests in ', self.html, f"{count} tests")
+
     def test_adapter_count_matches_the_code(self) -> None:
         self.assertIn(
             f'<span class="stat__value">{len(HARNESS)}</span>'

@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from direct import core as of
+from direct.redact import redact_text
 
 CHILD = ("Lines with >> are yours", "You did not write this project.")  # the prompts of `of run` and `of loop`
 BEFORE = 120  # seconds before the start of the field
@@ -38,26 +39,39 @@ def tool(name: str, data) -> tuple[str, str] | None:
             data = json.loads(data)
     if isinstance(data, str):  # the patch of Codex, or its script
         files = re.findall(r"\*\*\* (?:Add|Update) File: (.+?)(?:\\n|\n)", data)
-        return ("file", "\n".join(files)) if files else ("run", data[:300])
+        return ("file", "\n".join(files)) if files else ("run", data[:4000])
     if not isinstance(data, dict):
         return None
     path = next((str(data[k]) for k in ("file_path", "path", "filePath", "target_file", "TargetFile", "notebook_path") if data.get(k)), "")
     if name.lower() in FILES and path:
         return "file", path
     cmd = data.get("command") or data.get("cmd") or data.get("CommandLine")
-    return ("run", " ".join(cmd) if isinstance(cmd, list) else str(cmd)[:300]) if cmd else None
+    return ("run", " ".join(cmd) if isinstance(cmd, list) else str(cmd)[:4000]) if cmd else None
 
 
 def short(v) -> str:
-    """The start and the end of a tool result. An image or a structure gives nothing."""
+    """A tool result, or the parts of it that cut() needs. An image or a structure gives nothing."""
     if isinstance(v, list):
         v = "\n".join(b.get("text") or "" for b in v if isinstance(b, dict))
     v = v.strip() if isinstance(v, str) else ""
-    return v if len(v) <= 600 else f"{v[:300]}\n…\n{v[-300:]}"
+    if "PRIVATE KEY" in v:
+        v = redact_text(v, personal=False)
+    return v if len(v) <= 6000 else v[:2000] + v[-4000:]
+
+
+def cut(kind: str, x: str) -> str:
+    """The text for a copy. A cut can remove the name of a secret and leave its value, so the redaction comes first."""
+    if kind == "run":
+        return redact_text(x[:4000], personal=False)[:300]
+    if kind != "out" or len(x) <= 600:
+        return redact_text(x, personal=False)
+    return f"{redact_text(x[:2000], personal=False)[:300]}\n…\n{redact_text(x[-4000:], personal=False)[-300:]}"
 
 
 def blocks(content, kind: str):
     for b in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
+        if not isinstance(b, dict):
+            continue
         if b.get("type") in ("text", "input_text", "output_text"):
             yield kind, b.get("text", "")
         elif b.get("type") == "thinking":
@@ -75,6 +89,22 @@ def rows(path: Path):
                 j = json.loads(line)
                 if isinstance(j, dict):
                     yield j
+
+
+def fresh(path: Path, since: float) -> bool:
+    with contextlib.suppress(OSError):  # the harness can delete a record at any time
+        return path.stat().st_mtime >= since
+    return False
+
+
+def cwd(path: Path) -> str | None:
+    """The directory where the session started."""
+    with contextlib.suppress(OSError):
+        for j in rows(path):
+            p = j.get("payload")
+            if d := j.get("cwd") or (p.get("cwd") if isinstance(p, dict) else None):
+                return d
+    return None
 
 
 def claude(path: Path):
@@ -149,8 +179,11 @@ def opencode(db: Path, sid: str):
                 yield when(t), "think" if kind == "reasoning" else "say", text or ""
 
 
-def found(f: of.Field, since: float):
-    """(harness, session id, reader). By id for the sessions that used `of`, and by directory for all others."""
+def found(f: of.Field, since: float, only):
+    """(harness, session id, reader, started in the root of the field and not above it).
+
+    By id for the sessions that used `of`, and by directory for all others.
+    """
     home, root = Path.home(), f.root
     known: dict[str, set[str]] = {}
     bases: dict[str, set[Path]] = {"claude": {home / ".claude", Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")},
@@ -162,77 +195,82 @@ def found(f: of.Field, since: float):
             bases.setdefault(e["h"], set()).add(Path(e["base"]))
     ids = known.get("", set())
     dirs = [d for d in (root, *root.parents) if d != home and d not in home.parents]  # a session can start above the field
-    new = lambda p: p.stat().st_mtime >= since  # noqa: E731
+    new = lambda p: fresh(p, since)  # noqa: E731
+    slug = lambda d: re.sub(r"[^A-Za-z0-9]", "-", str(d))  # noqa: E731
     for b in bases["claude"]:
-        slugs = {re.sub(r"[^A-Za-z0-9]", "-", str(d)) for d in dirs}
-        for p in b.glob("projects/*/*.jsonl"):
-            if p.stem in ids or (p.parent.name in slugs and new(p)):
-                yield "claude", p.stem, (claude, p)
+        slugs = {slug(d) for d in dirs}
+        for p in b.glob("projects/*/*.jsonl"):  # my-app and my_app have the same directory of records
+            if only("claude", p.stem) and (p.stem in ids or (p.parent.name in slugs and new(p) and cwd(p) in (None, *map(str, dirs)))):
+                yield "claude", p.stem, (claude, p), p.parent.name == slug(root) and cwd(p) in (None, str(root))
     for b in bases["codex"]:
         for p in b.glob("sessions/*/*/*/*.jsonl"):
-            if new(p) and (any(p.stem.endswith(i) for i in ids) or (next(rows(p), {}).get("payload") or {}).get("cwd") in map(str, dirs)):
-                yield "codex", p.stem[-36:], (codex, p)
+            if only("codex", p.stem[-36:]) and new(p) and (any(p.stem.endswith(i) for i in ids) or cwd(p) in map(str, dirs)):
+                yield "codex", p.stem[-36:], (codex, p), cwd(p) == str(root)
     for d in dirs:
         for p in (home / ".grok/sessions" / quote(str(d), safe="")).glob("*/chat_history.jsonl"):
-            if new(p):
-                yield "grok", p.parent.name, (grok, p.parent)
+            if only("grok", p.parent.name) and new(p):
+                yield "grok", p.parent.name, (grok, p.parent), d == root
     past = home / ".gemini/antigravity-cli"
     if (past / "history.jsonl").exists() and new(past / "history.jsonl"):
-        for i in dict.fromkeys(j.get("conversationId") for j in rows(past / "history.jsonl") if j.get("workspace") in map(str, dirs)):
+        for i, d in {j.get("conversationId"): j.get("workspace") for j in rows(past / "history.jsonl") if j.get("workspace") in map(str, dirs)}.items():
             p = past / f"brain/{i}/.system_generated/logs/transcript.jsonl"
-            if i and p.exists() and new(p):
-                yield "agy", i, (agy, p)
+            if i and only("agy", i) and new(p):
+                yield "agy", i, (agy, p), d == str(root)
     db = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / "opencode/opencode.db"
     if db.exists():
         with contextlib.suppress(sqlite3.Error), contextlib.closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2)) as c:
             for sid, d in c.execute("select id, directory from session_v2 where time_updated >= ?", (since * 1000,)).fetchall():
-                if sid in ids or d in map(str, dirs):
-                    yield "opencode", sid, (opencode, db, sid)
+                if only("opencode", sid) and (sid in ids or d in map(str, dirs)):
+                    yield "opencode", sid, (opencode, db, sid), d == str(root)
+
+
+# What a harness writes in the place of the user. A text such as `<Button> must be blue` is of the user.
+MACHINE = re.compile(r"# AGENTS|<(?:task-notification|system-reminder|local-command-|command-|bash-|ci-monitor-event|environment_context|user_instructions|"
+                     r"INSTRUCTIONS|permissions|turn_aborted|subagent_notification|skill|user_info|git_status|project_layout|collaboration_mode)")
 
 
 def clean(text: str) -> str:
-    m = re.search(r"<(user_query|USER_REQUEST)>(.*?)</\1>", text, re.S)
+    m = re.search(r"<(user_query|USER_REQUEST|command-args)>(.*?)</\1>", text, re.S)
     return (m[2] if m else re.sub(r"<(system-reminder|ide_\w+)>.*?</\1>", "", text, flags=re.S)).strip()
 
 
-def sessions(f: of.Field, since: float | None = None) -> list[dict]:
-    from of.redact import redact_text
+def sessions(f: of.Field, since: float | None = None, only=lambda name, sid: True, kinds=tuple(NAME)) -> list[dict]:
     events = f.events()
     if since is None:
         since = (events[0]["t"] if events else time.time()) - BEFORE
     ids, out = {e.get("sid") for e in events}, []
-    for name, sid, (reader, *args) in found(f, since):
+    named = re.compile(re.escape(str(f.root)) + r"(?![\w-]|\.\w)")  # not /work/app-old for /work/app
+    for name, sid, (reader, *args), at_root in found(f, since, only):
         with contextlib.suppress(OSError, sqlite3.Error, ValueError, TypeError, AttributeError, KeyError):
-            items = [(t, k, clean(s) if k == "user" else s.strip()) for t, k, s in reader(*args) if t >= since and s and s.strip()]
-            items = sorted((x for x in items if x[2] and not (x[1] == "user" and x[2].startswith(("<", "# AGENTS")))), key=lambda x: x[0])
-            text = "\n".join(s for _, _, s in items)
-            if not items or any(c in text[:20000] for c in CHILD) or (sid not in ids and str(f.root) not in text and args[0] and not here(f, args[0], name)):
+            # half of a surrogate pair, which a cut of the harness can leave, cannot go to a file
+            items = [(t, k, s.encode("utf-8", "replace").decode()) for t, k, s in reader(*args) if t >= since and s and s.strip()]
+            items = [(t, k, clean(s) if k == "user" else s.strip()) for t, k, s in items]
+            items = sorted((x for x in items if x[2] and not (x[1] == "user" and MACHINE.match(x[2]))), key=lambda x: x[0])
+            text = "\n".join(s if k != "out" else f"{s[:300]}\n{s[-300:]}" for _, k, s in items)
+            if not items or any(c in text[:20000] for c in CHILD) or (sid not in ids and not at_root and not named.search(text)):
                 continue
-            out.append({"h": name, "sid": sid, "t0": items[0][0], "t1": items[-1][0], "items": [(t, k, redact_text(s)) for t, k, s in items]})
-    return sorted(out, key=lambda s: s["t1"])[-KEEP:]
-
-
-def here(f: of.Field, path: Path, name: str) -> bool:
-    """The session started in the root of the field, and not only above it."""
-    if name == "claude":
-        return path.parent.name == re.sub(r"[^A-Za-z0-9]", "-", str(f.root))
-    if name == "grok":
-        return path.parent.name == quote(str(f.root), safe="")
-    if name == "codex":
-        return (next(rows(path), {}).get("payload") or {}).get("cwd") == str(f.root)
-    return False
+            out.append({"h": name, "sid": sid, "t0": items[0][0], "t1": items[-1][0], "items": items})
+    out = sorted(out, key=lambda s: s["t1"])[-KEEP:]
+    for s in out:
+        s["items"] = [(t, k, cut(k, x)) for t, k, x in s["items"] if k in kinds]
+    return out
 
 
 def chat(f: of.Field) -> int:
     """Keep the talk of this session before the request, because "do it" can mean a plan from that talk."""
     from direct.harness import detect
-    old = [p.stat().st_mtime for p in f.home.glob("done/*/log.jsonl")]  # an earlier request has its own talk
     me, name, now = of.session()[1], detect(), time.time()
-    rows_ = [s for s in sessions(f, max(old, default=1.0)) if s["sid"] == me or (not me and s["h"] == name and now - s["t1"] < BEFORE)]
+    top, old = f.root / of.DIR, []
+    for x in [x for x in of.Field.all(top) if x.n != f.n] + [of.Field(p.parent, f.root) for p in [*top.glob("done/*/log.jsonl"), *top.glob("requests/*/done/*/log.jsonl")] if p.parent.name.isdigit()]:
+        events = x.events()
+        if any(e.get("sid", "") == me for e in events):  # an earlier request of this session has its own talk
+            old.append((x.end() or events[0])["t"])
+    mine = sessions(f, max(old, default=1.0) if me else max([now - 7 * 86400, *old]), only=lambda h, sid: sid == me if me else h == name, kinds=("user", "say"))
+    rows_ = [s for s in mine if me or now - s["t1"] < BEFORE]
     if not rows_:
         return 0
     order = " ".join(f.order.read_text(encoding="utf-8").split())
-    talk = [(t, k, x) for t, k, x in rows_[-1]["items"] if k in ("user", "say") and t < now]
+    talk = [(t, k, x) for t, k, x in rows_[-1]["items"] if t < now]
     last = next((n for n in range(len(talk) - 1, -1, -1) if talk[n][1] == "user" and (order in " ".join(talk[n][2].split()) or " ".join(talk[n][2].split()) in order)), len(talk))
     talk = talk[:last]
     if not any(k == "user" for _, k, _ in talk):
@@ -249,7 +287,10 @@ def store(f: of.Field, s: dict) -> Path:
     d.mkdir(exist_ok=True)
     path = d / f"{s['h']}-{s['sid']}.md"
     body = "\n\n".join(f"[{time.strftime('%d %b %H:%M', time.localtime(t))}] {NAME[k]}: {x}" for t, k, x in s["items"])
-    if not path.exists() or path.stat().st_size < len(body.encode()):  # the harness can delete or compact its own copy
+    old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    if len(old) > len(body):  # the harness can delete or compact its own copy
+        body = redact_text(old, personal=False).rstrip("\n")  # an earlier version of `of` knew fewer forms of secrets
+    if body + "\n" != old:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with open(fd, "w", encoding="utf-8") as out:
             out.write(body + "\n")
@@ -263,16 +304,16 @@ def ago(t: float) -> str:
 
 def tell(f: of.Field) -> None:
     """For the agent that continues: who worked here, what the user said, what was concluded, which files changed."""
-    all_, me = sessions(f), of.session()[1]
-    paths = {s["sid"]: store(f, s) for s in all_}
-    past = [s for s in all_ if s["sid"] != me]
+    me = of.session()[1]
+    past = sessions(f, only=lambda _, sid: not me or sid != me)  # this session knows its own talk; the next one stores it
+    paths = {s["sid"]: store(f, s) for s in past}
     old = [p for p in sorted((f.home / "trail").glob("*.md")) if p not in paths.values() and not p.stem.endswith(me or "-")]
     if old:
-        print("\nrecords of older sessions: " + ", ".join(str(p.relative_to(f.root)) for p in old))
+        print("records of older sessions: " + ", ".join(str(p.relative_to(f.root)) for p in old))
     if not past:
         return
     order = " ".join(f.order.read_text(encoding="utf-8").split())
-    print(f"\nearlier sessions on this work: {len(past)}. Do not repeat what they found; search their records first.")
+    print(f"earlier sessions on this work: {len(past)}. Do not repeat what they found; search their records first.")
     files: dict[str, None] = {}
     for n, s in enumerate(past):
         last = n >= len(past) - 2

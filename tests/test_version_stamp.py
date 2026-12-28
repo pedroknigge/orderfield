@@ -28,24 +28,19 @@ class VersionStamp(unittest.TestCase):
                 "metadata:\n  version: \"0.1.0\"\n---\n"
             ),
             ".claude-plugin/plugin.json": '{"version": "0.1.0"}\n',
-        "README.md": (
+            "README.md": (
                 "<strong>v0.1.0</strong> skill-0.1.0- badge\n"
                 "tag-pinned **v0.1.0**\n"
                 "ORDERFIELD_REF=v0.1.0 bash install.sh\n"
                 "ORDERFIELD_REF=v0.1.0 bash install.sh\n"
             ),
             "docs/architecture.md": "**Version:** `0.1.0`\n",
-            "docs/audit/claims-matrix.md": "**Code rev:** VERSION `0.1.0`\n",
-            "docs/features/kernel/README.md": (
-                "grew from 0.3.2 through 0.1.0. current in `0.1.0`\n"
-            ),
-            "docs/features/adapters/README.md": "current in `0.1.0`\n",
             "docs/roadmap.md": (
                 "The current line is 0.1.0.\n"
                 "Shipped lines before 0.1.0 stay archived.\n"
-                "**Current release line:** `0.1.0`\n"
             ),
-            "docs/audit/invariants.md": "Tip: 0.1.0 release.\n",
+            "site/index.html": "Orderfield 0.1.0 is out /v0.1.0/ width 1.0\n",
+            "site/llms.txt": "Version: 0.1.0. License\n",
             "install.sh": 'DEFAULT_VERSION="0.1.0"\n',
             "CHANGELOG.md": (
                 "# Changelog\n\n## 0.1.1\n\n- new cut\n\n"
@@ -66,7 +61,7 @@ class VersionStamp(unittest.TestCase):
         self.assertEqual((self.root / "VERSION").read_text(), "0.1.1\n")
         roadmap = (self.root / "docs" / "roadmap.md").read_text()
         self.assertIn("The current line is 0.1.1.", roadmap)
-        self.assertIn("**Current release line:** `0.1.1`", roadmap)
+        self.assertEqual((self.root / "site/index.html").read_text(), "Orderfield 0.1.1 is out /v0.1.1/ width 1.0\n")
         self.assertIn("Shipped lines before 0.1.0 stay archived.", roadmap)
         changelog = (self.root / "CHANGELOG.md").read_text()
         self.assertIn("## 0.1.1", changelog)

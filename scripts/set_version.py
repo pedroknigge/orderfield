@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """Stamp the current release version on every public surface.
 
-One command replaces the manual edit of VERSION, both skill frontmatters,
-README, the architecture/claims/feature docs, roadmap, invariants, and
-install.sh. Historical sections stay untouched: patterns anchor the current
-line, not every occurrence of an old version.
+Patterns name the current line only, so the changelog keeps its old versions.
 
 Usage:
     python3 scripts/set_version.py 0.9.21
@@ -26,7 +23,6 @@ class Rule:
     pattern: re.Pattern[str]
     label: str
     all_matches: bool = False
-    optional: bool = False
 
 
 RULES: tuple[Rule, ...] = (
@@ -88,46 +84,17 @@ RULES: tuple[Rule, ...] = (
         "architecture version",
     ),
     Rule(
-        "docs/audit/claims-matrix.md",
-        re.compile(r"(Code rev:\*\* VERSION `)(?P<v>[^`]+)(`)"),
-        "claims matrix code revision",
-    ),
-    Rule(
-        "docs/features/kernel/README.md",
-        re.compile(r"(current in `)(?P<v>[^`]+)(`)"),
-        "kernel feature current version",
-    ),
-    Rule(
-        "docs/features/kernel/README.md",
-        re.compile(r"(grew from 0\.3\.2 through )(?P<v>\d+\.\d+\.\d+)"),
-        "kernel feature growth line",
-    ),
-    Rule(
-        "docs/features/adapters/README.md",
-        re.compile(r"(current in `)(?P<v>[^`]+)(`)"),
-        "adapters feature current version",
-    ),
-    Rule(
         "docs/roadmap.md",
         re.compile(r"(The current line is )(?P<v>\d+\.\d+\.\d+)"),
         "roadmap current line",
-    ),
-    Rule(
-        "docs/roadmap.md",
-        re.compile(r"(Current release line:\*\* `)(?P<v>[^`]+)(`)"),
-        "roadmap release line",
-    ),
-    Rule(
-        "docs/external-brief.md",
-        re.compile(r"(\*\*Status:\*\* Current line `)(?P<v>\d+\.\d+\.\d+)(`)"),
-        "external brief current line",
-        optional=True,
     ),
     Rule(
         "install.sh",
         re.compile(r'(DEFAULT_VERSION=")(?P<v>[^"]+)(")'),
         "install.sh DEFAULT_VERSION",
     ),
+    Rule("site/index.html", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "site version", True),
+    Rule("site/llms.txt", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "llms.txt version", True),
 )
 
 
@@ -146,8 +113,6 @@ def _render(match: re.Match[str], version: str) -> str:
 
 def _rule_matches(rule: Rule, root: Path, version: str) -> list[re.Match[str]]:
     path = root / rule.path
-    if rule.optional and not path.is_file():
-        return []
     text = _read(path)
     matches = list(rule.pattern.finditer(text))
     if not matches:
@@ -185,8 +150,6 @@ def stamp(root: Path, version: str, *, dry_run: bool = False) -> list[str]:
     changed: list[str] = []
     for rule in RULES:
         path = root / rule.path
-        if rule.optional and not path.is_file():
-            continue
         text = _read(path)
         matches = list(rule.pattern.finditer(text))
         if not matches:

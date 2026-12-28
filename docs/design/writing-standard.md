@@ -1,13 +1,13 @@
 # Writing standard
 
-Orderfield uses an ASD-STE100-aligned writing standard for internal docs and `of` human text. It is a project standard, not a certified ASD-STE100 dictionary. The rules apply to English text. They do not override machine contracts.
+Orderfield uses an ASD-STE100-aligned writing standard for its documents and for the text that `of` prints. It is a project standard, not a certified ASD-STE100 dictionary. The rules apply to English text. They do not override machine contracts.
 
 ## Scope
 
 | Surface | Rule |
 | --- | --- |
-| Internal docs | Prose in `AGENTS.md`, `SKILL.md`, `of/SKILL.md`, `CHILD.md`, `README.md`, `references/skill-appendix.md`, `references/adapters.md`, `references/verbs/*.md`, `docs/context-control.md`, `docs/harness-budget-handoff.md`, `docs/glossary.md`, and this file |
-| `of` human text | Notes, hints, errors, help text, checklist lines, and speak lines in single-line string literals under `scripts/of/**/*.py` and `scripts/of.py` |
+| Internal docs | `AGENTS.md`, `SKILL.md`, `of/SKILL.md`, `README.md`, `PRINCIPLES.md`, `CONTRIBUTING.md`, `SECURITY.md`, `DEPENDENCIES.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/troubleshooting.md`, `docs/glossary.md`, and this file |
+| `of` human text | Notes, hints, errors and help text in the string literals of `scripts/direct/*.py` and `scripts/of.py` |
 | Standard terms | Approved terms in [docs/glossary.md](../glossary.md) |
 
 ## Rules
@@ -36,12 +36,12 @@ The linter reads this list from `AVOID` in `scripts/check_writing.py`. Keep this
 | mission complete | theater | Name the closed requirement and its proof |
 | all delivered | theater | Name the delivered path or test |
 | ready to ship | theater | State the passing gate |
-| 100% honest | theater | Cite the claims score and matrix |
-| 100% of claims | theater | Cite the claims score and matrix |
-| all claims verified | theater | Cite the claims score and matrix |
+| 100% honest | theater | Name the test |
+| 100% of claims | theater | Name the test |
+| all claims verified | theater | Name the test |
 | fully delivered | theater | List the paths and tests |
 | production ready | theater | Cite the gate results |
-| all features delivered | theater | Cite the feature map and tests |
+| all features delivered | theater | Name the tests |
 | 100% coverage | theater | State the measured count |
 | world-class | theater | State a measured fact |
 | best-in-class | theater | State a measured fact |
@@ -79,9 +79,9 @@ The linter reads this list from `AVOID` in `scripts/check_writing.py`. Keep this
 
 The standard does not change machine contracts. Do not reword these surfaces for style:
 
-- JSON keys, values, schemas, and serialized output.
+- JSON keys, values, and serialized output.
 - CLI verb names, flags, exit codes, and machine lines.
-- Requirement IDs, packet IDs, field IDs, event names, and test names.
+- Line IDs, event names, and test names.
 - Code, comments, docstrings, identifiers, and test assertions about code.
 - Tables, fenced code blocks, inline code, URLs, and raw IDs in prose.
 - Quoted user input, file output, and generated artifacts.
