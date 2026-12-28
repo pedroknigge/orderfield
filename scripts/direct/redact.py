@@ -30,20 +30,27 @@ VALUES = (  # the name stays, the value goes
     FLAG,
     re.compile(r"(\bcurl\b(?:[^\n|;]|\\\n){0,300}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']+:)[^\s\"']+"),
 )
+SKIP = r"(?!=|#[0-9a-f]{3,8}\b|(?:[\w\-]+[ \t]+)?<redacted>|(?:none|null|true|false|\d{1,3})\b)"
+STRICT = (  # for a text that goes out: a value of only letters is also a secret, and a phrase can have spaces
+    re.compile(rf"(?i)({KEY}[ \t]*=[ \t]*){SKIP}[^\s\"',;&]+"),
+    re.compile(rf"(?i)({KEY}[ \t]*:[ \t]*){SKIP}[^\s\"',;&][^\n\"',;&]*"),
+    re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._\-+/=]{8,}"),
+    re.compile(rf"((?<![A-Z0-9_])[A-Z0-9_]{{0,40}}(?:KEY|SECRET|TOKEN|PASSW)[A-Z0-9_]{{0,20}}{QUOTE}\]?\s*[:=]\s*{QUOTE})(?![/.$<])[^\s\"',;&]{{8,}}"),
+)
 WORDS = ("key", "token", "secret", "pass", "pwd", "auth", "cookie", "bearer", "://", "slack", "curl")  # no rule of VALUES matches without one
 PERSONAL = re.compile("|".join((
     # e-mail, but not git@github.com:org/repo; the limits keep the scan linear
     r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63})*\.[A-Za-z]{2,24}(?![A-Za-z0-9\-:])",
     r"(?<![A-Za-z0-9])(?:\+[1-9]\d{6,14}|\(?[2-9]\d{2}\)?[-.\s][2-9]\d{2}[-.\s]\d{4})(?![A-Za-z0-9])",  # phone
     r"(?<![A-Za-z0-9.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![A-Za-z0-9])",
-    r"(?<![A-Za-z0-9:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})(?![A-Za-z0-9:])",
+    r"(?<![A-Za-z0-9:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?=:{0,2}[0-9A-Fa-f])(?=[0-9A-Fa-f:]{0,37}::)(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:\.\d{1,3}){0,3})(?![A-Za-z0-9:])",
 )))
 
 
 def redact_text(text: str, personal: bool = True) -> str:
     text = PEM.sub(f"-----BEGIN PRIVATE KEY----- {HIDDEN}", text)
     low = text.lower()
-    for rule in VALUES if any(w in low for w in WORDS) else ():
+    for rule in (*VALUES, *(STRICT if personal else ())) if any(w in low for w in WORDS) else ():
         # "a --password sets the login": in a copy for this machine, one plain word is a word
         text = rule.sub(lambda m: m[0] if rule is FLAG and not personal and re.search(r"\s[a-z]+$", m[0]) else m[1] + HIDDEN, text)
     text = PREFIX.sub(lambda m: HIDDEN if re.search(r"[A-Z0-9]|[a-z]{16}", m[0][4:]) else m[0], text)

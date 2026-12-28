@@ -35,8 +35,15 @@ class Redact(unittest.TestCase):
                              ("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n", "MIIabc")):
             self.assertNotIn(secret, redact_text(text), text)
 
+    def test_a_text_that_goes_out_has_no_value_after_the_name_of_a_secret(self):
+        for text, secret in (("PASSWORD: correcthorse", "correct"), ("token: abcdefghijkl", "abcdef"), ("bearer abcdefghijkl", "abcdef"), ("secret = letters", "letters"),
+                             ("passphrase: correct horse battery", "battery"), ("Authorization: ApiKey letters", "letters"), ("MASTER_KEY=abcdefghijk", "abcdef"),
+                             ("host 2001:db8::1 is down", "db8"), ("fe80::1%en0", "fe80"), ("::ffff:10.1.2.3", "10.1")):
+            self.assertNotIn(secret, redact_text(text), text)
+
     def test_normal_text_stays(self):
-        for text in ("the token is good", "git@github.com:o/r.git", "max_tokens: 500", "sk-learn-pipeline-abc", "version 1.2.3", "2026-12-27 19:51:06"):
+        for text in ("the token is good", "git@github.com:o/r.git", "max_tokens: 500", "sk-learn-pipeline-abc", "version 1.2.3", "2026-12-27 19:51:06", "std::vector", "if token==other:",
+                     "password:\nthe next line", "token: 12", "color token: #0af"):
             self.assertEqual(redact_text(text), text)
 
     def test_the_copy_on_this_machine_keeps_what_can_be_a_requirement(self):

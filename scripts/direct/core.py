@@ -110,20 +110,31 @@ class Field:
 
     @contextlib.contextmanager
     def lock(self):
+        while True:
+            with self.locked() as f:
+                same = os.name == "nt"
+                with contextlib.suppress(FileNotFoundError):  # `of start --migrate` can replace the home during the wait
+                    same = same or os.path.samestat(os.fstat(f.fileno()), (self.home / "lock").stat())
+                if same:
+                    yield
+                    return
+
+    @contextlib.contextmanager
+    def locked(self):
         with open(self.home / "lock", "a+") as f:
             if os.name == "nt":
                 import msvcrt
                 f.seek(0)
                 msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
                 try:
-                    yield
+                    yield f
                 finally:
                     f.seek(0)
                     msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 import fcntl
                 fcntl.flock(f, fcntl.LOCK_EX)
-                yield
+                yield f
 
     def frozen(self) -> "Field":
         """The field as it is now. Another command can write while a view reads it more than one time."""
@@ -298,12 +309,15 @@ class Field:
         have: dict[int, list[dict]] = {}
         cases: dict[int, dict[str, dict]] = {}
         changed: dict[int, int] = {}
+        titles = {i for i, p in self.parts().items() if any("drop" not in x for x in p)}
         for e in self.events():
+            if e["k"] == "need":  # the line can lose these requirements, and its earlier proof did not look at them
+                have.pop(e["to"], None)
             for d in (have, cases):
                 for i in [i for i in d if base(i) in e.get("changes", [])]:
                     del d[i]
             if "at" in e:
-                changed.update(dict.fromkeys(e.get("changes", []), e["at"]))
+                changed.update(dict.fromkeys([*e.get("changes", []), *({base(i) for i in e.get("ends", [])} - titles)], e["at"]))
             for c in cases.values() if e["k"] == "reject" else ():
                 c.pop(e["case"], None)
             for i in e.get("lines", []) if e["k"] != "plan" else ():  # those are lines of the file
@@ -852,10 +866,9 @@ def plan(o) -> None:
             (f.home / "sources").mkdir(exist_ok=True)
             store, known, plans = f.home / "sources" / {"chat.md": ".__chat.md"}.get(name, name.replace("/", "__")), Counter(), f.plans()
             for e, left, _ in plans if store.is_file() else ():  # what was read in the earlier version, and did not change
-                if e["name"] == name:
+                if e["name"] == name and digest(store.read_bytes()) == e["file_sha"]:
                     was = store.read_text(encoding="utf-8", errors="replace").split("\n")
                     known = Counter(was[n - 1].strip() for n in e["lines"] if n not in left and n <= len(was))
-            store.write_bytes(data)
             found, text_ = items(body), body.split("\n")
             lines = [n for n, s in enumerate(text_, 1) if re.search(r"\w", s) and not re.match(r"\s*(#{1,6}\s|```|~~~)", s)]
             lines = sorted(lines + bare_headings(text_))
@@ -864,12 +877,14 @@ def plan(o) -> None:
                 if known[s := text_[n - 1].strip()] > 0:  # a second copy of a known line is new
                     known[s] -= 1
                     read.add(n)
-            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read))
             other = tuple(f"{e['name']}:" for e, _, _ in plans if e["name"] != name)  # the same item of another plan is other work
             have = {x["text"].casefold() for x in f.parts().get(to, []) if not other or not x.get("from", "").startswith(other)}  # also the dropped ones: they stay out
             for t, a, b in found:
                 if t.casefold() not in have:
                     f.add("need", to=to, needs=[t], **{"from": f"{name}:{a}" + (f"-{b}" if b > a else "")})
+            # After a cut the plan is not read: its event comes after the requirements, and the copy after the event.
+            f.add("plan", name=name, path=rel, file_sha=digest(data), to=to, lines=lines, read=sorted(read))
+            store.write_bytes(data)
     show(f)
 
 

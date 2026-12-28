@@ -43,6 +43,7 @@ class Harness:
     close_s = 3  # time to close after SIGTERM
     model = effort = ""  # empty: the default of the user
     effort_needs_model = False
+    own: tuple = ()  # where its edit tool keeps plans and notes, below the home of the user
 
     def env(self, o, root) -> dict:
         return {}
@@ -182,6 +183,7 @@ class Grok(Harness):
     """A refused command ends the run with exit 0 and no result line, so only a result line is a report."""
     binary = "grok"
     close_s = 12
+    own = (".grok/sessions",)
 
     def env(self, o, root):  # without this, defaultMode "auto" of Claude Code wins over dontAsk
         return {"GROK_AUTO_PERMISSION_MODE": "false"}
@@ -215,6 +217,7 @@ class Grok(Harness):
 class Agy(Harness):
     """A refused command ends the run with SUCCESS and an empty response, so an empty response is a failure."""
     binary = "agy"
+    own = (".gemini/antigravity-cli/brain", ".gemini/antigravity-cli/scratch")
 
     def argv(self, exe, o, root, text):
         # agy allows a write in the complete project; no rule can limit it to a list of files (tested with 1.6.4).

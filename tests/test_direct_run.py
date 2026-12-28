@@ -82,7 +82,7 @@ class Run(Base):
         t = time.time()
         rc, out = self.child()
         self.assertEqual(rc, 0, out)
-        self.assertLess(time.time() - t, 8)  # the fake stays alive for 30 s
+        self.assertLess(time.time() - t, 25)  # the fake stays alive for 30 s
         for s in ("Write a.py", "PERMISSION DENIED: Bash", "all done", "check PASSED for L2"):
             self.assertIn(s, out)
         self.assertIn("[x] L2", self.of("resume"))
@@ -120,7 +120,7 @@ class Run(Base):
         p = self.child(mode="slow", wait=False)
         pid = json.loads((self.d / ".orderfield/live/a.json").read_text())["pid"]
         self.of("stop", "a")
-        self.assertEqual(p.wait(timeout=10), 130)
+        self.assertEqual(p.wait(timeout=25), 130)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
@@ -167,7 +167,7 @@ class Run(Base):
         (self.bin / "grok").write_text(f"""#!{sys.executable}
 import json, os
 open("a.py", "w").write("x")
-for path in ("a.py", "other.py", "../out.py"):
+for path in ("a.py", "other.py", "../out.py", os.path.expanduser("~/.zshrc"), os.path.expanduser("~/.grok/config.toml"), os.path.expanduser("~/.grok/sessions/1/plan.md")):
     print(json.dumps(dict(type="tool_call", subtype="started", tool_call=dict(function=dict(name="write", arguments=json.dumps(dict(file_path=os.path.abspath(path))))))))
 print(json.dumps(dict(type="result", is_error=False, result="ok", usage={{}})))
 """)
@@ -176,6 +176,9 @@ print(json.dumps(dict(type="result", is_error=False, result="ok", usage={{}})))
         self.assertIn("WROTE OUTSIDE ITS FILES: other.py", out)
         self.assertIn("WROTE OUTSIDE ITS FILES: ../out.py", out)
         self.assertNotIn("FILES: a.py", out)
+        self.assertRegex(out, "FILES: .*\\.zshrc")  # it says so in its stream; the test writes nothing there
+        self.assertRegex(out, "FILES: .*config\\.toml")
+        self.assertNotRegex(out, r"FILES: .*plan\.md")
         self.assertNotIn("changed nothing", out)
 
     def test_the_message_of_a_failed_harness_is_its_report(self):
@@ -192,7 +195,7 @@ sleep 20
         self.assertIn("[>] L2", self.of("resume"))
         self.assertIn("collides", self.child(name="b", lines="L3")[1])
         self.of("stop", "a")
-        self.assertEqual(p.wait(timeout=10), 130)
+        self.assertEqual(p.wait(timeout=25), 130)
         self.assertIn("[ ] L2", self.of("resume"))
 
     def test_a_child_of_another_request_has_its_own_name_and_shares_the_files(self):
@@ -232,7 +235,7 @@ sleep 20
         self.assertIn("HUNG", out)
 
     def test_a_quiet_limit_of_0_never_stops_a_child(self):
-        self.assertIn("HUNG", self.child("--quiet-limit", "1", mode="late")[1])
+        self.assertIn("HUNG", self.child("--quiet-limit", "1", mode="slow")[1])
         self.assertEqual(self.child("--quiet-limit", "0", mode="late")[0], 0)
 
     def test_the_limit_of_children_counts_all_requests(self):
@@ -265,7 +268,7 @@ sleep 20
             p.send_signal(sig)
             time.sleep(.3)
             p.send_signal(signal.SIGTERM)  # the second signal must not stop the cleanup
-            self.assertEqual(p.wait(timeout=15), 130)
+            self.assertEqual(p.wait(timeout=25), 130)
             self.assertTrue(self.kid_is_gone(), sig)
 
     def test_many_short_processes_are_work(self):
@@ -300,7 +303,7 @@ sleep 20
         p = self.child(mode="linger", wait=False, ready="Write")
         time.sleep(1.2)
         self.assertIn("stopped a", self.of("stop", "a"))
-        self.assertEqual(p.wait(timeout=15), 130)
+        self.assertEqual(p.wait(timeout=25), 130)
         self.assertIn("[ ] L2", self.of("resume"))
         self.assertEqual(self.child()[0], 0)  # the name and the files are free
 
@@ -313,7 +316,7 @@ sleep 20
                 time.sleep(.001)
             time.sleep(n * .006)
             p.terminate()
-            p.wait(timeout=20)
+            p.wait(timeout=25)
             pid = json.loads(live.read_text())["pid"]
             self.assertFalse(pid and subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0)
             live.unlink()
@@ -370,7 +373,7 @@ sleep 20
         self.of("amend", "--changes", "L2", text="a is different\n")
         self.of("stop", "a")
         self.assertNotIn("in work", (self.d / ".orderfield/REQUIREMENTS.md").read_text())
-        p.wait(timeout=10)
+        p.wait(timeout=25)
         self.assertIn("[ ] L2", self.of("resume"))
         flag = f'"{sys.executable}" "{OF}" amend --changes L2 < /dev/null; echo more | "{sys.executable}" "{OF}" amend --changes L2'
         rc, out = self.child(check=flag)

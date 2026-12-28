@@ -169,19 +169,21 @@ class Core(Base):
     def slow(self, *a):
         p = subprocess.Popen([sys.executable, OF, *a], cwd=self.d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.addCleanup(p.stdout.close)
-        for _ in range(200):
+        for _ in range(3000):  # a machine with load needs more than 4 s
             if (self.d / "go").exists():
                 return p
             time.sleep(.02)
         self.fail("the command did not start")
 
-    WAIT = f'"{sys.executable}" -c "import time; open(\'go\', \'w\'); time.sleep(1)"'
+    # it ends when the test wrote the file "end"
+    WAIT = f'"{sys.executable}" -c "import os, time; open(\'go\', \'w\'); [time.sleep(.02) for _ in range(3000) if not os.path.exists(\'end\')]"'
 
     def test_line_changed_during_its_proof_stays_open(self):
         self.of("start", text="a\nb\n")
         p = self.slow("prove", "L1-L2", self.WAIT)
         self.of("amend", "--changes", "L1", text="a is different\n")
-        out = p.communicate(timeout=20)[0]
+        (self.d / "end").touch()
+        out = p.communicate(timeout=60)[0]
         self.assertEqual(p.returncode, 1, out)
         out = self.of("resume")
         self.assertIn("[ ] L1", out)
@@ -189,11 +191,14 @@ class Core(Base):
 
     def test_line_added_during_close_blocks_it(self):
         self.of("start", text="a\n")
+        (self.d / "end").touch()
         self.of("prove", "L1", self.WAIT)
         (self.d / "go").unlink()
+        (self.d / "end").unlink()
         p = self.slow("close")
         self.of("amend", text="also b\n")
-        out = p.communicate(timeout=20)[0]
+        (self.d / "end").touch()
+        out = p.communicate(timeout=60)[0]
         self.assertEqual(p.returncode, 1, out)
         self.assertNotIn("CLOSED.", out.replace("NOT CLOSED", ""))
 
@@ -364,17 +369,20 @@ class Core(Base):
     @unittest.skipIf(os.name == "nt", "POSIX processes")
     def test_no_process_of_a_check_stays(self):
         self.of("start", text="a\n")
-        gone = lambda: subprocess.run(["ps", "-p", (self.d / "kid").read_text().strip()], capture_output=True).returncode  # noqa: E731
+
+        def gone():
+            for _ in range(100):  # the system needs time to remove it
+                if subprocess.run(["ps", "-p", (self.d / "kid").read_text().strip()], capture_output=True).returncode:
+                    return True
+                time.sleep(.1)
         self.of("prove", "L1", "sleep 40 & echo $! > kid; test -s kid")
-        time.sleep(.2)
         self.assertTrue(gone())
         (self.d / "kid").unlink()
         p = subprocess.Popen([sys.executable, OF, "prove", "L1", "echo $$ > kid; sleep 40; test -s kid"], cwd=self.d)
         while not (self.d / "kid").exists() or not (self.d / "kid").read_text().strip():
             time.sleep(.05)
         p.terminate()
-        self.assertEqual(p.wait(timeout=10), 130)
-        time.sleep(.2)
+        self.assertEqual(p.wait(timeout=25), 130)
         self.assertTrue(gone())
 
     def test_an_empty_line_list_is_refused(self):

@@ -274,6 +274,25 @@ class Need(Base):
         self.of("prove", "L1.1", TRUE)
         self.assertIn("plan.md lines 1", self.of("close", rc=1))
 
+    def test_a_cut_plan_is_read_again(self):
+        plan = self.d / "plan.md"
+        plan.write_text("Intro prose here.\n- The page has a login form\n")
+        self.of("start", text="Do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("keep", "context", "--from", "plan.md:1")
+        plan.write_text("The API must refuse old tokens.\n- The page has a login form\n")
+        (self.d / ".orderfield/sources/plan.md").write_bytes(plan.read_bytes())  # a cut after the copy
+        self.assertIn("no requirement has lines 1\n", self.of("plan", "plan.md"))
+
+    def test_a_line_that_loses_its_requirements_is_open(self):
+        self.of("start", text="context\nbuild the flat\n")
+        self.of("prove", "L2", TRUE)
+        self.of("need", "L2", "a grey sofa")
+        self.assertRegex(self.of("amend", "--changes", "L2.1", text="no sofa, a bench\n"), r"\[ \] L2 build the flat.*L4")
+        self.of("note", "L1", "context")
+        self.of("need", "L1", "a white floor")
+        self.assertIn("[ ] L1 ", self.of("need", "--drop", "L1.1", "wrong list"))
+
     def test_no_line_of_a_plan_is_lost(self):
         (self.d / "docs").mkdir()
         (self.d / "plan.md").write_text("# Shop\n\nThe price is 20 EUR.\n\n- add the login page\n#42 The export button goes.\n")

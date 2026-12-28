@@ -1,9 +1,11 @@
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 
 from tests.test_direct_core import OF, TRUE, Base
@@ -19,9 +21,10 @@ class Migrate(Base):
             "constraints": ["one phase at a time", "keep a.md coverage honest", "never touch prod"], **order}))
         rows = [("total in cents", "owned"), ("old rule", "superseded"), ("header ñ", "verified_contract")]
         (home / "REQUIREMENTS.json").write_text(json.dumps({"requirements": [
-            {"id": f"REQ-{n}", "text": t, "status": s, "proof_cite": "log.json" if s == "verified_contract" else None}
+            {"id": f"REQ-{n}", "text": t, "status": s, **({"proof_cite": "log.json", "proof_sha": hashlib.sha256(b"{}\n").hexdigest()} if s == "verified_contract" else {})}
             for n, (t, s) in enumerate(rows, 1)]}))
         (home / "SPEC.md").write_text("the words of the user\n")
+        (self.d / "log.json").write_bytes(b"{}\n")
         return home
 
     def test_an_open_field_continues_with_its_requirements(self):
@@ -37,7 +40,7 @@ class Migrate(Base):
         self.assertEqual((self.d / ".orderfield/1x/SPEC.md").read_text(), "the words of the user\n")
         self.assertIn("NOT CLOSED: L1.1.", self.of("close", rc=1))
         self.of("prove", "L1.1", TRUE)
-        self.assertIn("L1.2: verified in the 1.x field: log.json", self.of("close"))
+        self.assertIn("L1.2: verified in the 1.x field: log.json (log.json)", self.of("close"))
         self.assertIn("next: of resume", self.of("start", "--migrate"))
 
     def test_each_open_field_becomes_a_request(self):
@@ -121,6 +124,45 @@ class Migrate(Base):
         self.assertNotIn("nonexistent", out)
         self.assertIn("1 advisory (not binding) requirements", self.of("resume"))
         self.assertIn("[n] L1.4 inner part", self.of("resume"))
+
+    def test_a_proof_of_1x_is_a_file_that_did_not_change(self):
+        home = self.old()
+        (home / "work").mkdir()
+        sha = lambda text: hashlib.sha256(text).hexdigest()  # noqa: E731
+        for name, data in (("ran.txt", b"exit 0\n"), ("crlf.txt", b"a\r\nb\r\n")):
+            (home / "work" / name).write_bytes(data)
+        rows = [("same", ".orderfield/work/ran.txt", sha(b"exit 0\n")), ("crlf", ".orderfield/work/crlf.txt", sha(b"a\nb\n")),
+                ("changed", "log.json", sha(b"other")), ("gone", "gone.txt", sha(b"x")), ("no hash", "log.json", "")]
+        (home / "REQUIREMENTS.json").write_text(json.dumps({"requirements": [
+            {"text": t, "status": "verified_contract", "proof_cite": p, "proof_sha": h} for t, p, h in rows]}))
+        self.assertIn("5 requirements, 2 verified in 1.x, 3 open", self.of("start", "--migrate"))
+        self.assertIn("NOT CLOSED: L1.3-L1.5.", self.of("close", rc=1))
+        self.assertIn("[n] L1.1 same", self.of("resume"))
+        (self.d / ".orderfield/1x/work/ran.txt").write_text("exit 1\n")
+        self.assertIn("[ ] L1.1 same", self.of("resume"))
+
+    @unittest.skipIf(os.name == "nt", "the lock of the system is different")
+    def test_words_that_come_during_a_migration_are_not_lost(self):
+        import fcntl
+        self.of("start", text="translate the page\n")
+        self.old(".orderfield/fields/ord_2", "ship the report")
+        run = lambda *a: subprocess.Popen([sys.executable, OF, *a], cwd=self.d, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,  # noqa: E731
+                                          env={**os.environ, "OF_REQUEST": "1"})
+        with open(self.d / ".orderfield/lock", "a+") as f:  # another session writes now
+            fcntl.flock(f, fcntl.LOCK_EX)
+            p = run("start", "--migrate")
+            time.sleep(1.5)
+            self.assertIsNone(p.poll(), "the migration did not wait")
+            q = run("amend")
+            q.stdin.write("and the footer\n")
+            q.stdin.close()
+            time.sleep(1.5)
+        p.communicate(timeout=60)
+        out = q.stdout.read()
+        q.wait(60)
+        q.stdout.close()
+        self.assertEqual((p.returncode, q.returncode), (0, 0), out)
+        self.assertIn("and the footer", self.of("resume", "1"))
 
     def test_the_goal_of_a_phase_goes_with_it(self):
         self.old(done_when=["explore: the sources are read", "build: the export opens in Excel", "of contrast RESOLVED then of close"], done_when_closed_phases=["explore"])

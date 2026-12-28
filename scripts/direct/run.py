@@ -301,7 +301,7 @@ def run(o) -> None:
                 for x in ev.get("wrote") or ():
                     full = os.path.realpath(f.root / x)
                     rel = os.path.relpath(full, top)
-                    if not scratch(full, top) and rel not in outside and not any(of.overlap(rel, os.path.relpath(os.path.realpath(f.root / y), top)) for y in o.files):
+                    if not scratch(full, top, h.own) and rel not in outside and not any(of.overlap(rel, os.path.relpath(os.path.realpath(f.root / y), top)) for y in o.files):
                         outside.add(rel)
                         say(f"WROTE OUTSIDE ITS FILES: {rel}")
                 if ev.get("denied"):
@@ -425,11 +425,10 @@ def touched(root: Path, files: list[str], since: float) -> bool:
     return False
 
 
-def scratch(path: str, top: str) -> bool:
-    """A file of the harness itself, in its directory or in a temporary one."""
+def scratch(path: str, top: str, own: tuple) -> bool:
+    """A temporary file, or one of the work files of the harness. Its settings are not one of them."""
     here = lambda d: Path(path).is_relative_to(os.path.realpath(d)) and not Path(top).is_relative_to(os.path.realpath(d))  # noqa: E731
-    rel = os.path.relpath(path, os.path.realpath(Path.home()))
-    return here(tempfile.gettempdir()) or here("/tmp") or (rel.startswith(".") and not rel.startswith("..") and not Path(path).is_relative_to(top))
+    return any(here(d) for d in (tempfile.gettempdir(), "/tmp", *(Path.home() / x for x in own)))
 
 
 def stop(o) -> None:

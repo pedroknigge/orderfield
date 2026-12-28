@@ -14,7 +14,7 @@ from calendar import timegm
 from pathlib import Path
 
 from direct import has_direct, homes, open_1x
-from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy, table
+from direct.core import DIR, PART, VERSION, Field, Stop, alive, born, busy, digest, table
 
 OWN = re.compile(r"(plan_source |plan_ingress |slaves do not |one phase at a time|keep .* coverage honest$)")  # the kernel wrote these
 PHASE = re.compile(r"\[?(explore|cut|build|verify|deliver)(?:\]|\s*:)", re.I)
@@ -58,12 +58,20 @@ def running(old: Path) -> list[str]:
     return out
 
 
-def verified(r: dict, left: dict[str, str]) -> bool:
-    """What 1.x accepted at its close: a check inside is not one of the public surface, and a pair needs its two sides."""
+def verified(r: dict, left: dict[str, str], root: Path) -> dict | None:
+    """What 1.x accepted at its close, as {proof file: hash}: a check inside is not one of the public surface, a pair
+    needs its two sides, and a proof is a file that did not change. None: open."""
     if r.get("proof_worktree") in left:
-        return False
-    return (r.get("status") == "verified_contract" and not (r.get("pair") and not r.get("pair_checked"))
-            or r.get("status") == "verified_internal" and r.get("surface") == "internal")
+        return None
+    if "phase" in r or r.get("status") == "verified_internal" and r.get("surface") == "internal":
+        return {}
+    if r.get("status") == "verified_contract" and not (r.get("pair") and not r.get("pair_checked")):
+        with contextlib.suppress(OSError):
+            data = (root / str(r.get("proof_cite") or "")).read_bytes()
+            text = re.sub(rb"\r\n?", b"\n", data)  # 1.x before 0.8.35 made the hash of this
+            if r.get("proof_sha") in (digest(data), digest(text)):
+                return {r["proof_cite"]: digest(data)}
+    return None
 
 
 def worktrees(old: Path, root: Path) -> dict[str, str]:
@@ -98,18 +106,21 @@ def build(f: Field, old: Path, kept: str) -> str:
     for t in (" ".join(str(x).split()) for x in data.get("done_when") or []):
         if t and t != SEED and t not in texts:
             phase = m[1].lower() if (m := PHASE.match(t)) else ""
-            rows.append({"text": t, **({"status": "verified_contract", "proof_cite": f"the phase {phase} was closed"} if phase in ended else {})})
+            rows.append({"text": t, **({"phase": phase, "proof_cite": f"the phase {phase} was closed"} if phase in ended else {})})
     if not mission:
         raise Stop(f"{old / 'ORDER.json'} has no mission. Nothing was changed")
     f.home.mkdir(parents=True, exist_ok=True)
     f.write_order(mission + "\n", "start", v=VERSION)
     if rows:
         f.add("need", to=1, needs=[" ".join(str(r["text"]).split()) for r in rows], **{"from": "1.x SPEC"})
-    for n, r in enumerate(rows, 1):
-        if verified(r, left):
-            f.add("note", lines=[PART + n], why=f"verified in the 1.x field: {r.get('proof_cite') or r.get('id')}")
+    away = kept.split("/fields/")[0]
+    proofs = [verified(r, left, f.root) for r in rows]
+    for n, (r, proof) in enumerate(zip(rows, proofs), 1):
+        if proof is not None:
+            seen = {f"{away}/{p.removeprefix(DIR + '/')}" if p.startswith(DIR + "/") else p: sha for p, sha in proof.items()}
+            f.add("note", lines=[PART + n], why=f"verified in the 1.x field: {r.get('proof_cite') or r.get('id')}", **({"seen": seen} if seen else {}))
     f.add("keep", text=f"This request comes from the 1.x field {data.get('id')}. Its complete text is {kept}/SPEC.md, and its records "
-                       f"are in {kept}/. A path .orderfield/... in those records is now below {kept.split('/fields/')[0]}/.", **{"from": "of start --migrate"})
+                       f"are in {kept}/. A path .orderfield/... in those records is now below {away}/.", **{"from": "of start --migrate"})
     for c in data.get("constraints") or []:
         if not OWN.match(str(c)):
             f.add("keep", text=" ".join(str(c).split()), **{"from": "1.x constraint"})
@@ -125,12 +136,23 @@ def build(f: Field, old: Path, kept: str) -> str:
     for text in more:
         f.add("keep", text=text, **{"from": "of start --migrate"})
     table(f)
-    done = sum(verified(r, left) for r in rows)
+    done = sum(p is not None for p in proofs)
     return "\n  ".join([f"request {f.n}: {len(rows)} requirements, {done} verified in 1.x, {len(rows) - done} open. {mission[:80]}", *more])
 
 
 def migrate() -> None:
     home = next((h for h in homes(Path.cwd()) if open_1x(h)), None)
+    if home and home.is_symlink():
+        raise Stop(f"{home} is a link to another field. Migrate {home.resolve()}, not this one")
+    with contextlib.ExitStack() as held:
+        if home:  # no session can write in a request between its copy and the renames
+            held.enter_context(Field(home).lock())
+            for x in Field.all(home)[1:]:
+                held.enter_context(x.lock())
+        move(home if home and open_1x(home) else None, held)
+
+
+def move(home: Path | None, held: contextlib.ExitStack) -> None:
     new = Path(str(home or Path.cwd() / DIR) + ".new")
     if not home:
         if any((h / "1x").is_dir() and has_direct(h) for h in homes(Path.cwd())):
@@ -138,7 +160,7 @@ def migrate() -> None:
         here = any(has_direct(h) for h in homes(Path.cwd()))
         raise Stop(f"no open field of version 1 is here. next: of {'resume' if here else 'start'}")
     olds = [p.parent for p in open_1x(home)]
-    if link := next((p for p in (home, *olds, *(d / "ORDER.json" for d in olds)) if p.is_symlink()), None):
+    if link := next((p for p in (*olds, *(d / "ORDER.json" for d in olds)) if p.is_symlink()), None):
         raise Stop(f"{link} is a link to another field. Migrate {link.resolve()}, not this one")
     if live := [n for d in olds for n in running(d)]:
         raise Stop(f"a 1.x child still runs: {', '.join(live)}. Wait for it, or end that process")
@@ -164,6 +186,8 @@ def migrate() -> None:
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
+    if os.name == "nt":  # it does not rename a directory with an open file
+        held.close()
     os.rename(home, new / name)
     with contextlib.suppress(FileNotFoundError):  # another command of `of` finished it: see homes()
         os.rename(new, home)

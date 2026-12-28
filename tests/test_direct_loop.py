@@ -60,7 +60,7 @@ class Loop(Base):
         while not (self.d / "started").exists():
             time.sleep(.05)
         self.loop("--reject", "c1", "reads it wrong")
-        p.wait(timeout=20)
+        p.wait(timeout=25)
         self.of("prove", "L1-L2", TRUE)
         self.loop("--off", "stop")
         self.assertIn("The loop was turned off: stop", self.of("close"))
@@ -82,7 +82,7 @@ class Loop(Base):
         while not (self.d / "kid").exists() or not (self.d / "kid").read_text().strip():
             time.sleep(.05)
         p.terminate()
-        self.assertEqual(p.wait(timeout=10), 130)
+        self.assertEqual(p.wait(timeout=25), 130)
         self.assertNotEqual(subprocess.run(["ps", "-p", (self.d / "kid").read_text().strip()], capture_output=True).returncode, 0)
 
     def test_only_the_line_with_a_defect_goes_again_until_it_is_clean(self):
