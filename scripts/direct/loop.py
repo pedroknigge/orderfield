@@ -105,6 +105,12 @@ def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
 
 def loop(o) -> None:
     f = of.Field.find().sound()
+    if o.off is not None:
+        if not o.off.strip():
+            raise of.Stop("only the user can stop the loop: of loop --off 'the words of the user'")
+        with f.lock():
+            f.add("loop", loop=False, why=" ".join(o.off.split()))
+        return of.show(f)
     if os.name != "posix":
         raise of.Stop("the loop needs a POSIX shell")
     if o.reject:
@@ -114,12 +120,6 @@ def loop(o) -> None:
         rule = next(e["rule"] for _, e in f.cases() if e["case"] == case)
         with f.lock():
             f.add("reject", case=case, rule=rule, why=why)
-        return of.show(f)
-    if o.off is not None:
-        if not o.off.strip():
-            raise of.Stop("only the user can stop the loop: of loop --off 'the words of the user'")
-        with f.lock():
-            f.add("loop", loop=False, why=" ".join(o.off.split()))
         return of.show(f)
     import fcntl
     with open(f.home / "loop.lock", "a") as lock:  # the system releases it when this process ends

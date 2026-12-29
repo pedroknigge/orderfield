@@ -219,7 +219,7 @@ class Walk:
     def start(self):
         r, text, live = self.r, self.message(), [m for m in self.open.values() if not m.end]
         verb = r.choice(["start", "new"])
-        code, out = self.of(verb, text=text)
+        code, out = self.of(verb, "--no-loop", text=text)
         if live and verb == "start":
             assert code == (0 if len(live) == 1 else 3) and ("nothing was replaced" in out or code), out
             return

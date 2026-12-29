@@ -61,7 +61,7 @@ class Run(Base):
         fake = self.bin / "claude"
         fake.write_text(FAKE.format(py=sys.executable))
         fake.chmod(0o755)
-        self.of("start", text="general rule\nbuild a\nbuild b\n")
+        self.of("start", "--no-loop", text="general rule\nbuild a\nbuild b\n")
 
     def child(self, *extra, name="a", lines="L2", files="a.py", check=TRUE, mode="", wait=True, ready="Ready"):
         env = dict({k: v for k, v in os.environ.items() if not k.startswith('ORCA')}, PATH=f"{self.bin}:/usr/bin:/bin", FAKE=mode, OF_HARNESS="claude")

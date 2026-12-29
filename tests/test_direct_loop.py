@@ -41,7 +41,7 @@ class Loop(Base):
         (b / "claude").write_text(FAKE.format(py=sys.executable))
         (b / "claude").chmod(0o755)
         self.env = {"PATH": f"{b}:/usr/bin:/bin", "HOME": str(self.d), "OF_HARNESS": "claude", "OF_MAX_CHILDREN": "8"}
-        self.of("start", "--loop", text="add works for all numbers\nsub works for zero\n")
+        self.of("start", text="add works for all numbers\nsub works for zero\n")
 
     def plan(self, **passes):
         (self.d / "cases.json").write_text(json.dumps({k[1:]: v for k, v in passes.items()}))
@@ -138,7 +138,7 @@ class Loop(Base):
     def test_a_case_stays_if_its_line_gets_parts_or_requirements(self):
         for verb in (("need", "L1", "the sum is in a file"), ("split", "L1", "add works", "for all numbers")):
             with self.subTest(verb[0]):
-                self.of("start", "--loop", text="add works for all numbers\n")
+                self.of("start", text="add works for all numbers\n")
                 self.plan(p1={"L1": [["for all numbers", "test -f fixed"]]})
                 self.of("prove", "L1", TRUE)
                 self.assertIn("c1  L1", self.loop(rc=1))
@@ -245,15 +245,30 @@ class Loop(Base):
         self.plan()
         self.assertIn("LOOP CLEAN", self.loop())
 
-    def test_off_by_default(self):
+    def test_on_by_default_and_no_loop_turns_it_off(self):
         self.of("prove", "L1-L2", TRUE)
+        self.assertIn("loop", self.of("resume"))
+        self.assertIn("the loop is on", self.of("close", rc=1))
         self.plan()
         self.loop()
         self.of("close")
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("prove", "L1", TRUE)
         self.assertNotIn("loop", self.of("resume"))
-        self.of("close")
+        self.assertIn("The loop was turned off: at start (--no-loop)", self.of("close"))
+        self.of("start", "--loop", "--no-loop", text="a\n", rc=2)
+        self.of("start", text="first\n")
+        self.assertIn("loop", self.of("resume"))
+        self.of("new", text="second\n")
+        self.assertIn("loop", self.of("resume", "2"))
+        self.of("new", "--no-loop", text="third\n")
+        self.assertNotIn("loop", self.of("resume", "3"))
+        env3 = {**self.env, "OF_REQUEST": "3"}
+        for args in (("prove", "L1", TRUE), ("close",)):
+            r = subprocess.run([sys.executable, OF, *args], cwd=self.d, env=env3, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            if args == ("close",):
+                self.assertIn("The loop was turned off: at start (--no-loop)", r.stdout + r.stderr)
 
 
 if __name__ == "__main__":
