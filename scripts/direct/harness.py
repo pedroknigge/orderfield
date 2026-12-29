@@ -186,7 +186,7 @@ class Codex(Harness):
         a = [exe, "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-C", str(root),
              "-s", "workspace-write", "-c", 'approval_policy="never"']
         return (a + (["-m", o.model] if o.model else [])
-                + (["-c", f"model_reasoning_effort={json.dumps(o.effort)}"] if o.effort else []) + ["-"])
+                + (["--effort", o.effort] if o.effort else []) + ["-"])
 
     def read(self, line):
         j = load(line)

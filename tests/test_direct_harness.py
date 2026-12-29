@@ -65,6 +65,13 @@ class Readers(unittest.TestCase):
         allow = json.loads(a[a.index("--settings") + 1])["permissions"]["allow"]
         self.assertEqual([x for x in allow if x.startswith("Edit")], ["Edit(./Dockerfile)", "Edit(./Dockerfile/**)", "Edit(./tests/**)"])
 
+    def test_codex_uses_the_documented_effort_flag(self):
+        o = SimpleNamespace(files=["a.py"], command="true", model="gpt", effort="low")
+        a = HARNESS["codex"].argv("x", o, Path("."), "t")
+        self.assertEqual(a[a.index("--effort") + 1], "low")
+        self.assertFalse(any("model_reasoning_effort" in x for x in a))
+        self.assertIn('approval_policy="never"', a)
+
     def test_no_child_gets_a_bypass_flag(self):
         o = SimpleNamespace(files=["a.py"], command="true", model="m", effort="low")
         for name, h in HARNESS.items():
