@@ -30,7 +30,7 @@ QUIET_LIMIT_S = 900
 LINGER_S = 120  # after the final message, for a harness that ends by itself
 BUSY_S = 30  # a silent child is at work if it used 5% of one processor in this time
 GRACE_S = 1
-DRAIN_S = 2  # after process exit, let the reader thread drain buffered output
+DRAIN_S = 0.5  # after process exit, let the reader thread drain buffered output
 STOP_S = 30  # for the launcher to end its child
 HOST_ENV = ("ORCA_PANE", "ORCA_AGENT", "ORCA_TAB")  # a child must not change the state of the leader's pane
 

@@ -67,7 +67,7 @@ def pre(home: of.Path, data: dict) -> None:
         return
     root = home.parent
     top = of.Path(os.path.realpath(root))
-    full = of.Path(os.path.realpath(root / raw))
+    full = of.Path(os.path.realpath(of.Path.cwd() / raw))
     if not full.is_relative_to(top):
         return
     parts = full.relative_to(top).parts
@@ -77,7 +77,7 @@ def pre(home: of.Path, data: dict) -> None:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
 
-    if parts and parts[0] == of.DIR and full.name in ("ORDER.md", "log.jsonl") and (
+    if parts and parts[0] == of.DIR and full.name.casefold() in ("order.md", "log.jsonl") and (
             len(parts) == 2 or (len(parts) == 4 and parts[1] == "requests")):
         return deny("Orderfield owns ORDER.md and log.jsonl. Use of amend for new words of the user.")
     for x in of.Field.all(home):

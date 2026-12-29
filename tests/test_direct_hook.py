@@ -158,6 +158,46 @@ class Hook(Base):
             "files": ["src"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "done"}))
         self.assertEqual(self.pre_hook("Edit", "src/a.py"), "")
 
+    def test_pre_allows_unrelated_paths_prefix_siblings_dead_lost_and_non_edit_tools(self):
+        self.as_session("start", text="a\n")
+        (self.d / "src").mkdir()
+        (self.d / "src/a.py").write_text("x = 1\n")
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct import core
+        live = self.d / ".orderfield/live"
+        live.mkdir()
+        born = core.born(os.getpid())
+        (live / "k1.json").write_text(json.dumps({
+            "name": "k1", "state": "running", "launcher": os.getpid(), "launcher_born": born,
+            "files": ["src"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "Edit"}))
+        (live / "k2.json").write_text(json.dumps({
+            "name": "k2", "state": "running", "launcher": os.getpid(), "launcher_born": born,
+            "files": ["app.py"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "Edit"}))
+        for path in ("src2/a.py", "src_backup/a.py", "app.py.bak", "/tmp/outside.txt", ".orderfield/checks/sub/check.sh"):
+            self.assertEqual(self.pre_hook("Edit", path), "", path)
+        for tool in ("Bash", "Grep", "Glob", "Read"):
+            self.assertEqual(self.pre_hook(tool, "src/a.py"), "", tool)
+            self.assertEqual(self.pre_hook(tool, ".orderfield/ORDER.md"), "", tool)
+        out = json.loads(self.pre_hook("Write", ".orderfield/order.md"))["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        for payload in (
+            {"cwd": str(self.d / "src"), "session_id": "s1", "tool_name": "Edit", "tool_input": {"file_path": "a.py"}},
+        ):
+            r = subprocess.run([sys.executable, OF, "hook", "pre"], cwd=self.d.parent, text=True, capture_output=True,
+                               env=clean, input=json.dumps(payload))
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+        for bad_input in (None, [], {"file_path": "  "}):
+            r = subprocess.run([sys.executable, OF, "hook", "pre"], cwd=self.d.parent, text=True, capture_output=True,
+                               env=clean, input=json.dumps({"cwd": str(self.d), "session_id": "s1", "tool_name": "Edit", "tool_input": bad_input}))
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        for state, extra in (("failed", {}), ("stopped", {}), ("lost", {"launcher": 999999, "pid": 999999, "born": "Mon Jan  1 00:00:00 2001"})):
+            (live / "k1.json").write_text(json.dumps({
+                "name": "k1", "state": state, "launcher": os.getpid(), "launcher_born": born,
+                "files": ["src"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": state, **extra}))
+            self.assertEqual(self.pre_hook("Edit", "src/a.py"), "", state)
+
 
 if __name__ == "__main__":
     unittest.main()
