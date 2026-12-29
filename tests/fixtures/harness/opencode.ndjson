@@ -1,0 +1,6 @@
+{"type":"tool_use","part":{"tool":"shell","state":{"status":"completed","input":{"command":"pytest"}}}}
+{"type":"tool_use","part":{"tool":"shell","state":{"status":"error","input":{"command":"git push"},"error":"Permission denied: shell"}}}
+{"type":"text","part":{"text":"opencode ok"}}
+{"type":"step_finish","part":{"reason":"tool-calls","cost":0.1,"tokens":{"input":5,"cache":{"read":2},"output":3}}}
+{"type":"step_finish","part":{"reason":"stop","cost":0.2,"tokens":{"input":4,"cache":{"read":1},"output":2}}}
+{"type":"error","error":{"message":"provider unavailable"}}

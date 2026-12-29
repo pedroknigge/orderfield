@@ -31,7 +31,7 @@
 | `trail.py` | Reads the session records of each harness |
 | `redact.py` | Removes known forms of secrets from a copy |
 | `items.py` | Finds the list items of a plan |
-| `hook.py` | Session start and stop hooks, and the Orca status line |
+| `hook.py` | Session start, stop and pre-edit hooks, and the Orca status line |
 | `issue.py` | Report of a defect of `of`, posted only after a yes |
 | `migrate.py` | Moves an open field from version 1 |
 
@@ -58,7 +58,7 @@
 ## Limits
 
 - A process of the same user can change all of this. It is not a sandbox.
-- The files that a leader edits itself are not locked.
+- In harnesses without a PreToolUse hook, files that a leader edits itself are not locked.
 - `of` can see that a CLI is installed. It cannot see that the user is signed in.
 - A check can start a service in a session of its own (a daemon). That service stays, because other programs can use it.
 - `of` refuses a check whose exit code does not depend on its test. It asks the shell, with a stand-in for each program. It does not see a hidden result inside a script, in `sh -c '...'`, or in a `case`.

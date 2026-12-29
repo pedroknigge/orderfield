@@ -30,6 +30,7 @@ QUIET_LIMIT_S = 900
 LINGER_S = 120  # after the final message, for a harness that ends by itself
 BUSY_S = 30  # a silent child is at work if it used 5% of one processor in this time
 GRACE_S = 1
+DRAIN_S = 2  # after process exit, let the reader thread drain buffered output
 STOP_S = 30  # for the launcher to end its child
 HOST_ENV = ("ORCA_PANE", "ORCA_AGENT", "ORCA_TAB")  # a child must not change the state of the leader's pane
 
@@ -301,16 +302,25 @@ def run(o) -> None:
             except OSError:
                 pass
 
-        for job in (read, feed):
-            threading.Thread(target=job, daemon=True).start()
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        threading.Thread(target=feed, daemon=True).start()
         shown = saved = told = tick = busy = time.time()
+        exited = 0.0
         used, cpu, outside = 0.0, {}, set()
         limit = o.quiet_limit or math.inf
         while True:
             try:
                 line = q.get(timeout=.5)
             except queue.Empty:
-                line = None if p.poll() is not None else ""  # a tool can hold the pipe after the harness ended
+                if p.poll() is not None:
+                    if not reader.is_alive() and q.empty():
+                        line = None
+                    else:
+                        exited = exited or time.time()
+                        line = None if time.time() - exited >= DRAIN_S else ""
+                else:
+                    line = ""
             if hits:
                 raise KeyboardInterrupt
             now = time.time()
@@ -321,11 +331,11 @@ def run(o) -> None:
             if line is None:
                 break
             if line:
-                if '"keep_alive"' not in line[:200]:
-                    c["seen"] = now
                 raw.write(line)
                 raw.flush()
                 ev = h.read(line)
+                if not ev.get("idle") and '"keep_alive"' not in line[:200]:
+                    c["seen"] = now
                 if ev.get("step") and now - saved >= 0.5:  # a tool can end before the next look
                     tree(known)
                 if ev.get("step") and ev["step"] != c["last"]:

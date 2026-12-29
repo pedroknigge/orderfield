@@ -55,7 +55,7 @@ class Harness:
         return text
 
     def read(self, line) -> dict:
-        """{step, wrote, denied, report, error, last, cost}: only the keys that the line gives."""
+        """{step, wrote, denied, idle, report, error, last, cost}: only the keys that the line gives."""
         raise NotImplementedError
 
     def tail(self, path: Path) -> str:
@@ -81,18 +81,27 @@ class Claude(Harness):
     def read(self, line):
         j = load(line)
         t = j.get("type")
+        if t in ("keep_alive", "rate_limit_event"):
+            return {"idle": True}
+        msg = j.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        items = content if isinstance(content, list) else ()
         if t == "assistant":
-            for x in j["message"].get("content") or []:
-                if x.get("type") == "tool_use":
-                    return {"step": step(x["name"], x.get("input"))}
+            for x in items:
+                if isinstance(x, dict) and x.get("type") == "tool_use":
+                    return {"step": step(x.get("name", "tool"), x.get("input"))}
         elif t == "system" and j.get("subtype") == "permission_denied":
             return {"denied": j.get("tool_name", "tool")}
+        elif t == "system" and j.get("subtype") == "api_error":
+            err = j.get("error")
+            why = (err.get("message") if isinstance(err, dict) else err) or j.get("message") or j.get("result") or "API error"
+            return {"step": f"api_error: {why}"[:120]}
         elif t == "user":
-            for x in j["message"].get("content") or []:
+            for x in items:
                 if isinstance(x, dict) and x.get("is_error") and "denied by your permission" in str(x.get("content")):
                     return {"denied": "a file outside its slice"}
         elif t == "result":
-            u = j.get("usage") or {}
+            u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
             tokens = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
             return {"report": str(j.get("result") or j.get("subtype")), "error": bool(j.get("is_error")), "last": True,
                     "cost": {"usd": j.get("total_cost_usd"), "tok_in": tokens, "tok_out": u.get("output_tokens")}}
@@ -121,18 +130,20 @@ class OpenCode(Harness):
 
     def read(self, line):
         j = load(line)
-        t, part = j.get("type"), j.get("part") or {}
+        t = j.get("type")
+        part = j.get("part") if isinstance(j.get("part"), dict) else {}
         if t == "tool_use":
-            state = part.get("state") or {}
+            state = part.get("state") if isinstance(part.get("state"), dict) else {}
             what = step(part.get("tool", "tool"), state.get("input"))
             if "Permission denied" in str(state.get("error")):
                 return {"denied": what}
             return {"step": what}
         if t == "text":
-            self.text = part.get("text", "")
+            self.text = str(part.get("text") or "")
         elif t == "step_finish":
-            u = part.get("tokens") or {}
-            for k, n in (("usd", part.get("cost")), ("tok_in", (u.get("input") or 0) + (u.get("cache") or {}).get("read", 0)),
+            u = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
+            cache = u.get("cache") if isinstance(u.get("cache"), dict) else {}
+            for k, n in (("usd", part.get("cost")), ("tok_in", (u.get("input") or 0) + (cache.get("read") or 0)),
                          ("tok_out", u.get("output"))):
                 self.sum[k] = self.sum.get(k, 0) + (n or 0)
             out = {"cost": dict(self.sum)}
@@ -140,7 +151,8 @@ class OpenCode(Harness):
                 out["report"] = self.text
             return out
         elif t == "error":
-            return {"report": str((j.get("error") or {}).get("message")), "error": True, "last": True}
+            err = j.get("error") if isinstance(j.get("error"), dict) else {}
+            return {"report": str(err.get("message") or j.get("error") or ""), "error": True, "last": True}
         return {}
 
     def __init__(self):
@@ -160,22 +172,24 @@ class Codex(Harness):
 
     def read(self, line):
         j = load(line)
-        t, x = j.get("type"), j.get("item") or {}
+        t = j.get("type")
+        x = j.get("item") if isinstance(j.get("item"), dict) else {}
         kind = x.get("type")
         if t == "turn.completed":
-            u = j.get("usage") or {}
+            u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
             return {"report": self.text, "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
         if t == "turn.failed":
-            return {"report": str((j.get("error") or {}).get("message")), "error": True, "last": True}
+            err = j.get("error") if isinstance(j.get("error"), dict) else {}
+            return {"report": str(err.get("message") or j.get("error") or ""), "error": True, "last": True}
         if t == "item.completed" and kind == "agent_message":
-            self.text = x.get("text", "")
+            self.text = str(x.get("text") or "")
         elif t == "item.completed" and x.get("status") == "declined":
             return {"denied": step("Shell", x)}
         elif t == "item.started" and kind == "command_execution":
-            c = x.get("command", "")
+            c = str(x.get("command") or "")
             return {"step": step("Shell", {"command": c.split(" -lc ", 1)[-1].strip("'\"")})}
         elif t == "item.started" and kind == "file_change":
-            paths = [c["path"] for c in x.get("changes", [])]
+            paths = [c["path"] for c in (x.get("changes") if isinstance(x.get("changes"), list) else ()) if isinstance(c, dict) and c.get("path")]
             return {"step": "Edit " + ", ".join(map(os.path.basename, paths))[:100], "wrote": paths}
         return {}
 
@@ -199,17 +213,20 @@ class Grok(Harness):
     def read(self, line):
         j = load(line)
         if j.get("type") == "result":
-            u = j.get("usage") or {}
+            u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
             return {"report": str(j.get("result") or ""), "error": bool(j.get("is_error")), "last": True, "cost": {
                 "tok_in": (u.get("inputTokens") or 0) + (u.get("cacheReadTokens") or 0), "tok_out": u.get("outputTokens")}}
-        if j.get("type") != "tool_call":
+        tc = j.get("tool_call")
+        if j.get("type") != "tool_call" or not isinstance(tc, dict):
             return {}
-        name, call = next(iter(j["tool_call"].items()), ("tool", {}))
+        name, call = next(iter(tc.items()), ("tool", {}))
         call = call if isinstance(call, dict) else {}
         args, name = call.get("args"), name.removesuffix("ToolCall")
         if "arguments" in call:
-            name, args = call.get("name", name), load(call["arguments"])
-        refused = ((call.get("result") or {}).get("spawnError") or {}).get("error", "")
+            name, args = call.get("name", name), load(str(call["arguments"]))
+        res = call.get("result") if isinstance(call.get("result"), dict) else {}
+        sp = res.get("spawnError") if isinstance(res.get("spawnError"), dict) else {}
+        refused = str(sp.get("error") or "")
         if "approve" in refused:
             return {"denied": step(name, args)}
         return {"step": step(name, args), "wrote": wrote(name, args)} if j.get("subtype") == "started" else {}
@@ -234,17 +251,18 @@ class Agy(Harness):
     def read(self, line):
         j = load(line)
         if j.get("event") == "result":
-            r = j["result"]
-            u = r.get("usage") or {}
-            text = r.get("response") or ""
+            r = j.get("result") if isinstance(j.get("result"), dict) else {}
+            u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+            text = str(r.get("response") or "")
             return {"report": text or str(r.get("error") or "The run ended with no report."), "error": r.get("status") != "SUCCESS" or not text,
                     "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
-        x = j.get("step_update") or {}
-        if x.get("step_type") != "tool":
+        x = j.get("step_update")
+        if not isinstance(x, dict) or x.get("step_type") != "tool":
             return {}
-        info = x.get("tool_info") or {}
+        info = x.get("tool_info") if isinstance(x.get("tool_info"), dict) else {}
         what = step(x.get("tool_name", "tool"), info.get("parameters"))
-        if "permission" in str((info.get("error") or {}).get("message")):
+        err = info.get("error") if isinstance(info.get("error"), dict) else {}
+        if "permission" in str(err.get("message") or ""):
             return {"denied": what}
         return {"step": what, "wrote": wrote(x.get("tool_name", ""), info.get("parameters"))} if x.get("state") == "ACTIVE" else {}
 

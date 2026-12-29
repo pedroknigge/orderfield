@@ -110,6 +110,54 @@ class Hook(Base):
         self.of("close", rc=1)
         self.assertIn("L1 a", self.hook("start"))
 
+    def pre_hook(self, tool, path, **env):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        payload = {"cwd": str(self.d), "session_id": "s1", "tool_name": tool, "tool_input": {"file_path": path}}
+        r = subprocess.run([sys.executable, OF, "hook", "pre"], cwd=self.d.parent, text=True, capture_output=True,
+                           env={**clean, **env}, input=json.dumps(payload))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return r.stdout
+
+    def test_pre_silent_without_field_in_child_and_for_read(self):
+        self.assertEqual(self.pre_hook("Edit", "src/a.py"), "")
+        self.as_session("start", text="a\n")
+        self.assertEqual(self.pre_hook("Edit", ".orderfield/ORDER.md", OF_CHILD="x"), "")
+        self.assertEqual(self.pre_hook("Read", ".orderfield/ORDER.md"), "")
+
+    def test_pre_denies_core_files_and_allows_checks(self):
+        self.as_session("start", text="a\n")
+        self.as_session("new", text="b\n")
+        for target in (".orderfield/ORDER.md", ".orderfield/log.jsonl", ".orderfield/requests/2/ORDER.md", ".orderfield/requests/2/log.jsonl"):
+            out = json.loads(self.pre_hook("Write", target))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny", target)
+            self.assertIn("of amend", out["permissionDecisionReason"])
+        self.assertEqual(self.pre_hook("Write", ".orderfield/checks/c1.sh"), "")
+
+    def test_pre_denies_leader_edits_overlapping_running_children(self):
+        self.as_session("start", text="a\n")
+        (self.d / "src").mkdir()
+        (self.d / "src/a.py").write_text("x = 1\n")
+        (self.d / "alias").symlink_to("src")
+        live = self.d / ".orderfield/live"
+        live.mkdir()
+        sys.path.insert(0, os.path.dirname(OF))
+        from direct import core
+        (live / "kid.json").write_text(json.dumps({
+            "name": "kid", "state": "running", "launcher": os.getpid(), "launcher_born": core.born(os.getpid()),
+            "files": ["src"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "Edit"}))
+        for tool, target in (("Edit", "src/a.py"), ("Write", str(self.d / "alias/a.py")), ("MultiEdit", "src/new/b.py")):
+            out = json.loads(self.pre_hook(tool, target))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny", target)
+            self.assertIn("kid", out["permissionDecisionReason"])
+        self.assertEqual(self.pre_hook("Edit", "other/b.py"), "")
+        self.as_session("new", text="second\n")
+        out = json.loads(self.pre_hook("Edit", "src/a.py"))["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        (live / "kid.json").write_text(json.dumps({
+            "name": "kid", "state": "reported", "launcher": os.getpid(), "launcher_born": core.born(os.getpid()),
+            "files": ["src"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "done"}))
+        self.assertEqual(self.pre_hook("Edit", "src/a.py"), "")
+
 
 if __name__ == "__main__":
     unittest.main()

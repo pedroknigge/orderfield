@@ -1,6 +1,7 @@
 """Hooks for a harness that supports them. Each hook is silent without a field, and in a child.
 
 start: put the open lines in the context at the start of a session and after compaction.
+pre: block edits to ORDER.md, log.jsonl and files that a running child writes.
 orca: show the status line on the workspace card of Orca.
 stop: one time in each turn, tell a session that worked on the field which lines are open.
 """
@@ -47,12 +48,51 @@ def hook(o) -> None:
     if not home or not of.has_direct(home):
         return
     try:
-        tell(o.event, home, data)
+        pre(home, data) if o.event == "pre" else tell(o.event, home, data)
     except of.Stop:  # it printed its reason; a code that is not 0 is an error in each turn
         return
     except Exception as e:  # a damaged field must not stop a session or a turn
         if o.event == "start":
             print(f"The Orderfield field in {home} cannot be read: {type(e).__name__} {e}")
+
+
+def pre(home: of.Path, data: dict) -> None:
+    tool = str(data.get("tool_name") or "")
+    inp = data.get("tool_input")
+    if not isinstance(inp, dict) or not re.search(r"edit|write|create|patch|replace", tool, re.I):
+        return
+    raw = next((str(inp[k]) for k in ("file_path", "filePath", "path", "notebook_path", "target_file", "TargetFile")
+                if isinstance(inp.get(k), str) and inp[k].strip()), "")
+    if not raw:
+        return
+    root = home.parent
+    top = of.Path(os.path.realpath(root))
+    full = of.Path(os.path.realpath(root / raw))
+    if not full.is_relative_to(top):
+        return
+    parts = full.relative_to(top).parts
+    rel = full.relative_to(top).as_posix()
+
+    def deny(reason: str) -> None:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+
+    if parts and parts[0] == of.DIR and full.name in ("ORDER.md", "log.jsonl") and (
+            len(parts) == 2 or (len(parts) == 4 and parts[1] == "requests")):
+        return deny("Orderfield owns ORDER.md and log.jsonl. Use of amend for new words of the user.")
+    for x in of.Field.all(home):
+        for c in x.children():
+            if c["state"] not in ("running", "lost"):
+                continue
+            if c["state"] == "lost":
+                import importlib
+                if not importlib.import_module("direct.run").orphan(c):
+                    continue
+            for b in c.get("files") or ():
+                b_path = of.Path(os.path.realpath(root / b))
+                b_rel = b_path.relative_to(top).as_posix() if b_path.is_relative_to(top) else b
+                if of.overlap(rel, b) or of.overlap(rel, b_rel):
+                    return deny(f"Orderfield: {c['name']} writes {b} now. Wait for it, or run `of stop {c['name']}`.")
 
 
 def tell(event: str, home: of.Path, data: dict) -> None:
@@ -86,5 +126,5 @@ def tell(event: str, home: of.Path, data: dict) -> None:
 
 
 def register(verb) -> None:
-    a = verb("hook", hook, "for the harness: SessionStart and Stop hooks, JSON on stdin")
-    a.add_argument("event", choices=("start", "stop", "orca"))
+    a = verb("hook", hook, "for the harness: SessionStart, PreToolUse and Stop hooks, JSON on stdin")
+    a.add_argument("event", choices=("start", "stop", "pre", "orca"))

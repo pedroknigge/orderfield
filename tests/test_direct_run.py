@@ -45,6 +45,18 @@ if mode == "linger":  # the final message, and then it does not end
     import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if mode == "alive":
     while True: say(type="keep_alive"); time.sleep(.3)
+if mode == "rate_limit":
+    while True: say(type="rate_limit_event", status="throttled"); time.sleep(.3)
+if mode == "die_pipe":
+    import subprocess
+    open("kid", "w").write(str(subprocess.Popen(["sleep", "20"]).pid))
+    sys.exit(3)
+if mode == "drain_big":
+    say(type="assistant", message={{"content": "thinking as string"}})
+    say(type="system", subtype="api_error", error={{"message": "overloaded"}})
+    open("a.py", "w").write("x = 1")
+    say(type="result", is_error=False, result="big-ok-" + "z" * (2 * 1024 * 1024), usage={{"input_tokens": 5, "output_tokens": 3}})
+    sys.exit(0)
 if mode != "idle": open("a.py", "w").write("x = 1")
 say(type="result", is_error=mode == "error", result="all done", total_cost_usd=0.5, usage={{"input_tokens": 7, "output_tokens": 2}})
 time.sleep(30)
@@ -442,6 +454,27 @@ sleep 20
         self.assertEqual(rc, 1)
         self.assertIn("changed while a worked", out)
         self.assertIn("[ ] L2", self.of("resume"))
+
+    def test_string_content_api_error_and_large_exit_result(self):
+        rc, out = self.child(mode="drain_big")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("api_error: overloaded", out)
+        self.assertIn("big-ok-", out)
+        self.assertIn("check PASSED for L2", out)
+        self.assertIn("[x] L2", self.of("resume"))
+
+    def test_rate_limit_events_do_not_count_as_work(self):
+        rc, out = self.child("--quiet-limit", "2", mode="rate_limit")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("HUNG", out)
+
+    def test_dead_harness_with_grandchild_holding_stdout_cleans_up(self):
+        t = time.time()
+        rc, out = self.child(mode="die_pipe")
+        self.assertEqual(rc, 1, out)
+        self.assertLess(time.time() - t, 15)
+        self.assertIn("exit 3", out)
+        self.assertTrue(self.kid_is_gone())
 
 
 if __name__ == "__main__":
