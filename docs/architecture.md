@@ -1,6 +1,6 @@
 # Architecture
 
-**Version:** `2.0.2` · Python 3.11+ standard library · no daemon, no database, no network of its own
+**Version:** `2.0.3` · Python 3.11+ standard library · no daemon, no database, no network of its own
 
 `of` stores the request of the user and events about it. It derives all other state from those two files each time that it runs.
 
@@ -49,7 +49,7 @@
 - **A cut loses at most the last event.** An event is one line with `fsync`. Half a line is ignored. `ORDER.md` is replaced in one step after its event.
 - **Commands at the same time do not lose events.** One lock for each request protects each write.
 - **Old results do not prove new words.** A proof or a loop pass does not count for a line that the user changed while the command ran.
-- **One writer for each file.** One lock for all requests protects the start of a child. `of run` compares its files with those of each child that works.
+- **One writer for each file.** One lock for all requests protects the start of a child. `of run` compares its files with those of each child that works. In Claude Code, `of hook pre` also blocks leader edits to those files and to `ORDER.md`.
 - **A child is no proof.** The launcher runs the check. If the child did not finish, a check that passes is not recorded.
 - **No child stays.** The launcher ends the process tree of the child, also after a signal. If the launcher dies, `of resume` shows the child as lost, and `of stop` ends it. `of close` and `of start` refuse while such a child works.
 - **The processes of a check end with it.** A check has its own process group, and `of` ends that group.

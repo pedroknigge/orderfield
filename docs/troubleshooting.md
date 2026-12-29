@@ -40,6 +40,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | Message | Reason and next step |
 |---|---|
 | `collides` | Another child writes that file now. Wait, or change `--files` |
+| `writes ... now` (PreToolUse) | A running child owns that file. Wait for it, or run `of stop NAME` |
 | `waits for a free place` | The memory of the machine allows no more children now. `OF_MAX_CHILDREN` changes the limit |
 | `this harness is not known` | Ask the user which agent CLI the children can use. Then `--with NAME` |
 | `is not on PATH` | Install that CLI, or do the part yourself |

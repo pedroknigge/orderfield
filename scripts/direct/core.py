@@ -444,7 +444,7 @@ def label(i: int) -> str:
 
 
 def overlap(a: str, b: str) -> bool:
-    a, b = (os.path.normcase(x.strip("/")).casefold() for x in (a, b))
+    a, b = (x.replace("\\", "/").strip("/").casefold() for x in (a, b))
     return a == b or "." in (a, b) or a.startswith(b + "/") or b.startswith(a + "/")
 
 

@@ -137,7 +137,7 @@ class Hook(Base):
         self.as_session("start", text="a\n")
         (self.d / "src").mkdir()
         (self.d / "src/a.py").write_text("x = 1\n")
-        (self.d / "alias").symlink_to("src")
+        (self.d / "alias").symlink_to("src", target_is_directory=True)
         live = self.d / ".orderfield/live"
         live.mkdir()
         sys.path.insert(0, os.path.dirname(OF))
@@ -164,6 +164,10 @@ class Hook(Base):
         (self.d / "src/a.py").write_text("x = 1\n")
         sys.path.insert(0, os.path.dirname(OF))
         from direct import core
+        self.assertTrue(core.overlap("src\\a.py", "src"))
+        self.assertTrue(core.overlap("src/a.py", "src\\"))
+        self.assertTrue(core.alive(os.getpid()))
+        self.assertFalse(core.alive(0))
         live = self.d / ".orderfield/live"
         live.mkdir()
         born = core.born(os.getpid())
@@ -173,7 +177,7 @@ class Hook(Base):
         (live / "k2.json").write_text(json.dumps({
             "name": "k2", "state": "running", "launcher": os.getpid(), "launcher_born": born,
             "files": ["app.py"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "Edit"}))
-        for path in ("src2/a.py", "src_backup/a.py", "app.py.bak", "/tmp/outside.txt", ".orderfield/checks/sub/check.sh"):
+        for path in ("src2/a.py", "src_backup/a.py", "app.py.bak", str(self.d.parent / "outside.txt"), ".orderfield/checks/sub/check.sh"):
             self.assertEqual(self.pre_hook("Edit", path), "", path)
         for tool in ("Bash", "Grep", "Glob", "Read"):
             self.assertEqual(self.pre_hook(tool, "src/a.py"), "", tool)
