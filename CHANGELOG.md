@@ -2,6 +2,16 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.3
+
+Hardens child streams, leader edit locks, Windows process checks, and repository gates.
+
+- **PreToolUse hook:** `of hook pre` blocks leader edits to `ORDER.md`, `log.jsonl`, and files of active children in harnesses with `PreToolUse` hooks. `.orderfield/checks/` stays writable.
+- **Stream readers and exit drain:** All five harness readers guard malformed payloads. Claude `system/api_error` prints as a step, `rate_limit_event` does not reset `--quiet-limit`, and `of run` drains stdout for up to 0.5 s after process exit.
+- **Windows:** `alive()` uses Win32 `OpenProcess` and `GetExitCodeProcess` via `ctypes` instead of `tasklist`. `Field.locked()` uses blocking `LockFileEx`, and `overlap()` normalizes backslashes.
+- **Gates and fixtures:** `tests/fixtures/harness/` holds replay corpora for all five harnesses. `scripts/validate-skill.sh` checks that the engine imports only the standard library and tracks module line caps.
+- **Proof:** `tests/test_direct_core.py`, `tests/test_direct_harness.py`, `tests/test_direct_hook.py`, `tests/test_direct_run.py`, `tests/test_site.py`.
+
 ## 2.0.2
 
 `of loop` is now on by default on POSIX. A user who does not want it asks to turn it off.

@@ -1,0 +1,4 @@
+{"type":"tool_call","subtype":"started","tool_call":{"function":{"name":"write","arguments":"{\"file_path\":\"/repo/src/a.py\"}"}}}
+{"type":"tool_call","subtype":"completed","tool_call":{"shellToolCall":{"args":{"command":"ls"},"result":{"spawnError":{"error":"No one can approve this action in a non-interactive session"}}}}}
+{"type":"tool_call","subtype":"started","tool_call":null}
+{"type":"result","is_error":false,"result":"grok ok","usage":{"inputTokens":6,"cacheReadTokens":4,"outputTokens":2}}

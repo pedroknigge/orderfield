@@ -842,5 +842,64 @@ sys.exit("no interrupt")
             for w in words:
                 self.assertIn(w, text)
 
+    def test_windows_alive_uses_open_process_and_checks_exit_code(self):
+        import ctypes
+        from unittest import mock
+        from direct import core
+
+        closed = []
+        state = {"handle": 42, "last_err": 0, "ok": 1, "code": 259}
+
+        class FakeK32:
+            def __init__(self):
+                self.GetExitCodeProcess = mock.Mock(side_effect=self._exit_code)
+                self.CloseHandle = mock.Mock(side_effect=lambda h: (closed.append(h), 1)[1])
+                self.OpenProcess = mock.Mock(side_effect=lambda access, inherit, pid: state["handle"])
+
+            def _exit_code(self, h, ptr):
+                ptr._obj.value = state["code"]
+                return state["ok"]
+
+        k32 = FakeK32()
+        with mock.patch.object(ctypes, "WinDLL", return_value=k32, create=True), \
+             mock.patch.object(ctypes, "get_last_error", side_effect=lambda: state["last_err"], create=True):
+            self.assertFalse(core._win_alive(0))
+            self.assertFalse(core._win_alive(-5))
+            self.assertTrue(core._win_alive(123))
+            self.assertEqual(closed, [42])
+            state["code"] = 0
+            self.assertFalse(core._win_alive(123))
+            state["handle"], state["last_err"] = 0, 5
+            self.assertTrue(core._win_alive(123))
+            state["last_err"] = 87
+            self.assertFalse(core._win_alive(123))
+            with mock.patch.object(core.os, "name", "nt"), mock.patch.object(core.subprocess, "run") as run_mock:
+                state["handle"], state["code"] = 42, 259
+                self.assertTrue(core.alive(12))
+                run_mock.assert_not_called()
+
+    def test_windows_lock_uses_blocking_lock_file_ex(self):
+        import ctypes
+        import types
+        from unittest import mock
+        from direct import core
+
+        k32 = mock.Mock()
+        k32.LockFileEx = mock.Mock(return_value=1)
+        k32.UnlockFileEx = mock.Mock(return_value=1)
+        fake_msvcrt = types.SimpleNamespace(get_osfhandle=lambda fd: 99)
+        with mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}), \
+             mock.patch.object(ctypes, "WinDLL", return_value=k32, create=True), \
+             mock.patch.object(ctypes, "get_last_error", return_value=33, create=True), \
+             mock.patch.object(ctypes, "WinError", side_effect=lambda e: OSError(e, "lock failed"), create=True):
+            core._win_lock(7)
+            self.assertEqual(k32.LockFileEx.call_args.args[:5], (99, 0x2, 0, 1, 0))
+            core._win_lock(7, unlock=True)
+            self.assertEqual(k32.UnlockFileEx.call_args.args[:4], (99, 0, 1, 0))
+            k32.LockFileEx.return_value = 0
+            with self.assertRaises(OSError):
+                core._win_lock(7)
+
+
 if __name__ == "__main__":
     unittest.main()

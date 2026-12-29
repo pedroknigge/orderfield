@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"t-1"}
+not json line
+{"type":"item.started","item":{"type":"command_execution","command":"/bin/sh -lc 'pytest -q'"}}
+{"type":"item.started","item":{"type":"file_change","changes":[{"path":"src/app.py"}]}}
+{"type":"item.started","item":{"type":"file_change","changes":[{}]}}
+{"type":"item.completed","item":{"type":"command_execution","command":"git push","status":"declined"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"codex ok"}}
+{"type":"turn.completed","usage":{"input_tokens":11,"output_tokens":5}}
+{"type":"turn.failed","error":{"message":"usage limit reached"}}

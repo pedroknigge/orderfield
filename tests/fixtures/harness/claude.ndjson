@@ -1,0 +1,9 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"pytest  -q"}}]}}
+{"type":"assistant","message":{"content":"plain string content"}}
+{"type":"assistant","message":null}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash"}
+{"type":"system","subtype":"api_error","error":{"message":"rate limit hit"}}
+{"type":"rate_limit_event","status":"throttled"}
+{"type":"keep_alive"}
+{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"denied by your permission settings"}]}}
+{"type":"result","is_error":false,"result":"done \ud83d","total_cost_usd":0.25,"usage":{"input_tokens":10,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}

@@ -38,6 +38,36 @@ python3 scripts/check_release_assets.py || fail "release assets in PUBLISH.md"
 python3 scripts/check_unused_imports.py || fail "unused imports"
 python3 scripts/check_dead_defs.py || fail "dead definitions"
 
+python3 - <<'PY' || fail "architecture guardrail"
+import ast, sys
+from pathlib import Path
+
+allowed = sys.stdlib_module_names | {"direct"}
+files = [Path("scripts/of.py"), *sorted(Path("scripts/direct").glob("*.py"))]
+bad, total = [], 0
+for p in files:
+    src = p.read_text(encoding="utf-8")
+    n = len(src.splitlines())
+    total += n
+    cap = 1550 if p.name == "core.py" else 600
+    if n > cap:
+        bad.append(f"{p}: {n} lines exceeds {cap}")
+    elif p.name != "core.py" and n > 500:
+        print(f"WARN {p}: {n} lines (>500)")
+    for node in ast.walk(ast.parse(src, filename=str(p))):
+        mods = ([a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import)
+                else [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and not node.level and node.module
+                else [])
+        for mod in mods:
+            if mod not in allowed:
+                bad.append(f"{p}:{node.lineno}: non-stdlib import {mod!r}")
+if total > 4000:
+    bad.append(f"engine total: {total} lines exceeds 4000")
+if bad:
+    sys.exit("\n".join(bad))
+print(f"OK architecture ({total} engine lines)")
+PY
+
 python3 - <<'PY' || fail "a link in a document has no target"
 import re, subprocess, sys
 from pathlib import Path

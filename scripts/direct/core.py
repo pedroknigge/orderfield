@@ -140,14 +140,11 @@ class Field:
     def locked(self):
         with self.opened() as f:
             if os.name == "nt":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                _win_lock(f.fileno())
                 try:
                     yield f
                 finally:
-                    f.seek(0)
-                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                    _win_lock(f.fileno(), unlock=True)
             else:
                 import fcntl
                 fcntl.flock(f, fcntl.LOCK_EX)
@@ -447,7 +444,7 @@ def label(i: int) -> str:
 
 
 def overlap(a: str, b: str) -> bool:
-    a, b = (os.path.normcase(x.strip("/")).casefold() for x in (a, b))
+    a, b = (x.replace("\\", "/").strip("/").casefold() for x in (a, b))
     return a == b or "." in (a, b) or a.startswith(b + "/") or b.startswith(a + "/")
 
 
@@ -478,10 +475,54 @@ def refs(e: dict) -> str:
     return "".join(f" ({p})" for p in names[:3]) + (f" and {len(names) - 3} more files" if len(names) > 3 else "")
 
 
+def _win_lock(fd: int, unlock: bool = False) -> None:
+    import ctypes
+    import msvcrt
+
+    class _Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_void_p), ("InternalHigh", ctypes.c_void_p),
+                    ("Offset", ctypes.c_uint32), ("OffsetHigh", ctypes.c_uint32), ("hEvent", ctypes.c_void_p)]
+
+    h = msvcrt.get_osfhandle(fd)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ov = _Overlapped()
+    if unlock:
+        k32.UnlockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
+        k32.UnlockFileEx.restype = ctypes.c_int
+        k32.UnlockFileEx(h, 0, 1, 0, ctypes.byref(ov))
+        return
+    k32.LockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
+    k32.LockFileEx.restype = ctypes.c_int
+    if not k32.LockFileEx(h, 0x2, 0, 1, 0, ctypes.byref(ov)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _win_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    k32.GetExitCodeProcess.restype = ctypes.c_int
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    k32.CloseHandle.restype = ctypes.c_int
+    h = k32.OpenProcess(0x1000, 0, int(pid))
+    if not h:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED means alive
+    try:
+        code = ctypes.c_uint32()
+        return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+    finally:
+        k32.CloseHandle(h)
+
+
 def alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
     if os.name == "nt":
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
-        return str(pid) in out
+        return _win_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

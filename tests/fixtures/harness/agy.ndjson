@@ -1,0 +1,5 @@
+{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"parameters":{"TargetFile":"src/a.py"}}}}
+{"event":"step_update","step_update":{"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"rm -rf x"},"error":{"message":"permission check failed"}}}}
+{"event":"step_update","step_update":null}
+{"event":"result","result":{"status":"SUCCESS","response":"agy ok","usage":{"input_tokens":8,"output_tokens":3}}}
+{"event":"result","result":{"status":"SUCCESS","response":""}}

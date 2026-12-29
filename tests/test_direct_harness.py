@@ -72,6 +72,45 @@ class Readers(unittest.TestCase):
             for bad in ("bypass", "yolo", "dangerously", "always-approve", "--auto "):
                 self.assertNotIn(bad, text + " ", name)
 
+    def test_fixture_corpus_replays_without_crash(self):
+        root = Path(__file__).parent / "fixtures/harness"
+        self.assertEqual({p.stem for p in root.glob("*.ndjson")}, set(HARNESS))
+        expected = {
+            "claude": {"steps": ["Bash pytest -q", "api_error: rate limit hit"], "denied": 2, "idle": 2, "reports": [("done ?", False)], "tok_in": 15},
+            "codex": {"steps": ["Shell pytest -q", "Edit app.py", "Edit "], "wrote": ["src/app.py"], "denied": 1, "reports": [("codex ok", False), ("usage limit reached", True)], "tok_in": 11},
+            "grok": {"steps": ["write a.py"], "wrote": ["/repo/src/a.py"], "denied": 1, "reports": [("grok ok", False)], "tok_in": 10},
+            "agy": {"steps": ["write_file a.py"], "wrote": ["src/a.py"], "denied": 1, "reports": [("agy ok", False), ("The run ended with no report.", True)], "tok_in": 8},
+            "opencode": {"steps": ["shell pytest"], "denied": 1, "reports": [("opencode ok", False), ("provider unavailable", True)], "tok_in": 12},
+        }
+        for name, want in expected.items():
+            h = type(HARNESS[name])()
+            steps, wrote, denied, idle, reports, last_cost = [], [], 0, 0, [], {}
+            for line in (root / f"{name}.ndjson").read_text(encoding="utf-8").splitlines():
+                ev = h.read(line)
+                if ev.get("step") is not None:
+                    steps.append(ev["step"])
+                wrote.extend(ev.get("wrote") or ())
+                denied += bool(ev.get("denied"))
+                idle += bool(ev.get("idle"))
+                if "report" in ev:
+                    reports.append((ev["report"], bool(ev.get("error"))))
+                if (ev.get("cost") or {}).get("tok_in") is not None:
+                    last_cost = ev["cost"]
+            with self.subTest(harness=name):
+                self.assertEqual(steps, want["steps"])
+                self.assertEqual(wrote, want.get("wrote", []))
+                self.assertEqual(denied, want["denied"])
+                self.assertEqual(idle, want.get("idle", 0))
+                self.assertEqual(reports, want["reports"])
+                self.assertEqual(last_cost.get("tok_in"), want["tok_in"])
+
+    def test_claude_read_handles_string_content_api_error_and_rate_limit(self):
+        h = type(HARNESS["claude"])()
+        self.assertEqual(h.read(json.dumps({"type": "assistant", "message": {"content": "hello"}})), {})
+        self.assertEqual(h.read(json.dumps({"type": "assistant", "message": None})), {})
+        self.assertEqual(h.read(json.dumps({"type": "system", "subtype": "api_error", "error": {"message": "503"}})), {"step": "api_error: 503"})
+        self.assertEqual(h.read(json.dumps({"type": "rate_limit_event"})), {"idle": True})
+
 
 if __name__ == "__main__":
     unittest.main()

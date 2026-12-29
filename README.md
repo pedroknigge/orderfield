@@ -3,12 +3,12 @@
 Your request stays on disk, word for word. Each part of it needs a proof before the work can close.
 
 <p align="center">
-  <strong>v2.0.2</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
+  <strong>v2.0.3</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.2-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.3-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -20,17 +20,17 @@ In your agent, write `/of` and your goal. The agent runs the commands, and asks 
 | You change the agent or the model | The same files work in Claude Code, Codex, Grok, Antigravity (agy) and OpenCode |
 | A short request hides 80 details | Each detail gets its own row, with its source and its evidence |
 | The agent says "done" and it is not | `of close` runs each proof again, and refuses while one row is open |
-| Two agents write the same file | The second one does not start |
+| Two agents write the same file | The second one does not start; a PreToolUse hook also blocks leader edits to a child's files |
 | You want it faster | Children work at the same time, each with its files and its check |
 
 Do not use it for a change of one or two files, or for work that one session can finish.
 
 ## Install
 
-The trusted path is tag-pinned **v2.0.2** with a SHA-256 check. Do not pipe an unsigned `main` into a shell. From a checkout or a verified `install.sh`:
+The trusted path is tag-pinned **v2.0.3** with a SHA-256 check. Do not pipe an unsigned `main` into a shell. From a checkout or a verified `install.sh`:
 
 ```bash
-ORDERFIELD_REF=v2.0.2 bash install.sh --global --from-release
+ORDERFIELD_REF=v2.0.3 bash install.sh --global --from-release
 of --version    # ~/.local/bin must be on PATH
 ```
 
