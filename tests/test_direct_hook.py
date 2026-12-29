@@ -59,7 +59,7 @@ class Hook(Base):
         self.assertIn("block", self.hook("stop"))
 
     def test_stop_speaks_only_to_the_session_that_worked(self):
-        self.as_session("start", text="a\n")
+        self.as_session("start", "--no-loop", text="a\n")
         self.assertEqual(json.loads(self.hook("stop"))["decision"], "block")
         self.assertEqual(self.hook("stop", sid="other"), "")
         self.as_session("prove", "L1", TRUE)
@@ -103,7 +103,7 @@ class Hook(Base):
         self.assertEqual(self.hook("start") + self.hook("stop"), "")
 
     def test_line_that_failed_after_close_is_reported(self):
-        self.as_session("start", text="a\n")
+        self.as_session("start", "--no-loop", text="a\n")
         self.as_session("prove", "L1", f'"{sys.executable}" -c "import os; raise SystemExit(os.path.exists(\'bad\'))"')
         self.as_session("close")
         (self.d / "bad").touch()

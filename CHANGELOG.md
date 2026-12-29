@@ -2,6 +2,15 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.2
+
+`of loop` is now on by default on POSIX. A user who does not want it asks to turn it off.
+
+- **Loop on by default:** `of start` and `of new` turn the loop on when `os.name == "posix"`.
+- **Opt-out:** `of start --no-loop`, `of new --no-loop`, or `of loop --off 'why'` turns the loop off. `of close` prints when the loop was turned off, including `at start (--no-loop)`.
+- **Windows:** the loop stays off by default because it needs a POSIX shell. `of loop --off` now works before the POSIX check.
+- **Proof:** `tests/test_direct_loop.py`, `tests/test_direct_core.py`.
+
 ## 2.0.1
 
 The skill uses less of the context of your agent. A new kind of test, and its review, found four defects of 2.0.0, and they are repaired here.

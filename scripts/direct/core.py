@@ -996,7 +996,8 @@ def start(o) -> None:
             else:
                 if not (home / ".gitignore").exists():
                     (home / ".gitignore").write_text("*\n", encoding="utf-8")
-                f.write_order(text, "start", v=VERSION, **({"loop": True} if o.loop else {}))
+                on = o.loop or (os.name == "posix" and not o.no_loop)
+                f.write_order(text, "start", v=VERSION, **({"loop": True} if on else {"loop": False} if o.no_loop else {}))
     os.environ["OF_REQUEST"] = f"{f.n}@{home.resolve()}"
     if not (f.home / "sources/chat.md").exists():
         from direct import trail
@@ -1338,7 +1339,7 @@ def close(o) -> None:
             seen.setdefault(e["why"] + refs(e), []).append(i)
     print("\n".join(f"  {spans(v)}: {k}" for k, v in seen.items()) or "  none")
     if (last := next((e for e in reversed(f.events()) if "loop" in e), {})).get("loop") is False:
-        print(f"The loop was turned off: {last['why']}")
+        print(f"The loop was turned off: {last.get('why') or 'at start (--no-loop)'}")
     if rejected := [e for e in f.events() if e["k"] == "reject"]:
         print("Tell the user which findings of the loop you rejected, and why:")
         print("\n".join(f"  {e['case']}: {e['why']}" for e in rejected))
@@ -1383,11 +1384,15 @@ def parser(first: str = "") -> argparse.ArgumentParser:
         return q
 
     a = verb("start", start, "store the user's message from stdin; a closed request goes to .orderfield/done")
-    a.add_argument("--loop", action="store_true", help="close only after new reviewers find no defect in each line")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--no-loop", action="store_true", help="only if the user does not want the loop: close needs no review pass")
+    g.add_argument("--loop", action="store_true", help="turn the loop on (the default on POSIX; also turns it on again for an open request)")
     a.add_argument("--migrate", action="store_true", help="continue the open 1.x field that is here in this engine; reads no message")
     a.add_argument("--new", action="store_true", help="a different request, while another one is open here")
     a = verb("new", start, "the same as of start --new")
-    a.add_argument("--loop", action="store_true", help="as in of start")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--no-loop", action="store_true", help="as in of start")
+    g.add_argument("--loop", action="store_true", help="as in of start")
     a.set_defaults(new=True, migrate=False)
     a = verb("amend", amend, "add a later message from stdin; it wins over earlier lines")
     a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes; they open again")

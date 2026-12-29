@@ -26,7 +26,7 @@ class Need(Base):
         self.assertIn("NOT CLOSED: L1.3", self.of("close", rc=1))
 
     def test_an_added_requirement_keeps_the_proofs_and_opens_a_closed_field(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("need", "L1", "x")
         self.of("prove", "L1.1", TRUE)
         self.of("close")
@@ -35,8 +35,8 @@ class Need(Base):
         self.assertIn("NOT CLOSED: L1.2", self.of("close", rc=1))
 
     def test_new_is_start_new_and_a_closed_request_says_so(self):
-        self.of("start", text="a\n")
-        out = self.of("new", text="b\n")
+        self.of("start", "--no-loop", text="a\n")
+        out = self.of("new", "--no-loop", text="b\n")
         self.assertIn("also open here, for another session: request 1", out)
         os.environ["OF_REQUEST"] = "2"  # this environment has no session id
         self.addCleanup(os.environ.pop, "OF_REQUEST")
@@ -47,7 +47,7 @@ class Need(Base):
         self.assertIn("next   nothing; this request is closed", out)
 
     def test_a_closed_request_with_a_stored_talk_has_no_next_step(self):
-        self.of("start", text="do it\n")
+        self.of("start", "--no-loop", text="do it\n")
         (self.d / ".orderfield/sources").mkdir()
         (self.d / ".orderfield/sources/chat.md").write_text("USER: plan\n")
         with open(self.log(), "a") as f:
@@ -60,7 +60,7 @@ class Need(Base):
         self.assertNotIn("Store what", out)
 
     def test_new_words_for_one_requirement_keep_the_others(self):
-        self.of("start", text="build the flat\n")
+        self.of("start", "--no-loop", text="build the flat\n")
         self.of("need", "L1", "sofa is grey", "floor is white", "door is oak", "--from", "p1")
         self.of("prove", "L1", TRUE)
         out = self.of("amend", "--changes", "L1.1", text="make the sofa blue\n")
@@ -109,7 +109,7 @@ class Need(Base):
         self.assertIn("new words", self.of("resume"))
 
     def test_the_same_words_after_the_work_are_new_words(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("amend", text="the header is wrong\n")
         self.assertIn("nothing was added", self.of("amend", text="the header is wrong\n"))
         self.of("keep", "a choice")
@@ -119,7 +119,7 @@ class Need(Base):
         self.assertIn("[ ] L7 the header is wrong", self.of("amend", text="the header is wrong\n"))
 
     def test_a_closed_request_stays_as_it_was(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         (self.d / "render.png").write_text("1")
         self.of("note", "L1", "it is grey", "--evidence", "render.png")
         self.of("close")
@@ -138,7 +138,7 @@ class Need(Base):
         self.assertNotIn("- Use red\n", self.of("resume"))
 
     def test_an_exception_stays_when_the_line_gets_requirements(self):
-        self.of("start", text="update all\n")
+        self.of("start", "--no-loop", text="update all\n")
         self.of("note", "--except", "L1", "left-pad: no new version")
         self.of("need", "L1", "wrong", "--from", "chat")
         self.of("need", "--drop", "L1.1", "wrong")
@@ -206,7 +206,7 @@ class Need(Base):
         self.assertNotIn("L1.3", out)
 
     def test_a_requirement_needs_evidence_and_a_changed_file_opens_it(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("need", "L1", "the sofa is red", "--from", "photo 3")
         self.assertIn("--evidence", self.of("note", "L1.1", "it is red", rc=2))
         (self.d / "render.png").write_bytes(b"1")
@@ -220,7 +220,7 @@ class Need(Base):
         self.assertIn("[ ] L1.1", self.of("status"))
 
     def test_a_dropped_requirement_is_told_at_the_end_and_keeps_its_number(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("need", "L1", "x", "y")
         self.of("need", "--drop", "L1.1", "the photo shows another flat")
         self.of("prove", "L1.2", TRUE)
@@ -244,7 +244,7 @@ class Need(Base):
 
     def test_each_line_of_a_plan_needs_a_requirement(self):
         (self.d / "plan.md").write_text("# Plan\nUse metric units.\n\n## Phase 1\n- Build the walls,\n  3.27 m high\n- [ ] Add 2 windows\n\n| Hall | 4.7 m |\n", encoding="utf-8")
-        self.of("start", text="hello\ndo plan.md\n")
+        self.of("start", "--no-loop", text="hello\ndo plan.md\n")
         out = self.of("plan", "plan.md")
         self.assertIn("[ ] L2.1 Build the walls, 3.27 m high  [from: plan.md:5-6]", out)
         self.assertIn("[ ] L2.2 Add 2 windows  [from: plan.md:7]", out)
@@ -375,7 +375,7 @@ class Need(Base):
         self.assertNotIn("sofa", out)
 
     def test_only_requirements_can_be_dropped(self):
-        self.of("start", text="a\nb\n")
+        self.of("start", "--no-loop", text="a\nb\n")
         for line in ("L1", "L2"):
             self.of("need", line, "one " + line, "two " + line)
         for spec in ("L1.1,L2", "L1-L2.1", "L2"):
@@ -439,7 +439,7 @@ class Need(Base):
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
     def test_a_plan_that_comes_while_the_proofs_run_stops_the_close(self):
-        self.of("start", text="do it\n")
+        self.of("start", "--no-loop", text="do it\n")
         (self.d / "plan.md").write_text("The price is 12 euro.\n")
         self.of("prove", "L1", f'[ -f go ] || exit 0; "{sys.executable}" "{OF}" plan plan.md; test -f plan.md')
         (self.d / "go").touch()
@@ -455,7 +455,7 @@ class Need(Base):
 
     def test_close_tells_that_a_plan_changed(self):
         (self.d / "plan.md").write_text("- first\n")
-        self.of("start", text="Do plan.md\n")
+        self.of("start", "--no-loop", text="Do plan.md\n")
         self.of("plan", "plan.md")
         self.of("prove", "L1.1", TRUE)
         (self.d / "plan.md").write_text("- first\n- second\n")
@@ -491,7 +491,7 @@ class Sessions(Base):
         return r.stdout + r.stderr
 
     def test_two_requests_in_one_directory_do_not_mix(self):
-        self.go("s1", "start", text="first\n")
+        self.go("s1", "start", "--no-loop", text="first\n")
         self.assertIn("of start --new", self.go("s2", "start", text="second\n", rc=3))
         self.go("s2", "start", "--new", text="second\n")
         self.go("s1", "prove", "L1", TRUE)
@@ -648,7 +648,7 @@ class Sessions(Base):
         c.execute("insert into session_part values('s1','text',?,?)", (now - 8000000, json.dumps({"text": "Plan: also a red door"})))
         c.commit()
         c.close()
-        out = self.go("s1", "start", text="ok, do it\n")
+        out = self.go("s1", "start", "--no-loop", text="ok, do it\n")
         self.assertIn("2 messages of this session came before", out)
         self.assertIn("next   the request is short", out)
         talk = (self.d / "w/.orderfield/sources/chat.md").read_text(encoding="utf-8")

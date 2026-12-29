@@ -48,7 +48,7 @@ class Core(Base):
         self.assertIn("0/3 lines", out)
 
     def test_close_needs_every_line_and_runs_the_proof_again(self):
-        self.of("start", text="a\nb\n")
+        self.of("start", "--no-loop", text="a\nb\n")
         self.assertIn("NOT CLOSED: L1-L2", self.of("close", rc=1))
         flag = self.d / "flag"
         flag.touch()
@@ -226,7 +226,7 @@ class Core(Base):
         self.assertIn("ABANDONED", self.of("resume"))
 
     def test_line_added_during_close_blocks_it(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         (self.d / "end").touch()
         self.of("prove", "L1", self.WAIT)
         (self.d / "go").unlink()
@@ -254,7 +254,7 @@ class Core(Base):
         for name in ("log.jsonl", "ORDER.md"):  # `of start` ended between the end of request 1 and its next text
             (self.d / ".orderfield" / name).unlink()
         self.assertIn("L1 b", self.of("resume"))
-        self.of("start", text="b\n")  # the same words: no second request
+        self.of("start", "--no-loop", text="b\n")  # the same words: no second request
         self.assertFalse(self.log().exists())
         self.of("new", text="c\n")
         self.assertTrue(self.log().exists())
@@ -262,7 +262,7 @@ class Core(Base):
     def test_a_directory_with_another_name_in_done(self):
         self.of("start", text="a\n")
         self.of("close", "--abandon", "no")
-        self.of("start", text="b\n")
+        self.of("start", "--no-loop", text="b\n")
         os.rename(self.d / ".orderfield/done/1", self.d / ".orderfield/done/old")
         self.of("close", "--abandon", "no")
         self.assertIn("L1 c", self.of("start", text="c\n"))
@@ -283,7 +283,7 @@ class Core(Base):
         self.assertEqual(json.loads(self.of("resume", "--json"))["open"], [2])
 
     def test_each_part_of_a_split_line_needs_proof(self):
-        self.of("start", text="update all and if all is good push\nb\n")
+        self.of("start", "--no-loop", text="update all and if all is good push\nb\n")
         self.assertIn("[ ] L1.2 push", self.of("split", "L1", "update", "push"))
         self.of("prove", "L1.1,L2", TRUE)
         self.assertIn("NOT CLOSED: L1.2.", self.of("close", rc=1))
@@ -314,7 +314,7 @@ class Core(Base):
         self.assertIn("0/2 lines", self.of("resume"))
 
     def test_exception_keeps_the_proof_and_close_prints_it(self):
-        self.of("start", text="update all\n")
+        self.of("start", "--no-loop", text="update all\n")
         self.of("note", "--except", "L1", "ts 7: peer")
         out = self.of("close", rc=1)  # an exception is no proof
         self.assertIn("NOT CLOSED", out)
@@ -327,13 +327,13 @@ class Core(Base):
         self.assertIn("L1: node: runtime 22", out)
         self.of("note", "--except", "L1", "")
         self.assertNotIn("stays out", self.of("close"))
-        self.of("start", text="b\n")
+        self.of("start", "--no-loop", text="b\n")
         self.of("note", "--except", "L1", "x")
         self.of("note", "--except", "L1", "")
         self.assertNotIn("the exception is stored", self.of("close", rc=1))
 
     def test_a_confirmation_closes_with_a_note_but_a_requirement_does_not(self):
-        self.of("start", text="update all\n")
+        self.of("start", "--no-loop", text="update all\n")
         self.of("prove", "L1", TRUE)
         self.of("amend", text="yes, do it\n")
         self.of("note", "L3", "confirmation")
@@ -355,16 +355,16 @@ class Core(Base):
         self.assertIn("rule 80 " + "x" * 300, (self.d / ".orderfield/REQUIREMENTS.md").read_text())
 
     def test_a_new_request_after_close_starts_clean(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("prove", "L1", FALSE, rc=1)
         self.assertIn("nothing was replaced", self.of("start", text="b\n"))  # still open
         self.of("prove", "L1", TRUE)
         self.assertIn("of start", self.of("close") + self.of("resume"))
-        self.assertIn("[ ] L1 b", self.of("start", text="b\n"))
+        self.assertIn("[ ] L1 b", self.of("start", "--no-loop", text="b\n"))
         self.assertEqual((self.d / ".orderfield/done/1/ORDER.md").read_text(), "a\n")
         self.of("prove", "L1", TRUE)
         self.of("close")
-        self.of("start", text="c\n")
+        self.of("start", "--no-loop", text="c\n")
         self.assertEqual((self.d / ".orderfield/done/2/ORDER.md").read_text(), "b\n")
 
     def test_resume_prints_the_proofs_and_the_files_and_ends_with_the_next_step(self):
@@ -381,7 +381,7 @@ class Core(Base):
         self.assertTrue(out.splitlines()[-1].startswith("next "), out)
 
     def test_a_correction_after_close_keeps_the_request(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("prove", "L1", TRUE)
         self.of("close")
         self.assertIn("[x] L1", self.of("amend", text="b\n"))
@@ -548,7 +548,7 @@ for a in 1; do for b in 2; do make test; echo ok; done; done"""
         self.assertIn("[x] L2 b", out)
 
     def test_no_work_on_a_request_that_the_user_cancelled(self):
-        self.of("start", text="a\n")
+        self.of("start", "--no-loop", text="a\n")
         self.of("prove", "L1", TRUE)
         self.of("close", "--abandon", "the user said stop")
         for args in (("prove", "L1", TRUE), ("close",), ("need", "L1", "x"), ("need", "--drop", "L1", "x"), ("plan", OF), ("split", "L1", "x", "y"), ("note", "L1", "later", "--gap"), ("keep", "x"), ("run", "z", "L1", "x", "--files", "a.py", "--check", TRUE), *([("loop",)] * (os.name != "nt"))):
@@ -702,7 +702,7 @@ sys.exit("no interrupt")
         self.assertNotIn("cannot fail", self.of("prove", "L1", "echo a | grep a"))
 
     def test_a_proof_that_writes_the_evidence_of_a_note_can_close(self):
-        self.of("start", text="render\nlook at it\n")
+        self.of("start", "--no-loop", text="render\nlook at it\n")
         self.of("prove", "L1", f'"{sys.executable}" -c "import time; open(\'out.png\', \'w\').write(str(time.time_ns()))"')
         self.of("note", "L2", "it is grey", "--evidence", "out.png")
         self.assertIn("CLOSED", self.of("close"))
@@ -719,7 +719,7 @@ sys.exit("no interrupt")
 
     @unittest.skipIf(os.name == "nt", "POSIX shell")
     def test_the_loop_that_comes_while_the_proofs_run_stops_the_close(self):
-        self.of("start", text="do it\n")
+        self.of("start", "--no-loop", text="do it\n")
         self.of("prove", "L1", f'[ -f go ] || exit 0; echo "do it" | "{sys.executable}" "{OF}" start --loop; test -d .')
         (self.d / "go").touch()
         self.assertIn("NOT CLOSED: the loop is on", self.of("close", rc=1))
@@ -754,7 +754,7 @@ sys.exit("no interrupt")
         from unittest import mock
         from direct import core
         for command in ("close", "loop"):
-            self.of("start", text=f"a {command}\n")
+            self.of("start", "--no-loop", text=f"a {command}\n")
             self.of("prove", "L1", "test -d .")
             real = core.busy
 
