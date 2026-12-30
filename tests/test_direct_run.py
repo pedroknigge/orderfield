@@ -476,6 +476,17 @@ sleep 20
         self.assertIn("exit 3", out)
         self.assertTrue(self.kid_is_gone())
 
+    def test_exited_harness_group_is_cleaned_even_when_born_is_empty(self):
+        import shutil
+        real_ps = shutil.which("ps") or "/bin/ps"
+        flag = self.d / "ps_once"
+        (self.bin / "ps").write_text(f"#!/bin/sh\nif [ ! -f '{flag}' ]; then touch '{flag}'; exit 0; fi\nexec '{real_ps}' \"$@\"\n")
+        (self.bin / "ps").chmod(0o755)
+        rc, out = self.child(mode="die_pipe")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("exit 3", out)
+        self.assertTrue(self.kid_is_gone())
+
 
 if __name__ == "__main__":
     unittest.main()

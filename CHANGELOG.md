@@ -11,7 +11,8 @@ Adds pre-build requirements auditing, close disclosure for kept plan lines, cros
 - **Cross-model review guidance:** `of team --all` and `of loop --help` note that the user can pick another installed harness for `of loop --with HARNESS` or `of loop --plan --with HARNESS`.
 - **Full reopen (`of amend --changes all`):** Reopens a closed request and opens all earlier lines and requirements again from new words of the user.
 - **Clarification rule in `SKILL.md`:** Guides agents to run `of loop --plan` before work on plans and batch blocking ambiguities into one question for the user.
-- **Proof:** `tests/test_direct_loop.py`, `tests/test_direct_need.py`, `tests/test_direct_team.py`, `tests/test_site.py`, `tests/test_packaging.py`.
+- **Process-tree cleanup:** `of run` restores an exited child's process group before cleanup and signals it on POSIX so grandchildren holding stdout do not escape.
+- **Proof:** `tests/test_direct_run.py`, `tests/test_direct_loop.py`, `tests/test_direct_need.py`, `tests/test_direct_team.py`, `tests/test_site.py`, `tests/test_packaging.py`.
 
 ## 2.0.3
 

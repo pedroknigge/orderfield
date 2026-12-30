@@ -394,6 +394,8 @@ def run(o) -> None:
         if p is not None:
             if p.poll() is None:  # this launcher started it, so its number is its own
                 known[p.pid] = of.born(p.pid)
+            elif p.pid not in known and not of.alive(p.pid):  # exited, but its group can still hold children
+                known[p.pid] = c["born"]
             tree(known)
             if state in ("reported", "failed"):  # let the harness flush, then end what stays
                 try:
@@ -413,6 +415,8 @@ def run(o) -> None:
             if p.poll() is None:  # no ps
                 p.kill()
             p.wait()
+            if os.name == "posix" and not of.alive(p.pid):
+                group(p.pid, signal.SIGKILL)
         raw.close()
         if hits:
             state = "stopped"
