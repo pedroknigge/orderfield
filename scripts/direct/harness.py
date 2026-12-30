@@ -39,13 +39,27 @@ def wrote(tool: str, data) -> list[str]:
     return [str(data[k]) for k in ("file_path", "filePath", "path", "target_file", "TargetFile", "AbsolutePath") if data.get(k)][:1]
 
 
-def installed_version(exe: str) -> str:
-    """The first x.y.z in `--version`. Empty: the CLI gave no version that this check can read."""
-    try:
-        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    m = re.search(r"\b(\d+\.\d+\.\d+)\b", (r.stdout or "") + "\n" + (r.stderr or ""))
+VERSION_WAIT_S = 8  # a cold CLI can take more than 2 s; a short wait would skip the check
+
+
+def installed_version(exe: str) -> str | None:
+    """The first x.y.z in `--version`. None: `--version` did not end. Empty: no version that this check can read.
+
+    OpenCode prints `v2.7.0`. Grok prints `2.0.31` and later `1.0.122`; the first number is the CLI.
+    """
+    text = None
+    for _ in range(2):
+        try:
+            r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=VERSION_WAIT_S, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            return ""
+        text = (r.stdout or "") + "\n" + (r.stderr or "")
+        break
+    if text is None:
+        return None
+    m = re.search(r"(?<![0-9.])v?(\d+\.\d+\.\d+)(?![0-9.])", text)
     return m.group(1) if m else ""
 
 
@@ -62,13 +76,15 @@ class Harness:
         return {}
 
     def too_old(self, exe: str) -> str:
-        """Empty if this CLI can run. Else the stop message. An unread version does not stop: it is not proof of an old CLI."""
+        """Empty if this CLI can run. Else the stop message. Unreadable text does not stop: it is not proof of an old CLI."""
         if not self.min_version:
             return ""
         got = installed_version(exe)
+        name = self.binary.capitalize()
+        if got is None:
+            return f"{self.binary} did not give a version. Update {name}."
         if not got or tuple(map(int, got.split("."))) >= tuple(map(int, self.min_version.split("."))):
             return ""
-        name = "Codex" if self.binary == "codex" else self.binary
         return f"{self.binary} {got} is older than {self.min_version}. Update {name}."
 
     def argv(self, exe, o, root, text) -> list:
@@ -88,6 +104,7 @@ class Harness:
 
 class Claude(Harness):
     binary = "claude"
+    min_version = "2.1.333"
     model, effort = "sonnet", "medium"  # only if the leader is not Claude
     drop_env = ("CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SESSION_ID")
 
@@ -149,6 +166,7 @@ class Claude(Harness):
 
 class OpenCode(Harness):
     binary = "opencode"
+    min_version = "2.4.4"
     effort_needs_model = True
     text = ""
 
@@ -241,6 +259,7 @@ class Codex(Harness):
 class Grok(Harness):
     """A refused command ends the run with exit 0 and no result line, so only a result line is a report."""
     binary = "grok"
+    min_version = "2.0.6"  # headless `--output-format stream-json` starts here
     close_s = 12
     own = (".grok/sessions",)
 
@@ -282,6 +301,7 @@ class Grok(Harness):
 class Agy(Harness):
     """A refused command ends the run with SUCCESS and an empty response, so an empty response is a failure."""
     binary = "agy"
+    min_version = "1.5.22"
     own = (".gemini/antigravity-cli/brain", ".gemini/antigravity-cli/scratch")
 
     def argv(self, exe, o, root, text):

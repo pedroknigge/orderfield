@@ -4,10 +4,10 @@ The first section is the current version. Old sections do not change.
 
 ## 2.0.6
 
-Codex children use `--effort`. An older Codex stops with a message to update.
+Codex children use `--effort`. An older harness CLI stops with a message to update.
 
 - **Codex `--effort`:** `of run` passes `--effort` to `codex exec`. Codex 0.180.0 added that flag. `-c model_reasoning_effort` is gone.
-- **Minimum Codex 0.180.0:** if the installed Codex is older, `of run` and `of loop` stop before the child starts. The message names the installed version and 0.180.0, and asks the user to update Codex. If `codex --version` gives no version that the check can read, the child still starts: an unread version is not proof that the CLI is old.
+- **Minimum harness versions:** `of run` and `of loop` stop before the child starts if the CLI is older than Claude 2.1.333, Codex 0.180.0, Grok 2.0.6, agy 1.5.22, or OpenCode 2.4.4. The message names the installed version and the minimum, and asks the user to update that CLI. The check reads the first `x.y.z` in `--version`, and it accepts a leading `v` as OpenCode prints. If `--version` gives no version that the check can read, the child still starts: an unread version is not proof that the CLI is old. If `--version` does not end, `of` tries once more, then stops.
 - **Support window:** Orderfield supports a harness CLI for 30 days.
 - **Proof:** `tests/test_direct_harness.py`, `tests/test_direct_run.py`, `tests/test_direct_loop.py`, `tests/test_site.py`.
 

@@ -11,6 +11,8 @@ from tests.test_direct_core import FALSE, OF, TRUE, Base
 
 FAKE = '''#!{py}
 import json, os, sys, time
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
 text = sys.stdin.read()
 open("prompt.txt", "w").write(text)
 open("pwd.txt", "w").write(os.environ["PWD"])
@@ -190,7 +192,9 @@ class Run(Base):
     def test_the_leader_sees_what_a_child_wrote(self):
         self.assertIn("changed nothing in a.py", self.child(mode="idle")[1])
         (self.bin / "grok").write_text(f"""#!{sys.executable}
-import json, os
+import json, os, sys
+if "--version" in sys.argv:
+    print("grok 2.0.31 (deadbeef, public 1.0.122) [unified]"); raise SystemExit(0)
 open("a.py", "w").write("x")
 for path in ("a.py", "other.py", "../out.py", os.path.expanduser("~/.zshrc"), os.path.expanduser("~/.grok/config.toml"), os.path.expanduser("~/.grok/sessions/1/plan.md")):
     print(json.dumps(dict(type="tool_call", subtype="started", tool_call=dict(function=dict(name="write", arguments=json.dumps(dict(file_path=os.path.abspath(path))))))))
@@ -492,6 +496,8 @@ sleep 20
         self.of("keep", "shared decision")
         (self.bin / "claude").write_text(f"""#!{sys.executable}
 import json, os, sys
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
 open(f"prompt-{{os.environ['OF_CHILD']}}.txt", "w").write(sys.stdin.read())
 print(json.dumps({{"type": "result", "is_error": False, "result": "ok", "usage": {{}}}}), flush=True)
 """)
@@ -529,7 +535,9 @@ print(json.dumps({{"type": "result", "is_error": False, "result": "ok", "usage":
 
     def test_circuit_breaker_stops_repeated_denials_and_repeated_steps(self):
         (self.bin / "claude").write_text(f"""#!{sys.executable}
-import json, os, time
+import json, os, sys, time
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
 mode = os.environ.get("FAKE", "")
 if mode == "many_deny":
     for _ in range(10):
@@ -615,7 +623,9 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 5, "outp
         self.assertIn("Prior failed run of a:", text)
         self.assertIn("boom-42", text)
         (self.bin / "claude").write_text(f"""#!{sys.executable}
-import json, time
+import json, sys, time
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
 print(json.dumps({{"type": "rate_limit_event", "rate_limit_info": {{"status": "rejected", "resetsAt": (time.time()+120)*1000}}}}), flush=True)
 print(json.dumps({{"type": "result", "is_error": True, "result": "rate limit reached", "usage": {{}}}}), flush=True)
 """)

@@ -12,6 +12,8 @@ from tests.test_direct_core import FALSE, OF, TRUE, Base
 # The fake reviewer writes cases.json[pass] for its lines, and keeps its prompt.
 FAKE = '''#!{py}
 import json, os, re, sys, pathlib
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
 text = sys.stdin.read()
 d = re.search(r"as one file (\\S+)/case-1", text)[1]
 name = pathlib.Path(d).name
@@ -273,6 +275,8 @@ class Loop(Base):
 
 FAKE_AUDIT = '''#!{py}
 import json, sys
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
 open("prompt-plan-review", "w", encoding="utf-8").write(sys.stdin.read())
 cfg = json.load(open("audit.json", encoding="utf-8"))
 print(json.dumps(dict(type="result", is_error=cfg.get("error", False), result=cfg.get("report", ""), usage={{}})), flush=True)

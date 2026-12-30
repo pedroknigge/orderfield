@@ -77,8 +77,9 @@ class Readers(unittest.TestCase):
         self.assertNotIn("--effort", none)
         self.assertFalse(any("model_reasoning_effort" in x for x in none))
 
-    def test_codex_older_than_the_minimum_stops(self):
+    def test_an_old_harness_stops_and_version_text_parses(self):
         import tempfile
+        from direct.harness import installed_version
 
         def fake(path: Path, line: str) -> Path:
             script = path.with_suffix(".py")
@@ -91,15 +92,44 @@ class Readers(unittest.TestCase):
             path.chmod(0o755)
             return path
 
+        self.assertEqual({n: h.min_version for n, h in HARNESS.items()},
+                         {"claude": "2.1.333", "codex": "0.180.0", "grok": "2.0.6", "agy": "1.5.22", "opencode": "2.4.4"})
         with tempfile.TemporaryDirectory() as raw:
             d = Path(raw)
-            old, new, blank = fake(d / "old", "codex-cli 0.179.0"), fake(d / "new", "codex-cli 0.180.0"), fake(d / "blank", "not a version")
-            h = HARNESS["codex"]
-            self.assertEqual(h.min_version, "0.180.0")
-            self.assertEqual(h.too_old(str(old)), "codex 0.179.0 is older than 0.180.0. Update Codex.")
-            self.assertEqual(h.too_old(str(new)), "")
-            self.assertEqual(h.too_old(str(blank)), "")  # unread is not proof that the CLI is old
-            self.assertEqual(HARNESS["claude"].too_old(str(old)), "")
+            cases = (
+                ("claude", "2.1.332 (Claude Code)", "2.1.333 (Claude Code)", "claude 2.1.332 is older than 2.1.333. Update Claude."),
+                ("codex", "codex-cli 0.179.0", "codex-cli 0.180.0", "codex 0.179.0 is older than 0.180.0. Update Codex."),
+                ("grok", "grok 2.0.5 (deadbeef, public 1.0.122) [unified]", "grok 2.0.31 (deadbeef, public 1.0.122) [unified]",
+                 "grok 2.0.5 is older than 2.0.6. Update Grok."),
+                ("agy", "1.5.21", "1.6.6", "agy 1.5.21 is older than 1.5.22. Update Agy."),
+                ("opencode", "opencode v2.4.3", "opencode v2.7.0", "opencode 2.4.3 is older than 2.4.4. Update Opencode."),
+            )
+            for name, old_text, new_text, message in cases:
+                old, new, blank = fake(d / f"{name}-old", old_text), fake(d / f"{name}-new", new_text), fake(d / f"{name}-blank", "not a version")
+                h = HARNESS[name]
+                self.assertEqual(h.too_old(str(old)), message, name)
+                self.assertEqual(h.too_old(str(new)), "", name)
+                self.assertEqual(h.too_old(str(blank)), "", name)  # unread is not proof that the CLI is old
+            grok = fake(d / "grok-public", "grok 2.0.31 (deadbeef, public 1.0.122) [unified]")
+            self.assertEqual(installed_version(str(grok)), "2.0.31")
+            self.assertEqual(installed_version(str(fake(d / "oc", "opencode v2.7.0"))), "2.7.0")
+            slow = d / "slow"
+            script = slow.with_suffix(".py")
+            script.write_text("import time\ntime.sleep(2)\nprint('2.1.400')\n", encoding="utf-8")
+            if os.name == "nt":
+                exe = slow.with_suffix(".cmd")
+                exe.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+            else:
+                slow.write_text(f"#!/bin/sh\nexec '{sys.executable}' '{script}'\n", encoding="utf-8")
+                slow.chmod(0o755)
+                exe = slow
+            import direct.harness as harness
+            old_wait = harness.VERSION_WAIT_S
+            harness.VERSION_WAIT_S = 0.2
+            try:
+                self.assertEqual(HARNESS["claude"].too_old(str(exe)), "claude did not give a version. Update Claude.")
+            finally:
+                harness.VERSION_WAIT_S = old_wait
 
     def test_no_child_gets_a_bypass_flag(self):
         o = SimpleNamespace(files=["a.py"], command="true", model="m", effort="low")
