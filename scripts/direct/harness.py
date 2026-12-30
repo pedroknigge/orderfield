@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -38,16 +39,53 @@ def wrote(tool: str, data) -> list[str]:
     return [str(data[k]) for k in ("file_path", "filePath", "path", "target_file", "TargetFile", "AbsolutePath") if data.get(k)][:1]
 
 
+VERSION_WAIT_S = 8  # a cold CLI can take more than 2 s; a short wait would skip the check
+
+
+def installed_version(exe: str) -> str | None:
+    """The first x.y.z in `--version`. None: `--version` did not end. Empty: no version that this check can read.
+
+    OpenCode prints `v2.7.0`. Grok prints `2.0.31` and later `1.0.122`; the first number is the CLI.
+    """
+    text = None
+    for _ in range(2):
+        try:
+            r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=VERSION_WAIT_S, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            return ""
+        text = (r.stdout or "") + "\n" + (r.stderr or "")
+        break
+    if text is None:
+        return None
+    m = re.search(r"(?<![0-9.])v?(\d+\.\d+\.\d+)(?![0-9.])", text)
+    return m.group(1) if m else ""
+
+
 class Harness:
     binary = ""
     drop_env: tuple = ()
     close_s = 3  # time to close after SIGTERM
     model = effort = ""  # empty: the default of the user
     effort_needs_model = False
+    min_version = ""  # empty: no minimum. A later harness can set this.
     own: tuple = ()  # where its edit tool keeps plans and notes, below the home of the user
 
     def env(self, o, root) -> dict:
         return {}
+
+    def too_old(self, exe: str) -> str:
+        """Empty if this CLI can run. Else the stop message. Unreadable text does not stop: it is not proof of an old CLI."""
+        if not self.min_version:
+            return ""
+        got = installed_version(exe)
+        name = self.binary.capitalize()
+        if got is None:
+            return f"{self.binary} did not give a version. Update {name}."
+        if not got or tuple(map(int, got.split("."))) >= tuple(map(int, self.min_version.split("."))):
+            return ""
+        return f"{self.binary} {got} is older than {self.min_version}. Update {name}."
 
     def argv(self, exe, o, root, text) -> list:
         raise NotImplementedError
@@ -66,6 +104,7 @@ class Harness:
 
 class Claude(Harness):
     binary = "claude"
+    min_version = "2.1.333"
     model, effort = "sonnet", "medium"  # only if the leader is not Claude
     drop_env = ("CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SESSION_ID")
 
@@ -127,6 +166,7 @@ class Claude(Harness):
 
 class OpenCode(Harness):
     binary = "opencode"
+    min_version = "2.4.4"
     effort_needs_model = True
     text = ""
 
@@ -180,13 +220,14 @@ class OpenCode(Harness):
 class Codex(Harness):
     """The sandbox limits writes to the project. Codex reads files through the shell, so commands stay open."""
     binary = "codex"
+    min_version = "0.180.0"  # --effort on `codex exec` starts here
     text = ""
 
     def argv(self, exe, o, root, text):
         a = [exe, "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-C", str(root),
              "-s", "workspace-write", "-c", 'approval_policy="never"']
         return (a + (["-m", o.model] if o.model else [])
-                + (["-c", f"model_reasoning_effort={json.dumps(o.effort)}"] if o.effort else []) + ["-"])
+                + (["--effort", o.effort] if o.effort else []) + ["-"])
 
     def read(self, line):
         j = load(line)
@@ -218,6 +259,7 @@ class Codex(Harness):
 class Grok(Harness):
     """A refused command ends the run with exit 0 and no result line, so only a result line is a report."""
     binary = "grok"
+    min_version = "2.0.6"  # headless `--output-format stream-json` starts here
     close_s = 12
     own = (".grok/sessions",)
 
@@ -259,6 +301,7 @@ class Grok(Harness):
 class Agy(Harness):
     """A refused command ends the run with SUCCESS and an empty response, so an empty response is a failure."""
     binary = "agy"
+    min_version = "1.5.22"
     own = (".gemini/antigravity-cli/brain", ".gemini/antigravity-cli/scratch")
 
     def argv(self, exe, o, root, text):

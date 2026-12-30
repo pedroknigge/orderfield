@@ -331,6 +331,8 @@ def run(o) -> None:
     exe = shutil.which(h.binary)
     if not exe:
         raise of.Stop(f"{h.binary} is not on PATH; do the slice yourself or use --with")
+    if why := h.too_old(exe):
+        raise of.Stop(why)
     prior = "" if o.review else prior_note(f, o.name)
     c = wait_claim(f, o, ids, name, before)
     path, t0 = f.live / f"{o.name}.json", c["t0"]
