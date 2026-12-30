@@ -2,6 +2,20 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.5
+
+Adds prefix-cache fan-out, circuit breakers, fast multi-harness hooks, incremental trail indexing, loop hardening, safe Orca resolution, and usage totals.
+
+- **Prefix-cache sharing and staggered fan-out:** `of run` and `of loop` move shared request rows and decisions before per-child lines and hold matching cold siblings up to 5 seconds (`OF_PREFIX_STAGGER_S=0` disables the hold).
+- **Zero-fork hook fast-path and multi-harness hooks:** `hooks/run.sh` exits without launching Python when no `.orderfield/` exists. `of hook` adds `precompact`, `task` (exit 2), nonce-framed `start`, and Cursor payloads. `install.sh` syncs `.codex/hooks.json` and `.cursor/hooks.json` only when changed and removes only Orderfield entries on `--uninstall`.
+- **Circuit breakers and rate-limit cooldowns:** `of run` stops a child after 5 permission denials or 6 repeated identical tool calls with arguments, stops denials from resetting `--quiet-limit`, and records `.orderfield/live/.limits` on rejected rate limits so siblings pause.
+- **Safe Orca CLI and native `agy usage`:** `team.orca_bin()` honors `ORCA_CLI_COMMAND`, prefers `orca-ide` on Linux, and skips the GNOME screen reader at `/usr/bin/orca`. `team.quotas()` falls back to `agy usage` when Orca has no data.
+- **Git snapshot `--files` detection and prior-failure context:** `of run` diffs dirty Git paths across each child run (ignoring concurrent siblings) and appends bounded prior failure output to re-runs of the same child name.
+- **Incremental transcript scanning:** `trail.py` keeps a redacted byte-offset cache in `.orderfield/trail/.index.json` (0 bytes read when unchanged, cold fallback on rewrite) and surfaces the last failed command in `of resume`.
+- **Loop hardening and usage totals:** `of loop --plan` nonce-frames stored sources, checks all four audit headings before accepting `PASS`, and skips unchanged passed plans. `of loop` clusters lines by shared proved files, records `files_sha` to expire clean passes on later edits, and sums tokens, `cache_read`, and `usd` into `pass`, `plan_review`, `of resume`, `of status --json`, and `of close`.
+- **Guardrails:** Raises `scripts/validate-skill.sh` caps (`core.py`: 1650, `run.py`: 750, total: 4600) and `tests/test_packaging.py` size cap (300,000 bytes).
+- **Proof:** `tests/test_direct_run.py`, `tests/test_direct_loop.py`, `tests/test_direct_hook.py`, `tests/test_direct_harness.py`, `tests/test_direct_team.py`, `tests/test_direct_need.py`, `tests/test_packaging.py`, `tests/test_site.py`.
+
 ## 2.0.4
 
 Adds pre-build requirements auditing, close disclosure for kept plan lines, cross-model review guidance, and full reopen via `of amend --changes all`.

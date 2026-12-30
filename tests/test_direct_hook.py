@@ -202,6 +202,76 @@ class Hook(Base):
                 "files": ["src"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": state, **extra}))
             self.assertEqual(self.pre_hook("Edit", "src/a.py"), "", state)
 
+    def test_start_is_nonce_framed_and_precompact_keeps_decisions(self):
+        self.assertEqual(self.hook("precompact"), "")
+        self.as_session("start", "--no-loop", text="alpha\nbeta\n")
+        self.as_session("keep", "scale is 1:50")
+        started = self.hook("start")
+        self.assertIn("<<<ORDERFIELD-DATA-", started)
+        self.assertIn("<<<END-ORDERFIELD-DATA-", started)
+        self.assertIn("L1 alpha", started)
+        pc = self.hook("precompact")
+        self.assertIn("<<<ORDERFIELD-DATA-", pc)
+        self.assertIn("L1 alpha", pc)
+        self.assertIn("scale is 1:50", pc)
+        self.assertEqual(self.hook("precompact", OF_CHILD="x"), "")
+
+    def test_task_hook_blocks_until_proved_or_gapped(self):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        self.as_session("start", "--no-loop", text="alpha\n")
+        r = subprocess.run([sys.executable, OF, "hook", "task"], cwd=self.d, text=True, capture_output=True,
+                           env=clean, input=json.dumps({"cwd": str(self.d), "session_id": "s1"}))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("L1 have no proof", r.stderr)
+        r_other = subprocess.run([sys.executable, OF, "hook", "task"], cwd=self.d, text=True, capture_output=True,
+                                 env=clean, input=json.dumps({"cwd": str(self.d), "session_id": "other"}))
+        self.assertEqual(r_other.returncode, 0)
+        self.as_session("prove", "L1", TRUE)
+        r_unclosed = subprocess.run([sys.executable, OF, "hook", "task"], cwd=self.d, text=True, capture_output=True,
+                                    env=clean, input=json.dumps({"cwd": str(self.d), "session_id": "s1"}))
+        self.assertEqual(r_unclosed.returncode, 2)
+        self.assertIn("of close", r_unclosed.stderr)
+        self.as_session("close")
+        r_done = subprocess.run([sys.executable, OF, "hook", "task"], cwd=self.d, text=True, capture_output=True,
+                                env=clean, input=json.dumps({"cwd": str(self.d), "session_id": "s1"}))
+        self.assertEqual(r_done.returncode, 0)
+
+    def test_cursor_payload_fields_work_in_start_and_pre(self):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        self.as_session("start", "--no-loop", text="cursor task\n")
+        r_start = subprocess.run([sys.executable, OF, "hook", "start"], cwd=self.d.parent, text=True, capture_output=True,
+                                 env=clean, input=json.dumps({"workspace_roots": [str(self.d)], "conversation_id": "s1"}))
+        self.assertEqual(r_start.returncode, 0)
+        self.assertIn("cursor task", r_start.stdout)
+        r_pre = subprocess.run([sys.executable, OF, "hook", "pre"], cwd=self.d.parent, text=True, capture_output=True,
+                               env=clean, input=json.dumps({"workspace_roots": [str(self.d)], "file_path": ".orderfield/ORDER.md"}))
+        self.assertEqual(json.loads(r_pre.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    @unittest.skipIf(os.name == "nt", "run.sh needs a POSIX shell")
+    def test_run_sh_skips_python_without_field_and_invokes_with_field(self):
+        run_sh = os.path.join(os.path.dirname(os.path.dirname(OF)), "hooks", "run.sh")
+        fake_bin = self.d / "fakebin"
+        fake_bin.mkdir()
+        marker = self.d / "py-called"
+        (fake_bin / "python3").write_text(f"#!/bin/sh\ntouch '{marker}'\nexec '{sys.executable}' \"$@\"\n")
+        (fake_bin / "python3").chmod(0o755)
+        env = {"PATH": f"{fake_bin}:/usr/bin:/bin", "HOME": str(self.d)}
+        r0 = subprocess.run(["sh", run_sh, "start"], cwd=self.d, env=env, input="{}", capture_output=True, text=True)
+        self.assertEqual((r0.returncode, r0.stdout), (0, ""))
+        self.assertFalse(marker.exists())
+        self.as_session("start", "--no-loop", text="fast hook\n")
+        r1 = subprocess.run(["sh", run_sh, "start"], cwd=self.d, env=env,
+                            input=json.dumps({"cwd": str(self.d), "session_id": "s1"}), capture_output=True, text=True)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertTrue(marker.exists())
+        self.assertIn("fast hook", r1.stdout)
+        marker.unlink()
+        r2 = subprocess.run([sh_cmd := "sh", "-c", f'unset PWD; exec {sh_cmd} "$1" start', "_", run_sh], cwd=self.d, env=env,
+                            input=json.dumps({"cwd": str(self.d), "session_id": "s1"}), capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertTrue(marker.exists())
+        self.assertIn("fast hook", r2.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

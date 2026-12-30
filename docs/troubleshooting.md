@@ -47,6 +47,9 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `PERMISSION DENIED` | The child tried a tool or a file that it does not have. Its report says if this matters |
 | `WROTE OUTSIDE ITS FILES` | Look at that file. Another child can have the same one |
 | `HUNG` | 15 minutes with no output and no processor time. Change this with `--quiet-limit S`; 0 never stops the child |
+| `Stopped: permission denied 5 times` | The child hit five permission denials. Adjust `--files` or do the step yourself |
+| `Stopped: repeated ... times with no progress` | The child repeated one tool call six times. Read `.orderfield/live/NAME.out` and change the task |
+| `hit a rate limit until` | A sibling hit a rate limit on that harness. Wait for reset, or run `of team` and ask the user |
 | `did not finish, so L5 has no proof` | The check passes, but the child stopped before its report. Read its files, then `of prove` |
 | `still runs` at `of close` | A child works, or its launcher died and the child did not. Wait, or `of stop NAME` |
 | `lost` | The launcher died. `of stop NAME` ends the child, and then start it again |

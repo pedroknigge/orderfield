@@ -2,7 +2,7 @@
 
 > Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
 
-Version: 2.0.4. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
+Version: 2.0.5. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
 
 ## When to use it
 
@@ -17,8 +17,8 @@ Do not use it for a change of one or two files, or for work that one session can
 A person decides to install. The installer adds the skill for each supported agent in the home directory.
 
 ```
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.4/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.4/SHA256SUMS
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.5/install.sh
+curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.5/SHA256SUMS
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c - \
   && bash install.sh --global --from-release
 of --version
@@ -45,7 +45,7 @@ of --version
 ## Limits
 
 - It is a cooperative contract, not a sandbox or a security boundary.
-- It does not measure tokens or cost.
+- It sums tokens, cache reads, and cost that a harness reports. It has no pricing table of its own.
 - It does not prove that code is correct. It proves that the selected commands pass at close.
 
 ## Docs
