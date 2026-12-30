@@ -265,6 +265,12 @@ class Hook(Base):
         self.assertEqual(r1.returncode, 0, r1.stderr)
         self.assertTrue(marker.exists())
         self.assertIn("fast hook", r1.stdout)
+        marker.unlink()
+        r2 = subprocess.run([sh_cmd := "sh", "-c", f'unset PWD; exec {sh_cmd} "$1" start', "_", run_sh], cwd=self.d, env=env,
+                            input=json.dumps({"cwd": str(self.d), "session_id": "s1"}), capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertTrue(marker.exists())
+        self.assertIn("fast hook", r2.stdout)
 
 
 if __name__ == "__main__":

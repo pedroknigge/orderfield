@@ -518,6 +518,9 @@ tmpl = json.loads(tmpl_text)
 if "version" in tmpl and "version" not in data:
     data["version"] = tmpl["version"]
 for ev, entries in tmpl.get("hooks", {}).items():
+    if ev in cleaned and not isinstance(cleaned[ev], list):
+        print(f"warn: skip {target} ({ev} is not a list)", file=sys.stderr)
+        sys.exit(0)
     cleaned.setdefault(ev, []).extend(entries)
 data["hooks"] = cleaned
 if old_data == data:

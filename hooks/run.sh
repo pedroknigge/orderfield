@@ -6,6 +6,7 @@ case "${0:-}" in
   *) script_dir=. ;;
 esac
 dir=${PWD:-}
+[ -z "$dir" ] && dir=$(pwd 2>/dev/null || true)
 while :; do
   case "$dir" in
     ?*/) dir=${dir%/} ;;

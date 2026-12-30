@@ -912,7 +912,7 @@ def usage_line(u: dict[str, float | int]) -> str:
         return ""
     parts = []
     if tin := u.get("tok_in"):
-        pct = f" ({round(100 * u['cache_read'] / tin)}% cached)" if u.get("cache_read") else ""
+        pct = f" ({min(100, round(100 * u['cache_read'] / tin))}% cached)" if u.get("cache_read") else ""
         parts.append(f"{tin / 1000:.1f}k in{pct}" if tin >= 1000 else f"{tin} in{pct}")
     if tout := u.get("tok_out"):
         parts.append(f"{tout / 1000:.1f}k out" if tout >= 1000 else f"{tout} out")

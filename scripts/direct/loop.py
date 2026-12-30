@@ -182,16 +182,18 @@ def plan_verdict(report: str, ok: bool) -> str:
     hits = VERDICT.findall(report)
     if not hits or hits[-1].upper() != "PASS":
         return "REVISE"
-    parts = re.split(r"(?mi)^\s*\*{0,2}(MISSING|WRONG|AMBIGUOUS|UNVERIFIABLE|VERDICT)\*{0,2}\s*:\s*\*{0,2}", report)
-    found: dict[str, str] = {}
+    parts = re.split(r"(?mi)^\s*(?:#{1,6}\s*)?\*{0,2}(MISSING|WRONG|AMBIGUOUS|UNVERIFIABLE|VERDICT)\*{0,2}\s*:\s*\*{0,2}", report)
+    found: dict[str, list[str]] = {}
     for idx in range(1, len(parts) - 1, 2):
-        found[parts[idx].upper()] = parts[idx + 1]
+        found.setdefault(parts[idx].upper(), []).append(parts[idx + 1])
     for key in HEADINGS:
-        if key not in found:
+        vals = found.get(key)
+        if not vals:
             return "REVISE"
-        cleaned = re.sub(r"[\s`*.\-–—]+", " ", found[key]).strip().casefold()
-        if cleaned != "none":
-            return "REVISE"
+        for val in vals:
+            cleaned = re.sub(r"[\s`*.\-–—]+", " ", val).strip().casefold()
+            if cleaned != "none":
+                return "REVISE"
     return "PASS"
 
 

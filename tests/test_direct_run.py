@@ -575,6 +575,32 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 5, "outp
         self.assertIn("WROTE OUTSIDE ITS FILES: sneaky.py", out)
         self.assertNotIn("FILES: peer.py", out)
 
+    def test_git_snapshot_works_inside_git_subdirectory(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=self.d, check=True)
+        sub = self.d / "sub"
+        sub.mkdir()
+        (sub / "a.py").write_text("base\n")
+        subprocess.run(["git", "add", "sub/a.py"], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.d, check=True)
+        self.of("start", "--no-loop", text="build a\n", cwd=sub)
+        (self.bin / "codex").write_text(f"""#!{sys.executable}
+import json, pathlib
+pathlib.Path("a.py").write_text("ok\\n")
+pathlib.Path("sneaky.py").write_text("bad\\n")
+print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "done"}}}}), flush=True)
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 5, "output_tokens": 2}}}}), flush=True)
+""")
+        (self.bin / "codex").chmod(0o755)
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith("ORCA")}, PATH=f"{self.bin}:/usr/bin:/bin", OF_HARNESS="codex")
+        r = subprocess.run([sys.executable, OF, "run", "a", "L1", "do it", "--files", "a.py", "--check", TRUE, "--with", "codex"],
+                           cwd=sub, env=env, capture_output=True, text=True, timeout=90)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("WROTE OUTSIDE ITS FILES: sneaky.py", r.stdout)
+        self.assertNotIn("FILES: a.py", r.stdout)
+        self.assertNotIn("changed nothing in a.py", r.stdout)
+
     def test_rerun_receives_prior_failure_context_and_rate_limit_blocks_next(self):
         rc, out = self.child(check=f'"{sys.executable}" -c "print(\'boom-42\'); raise SystemExit(1)"')
         self.assertEqual(rc, 1, out)

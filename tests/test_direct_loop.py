@@ -407,6 +407,9 @@ class PlanAudit(Base):
         self.of("keep", "new constraint")
         self.audit()
         self.assertTrue((self.d / "prompt-plan-review").exists())
+        from direct import loop
+        self.assertEqual(loop.plan_verdict("## MISSING:\nnone\n## WRONG:\nnone\n## AMBIGUOUS:\nnone\n## UNVERIFIABLE:\nnone\nVERDICT: PASS\n", True), "PASS")
+        self.assertEqual(loop.plan_verdict("MISSING:\n- real issue\nWRONG:\nnone\nAMBIGUOUS:\nnone\nUNVERIFIABLE:\nnone\nMISSING:\nnone\nVERDICT: PASS\n", True), "REVISE")
 
     def test_groups_cluster_shared_files_invalidation_and_usage_aggregation(self):
         from direct import core, loop

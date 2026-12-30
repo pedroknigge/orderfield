@@ -138,21 +138,30 @@ def stagger(f: of.Field, o, name: str, c: dict, hits: list) -> None:
 def snapshot(root: Path) -> dict[str, tuple[str, str]] | None:
     """Map dirty and untracked git paths to (status, sha256), or None outside a git repo."""
     try:
+        g = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True, text=True, timeout=10)
+        if g.returncode != 0 or not g.stdout.strip():
+            return None
         r = subprocess.run(["git", "status", "--porcelain", "-z", "-uall"], cwd=root, capture_output=True, timeout=10)
         if r.returncode != 0:
             return None
     except (OSError, subprocess.TimeoutExpired):
         return None
+    git_root = Path(os.path.realpath(g.stdout.strip()))
+    base = Path(os.path.realpath(root))
     out: dict[str, tuple[str, str]] = {}
     entries = iter(r.stdout.decode("utf-8", "replace").split("\0"))
     for entry in entries:
         if len(entry) < 4:
             continue
-        code, rel = entry[:2], entry[3:]
+        code, raw_rel = entry[:2], entry[3:]
         if "R" in code or "C" in code:
             next(entries, None)
+        if raw_rel.startswith(of.OWN):
+            continue
+        full = Path(os.path.realpath(git_root / raw_rel))
+        rel = Path(os.path.relpath(full, base)).as_posix()
         if not rel.startswith(of.OWN):
-            out[rel] = (code, of.sha(root / rel))
+            out[rel] = (code, of.sha(git_root / raw_rel))
     return out
 
 
