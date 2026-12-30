@@ -32,20 +32,27 @@ BUSY_S = 30  # a silent child is at work if it used 5% of one processor in this 
 GRACE_S = 1
 DRAIN_S = 0.5  # after process exit, let the reader thread drain buffered output
 STOP_S = 30  # for the launcher to end its child
+STAGGER_S = 5.0  # hold matching siblings briefly so the first warms the prompt cache
+DENY_LIMIT = 5
+REPEAT_LIMIT = 6
 HOST_ENV = ("ORCA_PANE", "ORCA_AGENT", "ORCA_TAB")  # a child must not change the state of the leader's pane
+LIMIT_TEXT = re.compile(r"usage limit|rate limit|quota exceeded", re.I)
 
 
-def prompt(f: of.Field, o, ids: list[int]) -> str:
-    rules = "\n".join(f"{'>>' if i in ids else '  '} {'- ' if i >= of.PART else ''}{s}" for i, s, _ in f.rows())
+def prompt(f: of.Field, o, ids: list[int], prior: str = "") -> str:
+    all_rows = "\n".join(f"   {'- ' if i >= of.PART else ''}{s}" for i, s, _ in f.rows())
+    mine = "\n".join(f">> {'- ' if i >= of.PART else ''}{s}" for i, s, _ in f.rows() if i in ids)
     head = ("The user's request follows. Lines with >> are yours. The other lines are context: "
             "obey the general rules in them, and do not do their work.")
+    tail = f"\n\nPrior failed run of {o.name}:\n{prior}" if prior else ""
     return (
-        f"{o.task}\n\n{head} The request wins over any other document. A later line wins over an earlier one.\n\n{rules}\n\n"
-        + facts(f) + f"Write only: {', '.join(o.files)}. Other agents can work in this directory at the same time.\n"
-        "Read and write files with your file tools; a new directory needs no command. "
-        f"The shell runs only this command, unchanged: {o.command}\n"
+        f"{head} The request wins over any other document. A later line wins over an earlier one.\n\n{all_rows}\n\n"
+        + facts(f)
+        + "Read and write files with your file tools; a new directory needs no command. "
         "The request above is complete; do not read .orderfield/. Nobody can answer questions. Compare each of your lines with the code before you finish. "
-        "Your final message is your report, in at most 10 lines: what is done, what is not done, decisions."
+        "Your final message is your report, in at most 10 lines: what is done, what is not done, decisions.\n\n"
+        f"Your lines:\n{mine}\n\nTask: {o.task}\nWrite only: {', '.join(o.files)}. Other agents can work in this directory at the same time.\n"
+        f"The shell runs only this command, unchanged: {o.command}{tail}"
     )
 
 
@@ -55,32 +62,98 @@ def facts(f: of.Field) -> str:
 
 
 def review(f: of.Field, o, ids: list[int]) -> str:
-    rules = "\n".join(f"{'>>' if i in ids else '  '} {of.label(i)} {s}" for i, s, _ in f.rows())
+    all_rows = "\n".join(f"   {of.label(i)} {s}" for i, s, _ in f.rows())
+    mine = "\n".join(f">> {of.label(i)} {s}" for i, s, _ in f.rows() if i in ids)
     known = "\n".join(f"- {of.label(i)}: {e['rule']}" for i, e in f.cases()) or "- none"
     lost = "\n".join(f"- {e['rule']}: {e['why']}" for e in f.events() if e["k"] == "reject")
     d = o.files[0]
     return (
         "You did not write this project. Find where it does NOT do what the user asked. Try to break it.\n\n"
-        f"The user's request follows. Your lines have >>. A later line wins over an earlier one.\n\n{rules}\n\n"
+        f"The user's request follows. Your lines have >>. A later line wins over an earlier one.\n\n{all_rows}\n\n"
         "Other reviewers have the other lines. Read only the code that your lines need. For each of your lines, take each rule and think of the inputs, states and limits that a "
         "first implementation gets wrong. Take the words of the request literally. General rules also apply to the code of your lines.\n\n"
-        f"Write each test as one file {d}/case-1.sh, {d}/case-2.sh, … with this start:\n"
+        "Start each case file with:\n"
         "# LINE: L5\n# RULE: words copied exactly from that line\n# WHY: input, wanted result, actual result\n"
         "Then shell commands. They run from the project root with sh, and can use a here-document for the language of the project. "
         "Exit 0: the project obeys the rule. Exit 1: it does not. A case is complete in its file, needs no network, ends in 30 s, "
         "and writes only in a temporary directory outside the project.\n"
         "Write one case for a line, with many inputs. Add a second case only for a defect with a different cause. "
         "Write all the files in one step, and then run them.\n"
-        f"The shell runs only this command, unchanged: {o.command}\nIt runs all your cases and prints each result.\n\n"
         "A case must fail because of the project, not because of the case: a syntax error or a wrong import is your error. "
         "Test only what the request says. Style, taste, and rules that are not in the request do not count. "
         "Each of your lines needs one case or more, also if the project obeys it. If no test is possible for a line, "
         "put this in your report: L5: not testable: why.\n"
         f"These defects are known and have a case. Look for others:\n{known}\n"
         + (f"These readings of the request were rejected:\n{lost}\n" if lost else "")
-        + f"Write only in {d}. Do not change the project and do not read .orderfield/. Nobody can answer questions. "
-        "Your final message is your report, in at most 10 lines."
+        + "Do not change the project and do not read .orderfield/. Nobody can answer questions. "
+        "Your final message is your report, in at most 10 lines.\n\n"
+        f"Your lines:\n{mine}\n\n"
+        f"Write each test as one file {d}/case-1.sh, {d}/case-2.sh, …\n"
+        f"Write only in {d}.\n"
+        f"The shell runs only this command, unchanged: {o.command}\nIt runs all your cases and prints each result."
     )
+
+
+def prior_note(f: of.Field, name: str) -> str:
+    """Bounded summary of the previous failed run with the same child name."""
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        old = json.loads((f.live / f"{name}.json").read_text(encoding="utf-8"))
+        if old.get("state") in ("running", "lost") or old.get("state") == "reported" and not old.get("check_out"):
+            return ""
+        parts = [f"state: {old.get('state', 'failed')}"]
+        if old.get("last"):
+            parts.append(f"last: {old['last']}")
+        if old.get("check_out"):
+            parts.append(f"check output:\n{old['check_out']}")
+        elif old.get("report"):
+            parts.append(f"report:\n{old['report']}")
+        return "\n".join(parts)[:600]
+    return ""
+
+
+def stagger(f: of.Field, o, name: str, c: dict, hits: list) -> None:
+    """Wait briefly for an older cold sibling with the same harness, model, and effort to warm the prompt cache."""
+    raw = os.environ.get("OF_PREFIX_STAGGER_S", "")
+    try:
+        wait_s = max(0.0, float(raw)) if raw != "" else STAGGER_S
+    except ValueError:
+        wait_s = STAGGER_S
+    if not wait_s:
+        return
+    me = (c["t0"], c["name"])
+    while not hits:
+        now = time.time()
+        older = [
+            x for fld in of.Field.all(f.root / of.DIR) for x in fld.children()
+            if x["state"] == "running" and not (fld.n == f.n and x["name"] == o.name)
+            and x.get("harness") == name and (x.get("model") or "") == (o.model or "")
+            and (x.get("effort") or "") == (o.effort or "") and not x.get("warm")
+            and (x["t0"], x["name"]) < me and now - x["t0"] < wait_s
+        ]
+        if not older:
+            return
+        time.sleep(0.1)
+
+
+def snapshot(root: Path) -> dict[str, tuple[str, str]] | None:
+    """Map dirty and untracked git paths to (status, sha256), or None outside a git repo."""
+    try:
+        r = subprocess.run(["git", "status", "--porcelain", "-z", "-uall"], cwd=root, capture_output=True, timeout=10)
+        if r.returncode != 0:
+            return None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out: dict[str, tuple[str, str]] = {}
+    entries = iter(r.stdout.decode("utf-8", "replace").split("\0"))
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+        code, rel = entry[:2], entry[3:]
+        if "R" in code or "C" in code:
+            next(entries, None)
+        if not rel.startswith(of.OWN):
+            out[rel] = (code, of.sha(root / rel))
+    return out
 
 
 def simple(f: of.Field, o) -> str:
@@ -189,7 +262,8 @@ def claim(f: of.Field, o, ids: list[int], name: str, places: int, before: tuple)
         if sum(c["state"] == "running" for x in of.Field.all(f.root / of.DIR) for c in x.children()) >= places:
             return None
         now = time.time()
-        c = dict(name=o.name, state="running", harness=name, lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()),
+        c = dict(name=o.name, state="running", harness=name, model=o.model or "", effort=o.effort or "", warm=False,
+                 lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()),
                  review=o.review, pid=0, born="", t0=now, seen=now, last="starting", denied=0)
         save(f.live / f"{o.name}.json", c)
     return c
@@ -241,13 +315,14 @@ def run(o) -> None:
     model, effort = team.current(name) if name == detect() else ("", "")
     if not o.model:  # an effort belongs to its model
         o.model, o.effort = model or h.model, o.effort or (effort if model else h.effort)
-    if why := team.refuse(name, o.model, bool(o.harness)):
+    if why := team.refuse(name, o.model, bool(o.harness), f.live):
         raise of.Stop(why)
     if o.effort and h.effort_needs_model and not o.model:
         raise of.Stop(f"{name} uses --effort only with --model")
     exe = shutil.which(h.binary)
     if not exe:
         raise of.Stop(f"{h.binary} is not on PATH; do the slice yourself or use --with")
+    prior = "" if o.review else prior_note(f, o.name)
     c = wait_claim(f, o, ids, name, before)
     path, t0 = f.live / f"{o.name}.json", c["t0"]
 
@@ -255,10 +330,12 @@ def run(o) -> None:
         print(f"[{time.time() - t0:4.0f}s] {o.name}: {text}", flush=True)
 
     state, report, cost, p, silent = "failed", "", {}, None, False
+    outside: set[str] = set()
     had = [x for x in o.files if (f.root / x).exists()]
     top = os.path.realpath(f.root)
     raw = open(f.live / f"{o.name}.out", "w", encoding="utf-8")
     known: dict[int, str] = {}
+    before_snap = None
     signals = [getattr(signal, s) for s in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, s)]
     signals = [s for s in signals if signal.getsignal(s) != signal.SIG_IGN]  # nohup and & keep their meaning
 
@@ -281,7 +358,11 @@ def run(o) -> None:
             from direct import loop
             text = loop.plan_prompt(f)
         else:
-            text = review(f, o, ids) if o.review else prompt(f, o, ids)
+            text = review(f, o, ids) if o.review else prompt(f, o, ids, prior)
+        stagger(f, o, name, c, hits)
+        if hits:
+            raise KeyboardInterrupt
+        before_snap = snapshot(f.root)
         env = {k: v for k, v in os.environ.items() if k not in h.drop_env and not k.startswith(HOST_ENV)}
         env.update(h.env(o, f.root), OF_CHILD=o.name, PWD=str(f.root))  # not a link to it: a permission rule has the real path
         argv = h.argv(exe, o, f.root, text)
@@ -311,7 +392,8 @@ def run(o) -> None:
         threading.Thread(target=feed, daemon=True).start()
         shown = saved = told = tick = busy = time.time()
         exited = 0.0
-        used, cpu, outside = 0.0, {}, set()
+        used, cpu = 0.0, {}
+        same_step, same_count, snap_touched = "", 0, False
         limit = o.quiet_limit or math.inf
         while True:
             try:
@@ -338,14 +420,28 @@ def run(o) -> None:
                 raw.write(line)
                 raw.flush()
                 ev = h.read(line)
-                if not ev.get("idle") and '"keep_alive"' not in line[:200]:
+                if not ev.get("idle") and not ev.get("denied") and '"keep_alive"' not in line[:200]:
                     c["seen"] = now
+                    if not c.get("warm"):
+                        c["warm"] = True
+                        saved = 0
+                if ev.get("limit") and ev["limit"].get("status") == "rejected":
+                    team.note_limit(f.live, name, ev["limit"].get("resets_at") or 0.0, "rate limit rejected")
                 if ev.get("step") and now - saved >= 0.5:  # a tool can end before the next look
                     tree(known)
-                if ev.get("step") and ev["step"] != c["last"]:
-                    c["last"], shown = ev["step"], now
-                    say(ev["step"])
-                    saved = 0
+                if ev.get("step"):
+                    if ev["step"] != c["last"]:
+                        c["last"], shown = ev["step"], now
+                        say(ev["step"])
+                        saved = 0
+                    if ev["step"] == same_step and " " in same_step:
+                        same_count += 1
+                    else:
+                        same_step, same_count = ev["step"], 1
+                    if same_count >= REPEAT_LIMIT:
+                        state, report = "failed", f"Stopped: repeated {same_step} {same_count} times with no progress."
+                        say(report)
+                        break
                 for x in ev.get("wrote") or ():
                     full = os.path.realpath(f.root / x)
                     rel = os.path.relpath(full, top)
@@ -356,6 +452,10 @@ def run(o) -> None:
                     c["denied"] += 1
                     say(f"PERMISSION DENIED: {ev['denied']}")
                     shown = now
+                    if c["denied"] >= DENY_LIMIT:
+                        state, report = "failed", f"Stopped: permission denied {c['denied']} times (last: {ev['denied']})."
+                        say(report)
+                        break
                 cost.update(ev.get("cost") or {})
                 if "report" in ev:
                     report, state = ev["report"], "failed" if ev.get("error") else "reported"
@@ -384,6 +484,8 @@ def run(o) -> None:
                 break
         if state == "failed" and not report:
             report, silent = h.tail(f.live / f"{o.name}.out"), True
+        if state == "failed" and LIMIT_TEXT.search(report):
+            team.note_limit(f.live, name, 0.0, report[:120])
     except KeyboardInterrupt:
         state = "stopped"
     except BaseException:
@@ -420,7 +522,25 @@ def run(o) -> None:
         raw.close()
         if hits:
             state = "stopped"
+        if state != "stopped" and before_snap is not None and (after_snap := snapshot(f.root)) is not None:
+            end_t = time.time()
+            changed = {x for x in before_snap.keys() | after_snap.keys() if before_snap.get(x) != after_snap.get(x)}
+            peers = [b for fld in of.Field.all(f.root / of.DIR) for x in fld.children()
+                     if not (fld.n == f.n and x["name"] == o.name) and x["t0"] <= end_t and x.get("t1", float("inf")) >= t0
+                     for b in x.get("files") or ()]
+            for rel in sorted(changed):
+                if rel.startswith(of.OWN):
+                    continue
+                real_rel = os.path.relpath(os.path.realpath(f.root / rel), top)
+                if any(of.overlap(rel, y) or of.overlap(real_rel, os.path.relpath(os.path.realpath(f.root / y), top)) for y in o.files):
+                    snap_touched = True
+                elif not any(of.overlap(rel, y) or of.overlap(real_rel, os.path.relpath(os.path.realpath(f.root / y), top)) for y in peers):
+                    if real_rel not in outside:
+                        outside.add(real_rel)
+                        say(f"WROTE OUTSIDE ITS FILES: {real_rel}")
         final = dict(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], report=report[:6000], **cost)
+        if outside:
+            final["outside"] = sorted(outside)
         check = state != "stopped" and not o.review
         # During the check the child still has its lines and its files, and `of stop` can end it.
         c.update({"last": f"check: {o.check}"[:200], "seen": time.time()} if check else final)
@@ -449,6 +569,8 @@ def run(o) -> None:
         save(path, c)
         say("stopped during its check")
         raise SystemExit(130)
+    if not ok and out.strip():
+        final["check_out"] = out[-600:]
     late = []
     if state == "reported" or not ok:  # a check that passes before the work proves nothing
         late = f.record(before, ids, cmd=o.check, ok=ok, **of.made(loans), by=o.name, files=o.files, harness=name, child=state, s=round(final["t1"] - t0, 1), **cost)
@@ -465,7 +587,7 @@ def run(o) -> None:
     say(f"{state.upper()}; check {'PASSED' if ok else 'FAILED'} for {of.spans(ids)}"
         + (f"; {c['denied']} denied" if c["denied"] else "") + (f"; wrote outside its files: {', '.join(sorted(outside))}" if outside else "")
         + f"   {of.status_line(f)}")
-    if state == "reported" and all((f.root / x).exists() for x in had) and not touched(f.root, o.files, t0):
+    if state == "reported" and all((f.root / x).exists() for x in had) and not snap_touched and not touched(f.root, o.files, t0):
         print(f"{o.name} changed nothing in {', '.join(o.files)}. If the check was good before the work, it proves nothing")
     if ok and state != "reported":
         print(f"The check passes, but {o.name} did not finish, so {of.spans(ids)} has no proof. Read its files, then: of prove {of.spans(ids)} {shlex.quote(o.check)}")

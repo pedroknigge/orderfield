@@ -6,6 +6,7 @@ copy in .orderfield/trail/. It costs no tokens until an agent reads it.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -97,6 +98,11 @@ def fresh(path: Path, since: float) -> bool:
     return False
 
 
+INDEX = ".index.json"
+HEAD_BYTES = 4096
+FAIL_OUT = re.compile(r"traceback|error|failed|exit [1-9]|assert|exception|not found|denied", re.I)
+
+
 def cwd(path: Path) -> str | None:
     """The directory where the session started."""
     with contextlib.suppress(OSError):
@@ -107,18 +113,25 @@ def cwd(path: Path) -> str | None:
     return None
 
 
-def claude(path: Path):
-    for j in rows(path):
+def _cached_cwd(path: Path, idx: dict) -> str | None:
+    entry = idx.get(str(path))
+    if isinstance(entry, dict) and "cwd" in entry:
+        with contextlib.suppress(OSError):
+            st = path.stat()
+            if (not st.st_ino or entry.get("ino") == st.st_ino) and entry.get("size") == st.st_size and entry.get("mtime_ns") == st.st_mtime_ns:
+                return entry["cwd"]
+    return cwd(path)
+
+
+def _extract_row(name: str, j: dict, fallback_t: float):
+    if name == "claude":
         if j.get("type") in ("user", "assistant") and not j.get("isMeta") and not j.get("isSidechain"):
             for x in blocks((j.get("message") or {}).get("content"), "say" if j["type"] == "assistant" else "user"):
                 yield when(j.get("timestamp")), *x
-
-
-def codex(path: Path):
-    for j in rows(path):
+    elif name == "codex":
         p, t = j.get("payload") or {}, when(j.get("timestamp"))
         if j.get("type") != "response_item":
-            continue
+            return
         if p.get("type") == "message" and p.get("role") in ("user", "assistant"):
             for x in blocks(p.get("content"), "say" if p["role"] == "assistant" else "user"):
                 yield t, *x
@@ -128,28 +141,21 @@ def codex(path: Path):
             yield t, *x
         elif str(p.get("type")).endswith("_call_output"):
             yield t, "out", short(p.get("output"))
-
-
-def grok(path: Path):
-    t = path.stat().st_mtime  # the lines have no time
-    for j in rows(path / "chat_history.jsonl"):
+    elif name == "grok":
         kind = j.get("type")
         if kind == "user" and not j.get("synthetic_reason"):
             for k, s in blocks(j.get("content"), "user"):
-                yield t, k, s
+                yield fallback_t, k, s
         elif kind == "reasoning":
-            yield t, "think", "\n".join(s.get("text", "") for s in j.get("summary") or [])
+            yield fallback_t, "think", "\n".join(s.get("text", "") for s in j.get("summary") or [])
         elif kind == "tool_result":
-            yield t, "out", short(j.get("content"))
+            yield fallback_t, "out", short(j.get("content"))
         elif kind == "assistant":
-            yield t, "say", j.get("content") or ""
+            yield fallback_t, "say", j.get("content") or ""
             for c in j.get("tool_calls") or []:
                 if x := tool(c.get("name", ""), c.get("arguments")):
-                    yield t, *x
-
-
-def agy(path: Path):
-    for j in rows(path):
+                    yield fallback_t, *x
+    elif name == "agy":
         t = when(j.get("created_at"))
         if j.get("source") == "USER_EXPLICIT":
             yield t, "user", j.get("content") or ""
@@ -162,6 +168,94 @@ def agy(path: Path):
             for c in j.get("tool_calls") or []:
                 if x := tool(c.get("name", ""), c.get("args") or c.get("arguments")):
                     yield t, *x
+
+
+def _norm_item(k: str, s: str) -> tuple[str, str] | None:
+    s = s.encode("utf-8", "replace").decode()
+    if not s or not s.strip():
+        return None
+    s = clean(s) if k == "user" else s.strip()
+    if not s or (k == "user" and MACHINE.match(s)):
+        return None
+    return k, cut(k, s)
+
+
+def _load_index(f: of.Field) -> dict:
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        data = json.loads((f.home / "trail" / INDEX).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    return {}
+
+
+def _save_index(f: of.Field, idx: dict) -> None:
+    if not idx or not f.home.exists():
+        return
+    with contextlib.suppress(OSError):
+        d = f.home / "trail"
+        d.mkdir(exist_ok=True)
+        path = d / INDEX
+        tmp = d / f".index.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with open(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps(idx, ensure_ascii=False, separators=(",", ":")))
+        os.replace(tmp, path)
+
+
+def _read_jsonl(name: str, path: Path, idx: dict) -> tuple[list[tuple[float, str, str]], bool]:
+    target = path / "chat_history.jsonl" if name == "grok" else path
+    fallback_t = path.stat().st_mtime if name == "grok" else 0.0
+    st = target.stat()
+    key = str(target)
+    entry = idx.get(key)
+    same = isinstance(entry, dict) and (not st.st_ino or entry.get("ino") == st.st_ino) and isinstance(entry.get("items"), list)
+    if same and entry.get("size") == st.st_size and entry.get("mtime_ns") == st.st_mtime_ns:
+        return [(float(t), k, s) for t, k, s in entry["items"]], False
+    offset = int(entry.get("offset") or 0) if same else 0
+    items: list[list] = [[float(t), k, s] for t, k, s in entry["items"]] if offset else []
+    first_cwd = entry.get("cwd") if offset else None
+    head_sha = entry.get("head") if offset else ""
+    with open(target, "rb") as fh:
+        if offset:
+            head_len = min(HEAD_BYTES, offset)
+            if st.st_size < offset or hashlib.sha256(fh.read(head_len)).hexdigest() != head_sha:
+                offset, items, first_cwd, head_sha = 0, [], None, ""
+        fh.seek(offset)
+        chunk = fh.read(max(0, st.st_size - offset))
+        last_nl = chunk.rfind(b"\n")
+        complete = chunk[:last_nl + 1] if last_nl >= 0 else b""
+        tail = chunk[last_nl + 1:] if last_nl >= 0 else chunk
+        for raw in complete.split(b"\n"):
+            if not raw.strip():
+                continue
+            with contextlib.suppress(ValueError):
+                j = json.loads(raw.decode("utf-8", errors="replace"))
+                if not isinstance(j, dict):
+                    continue
+                if first_cwd is None:
+                    p = j.get("payload")
+                    first_cwd = j.get("cwd") or (p.get("cwd") if isinstance(p, dict) else None)
+                for t, k, s in _extract_row(name, j, fallback_t):
+                    if norm := _norm_item(k, s):
+                        items.append([t, norm[0], norm[1]])
+        new_offset = offset + len(complete)
+        if new_offset and (not head_sha or offset < HEAD_BYTES):
+            fh.seek(0)
+            head_sha = hashlib.sha256(fh.read(min(HEAD_BYTES, new_offset))).hexdigest()
+    provisional: list[tuple[float, str, str]] = []
+    if tail.strip():
+        with contextlib.suppress(ValueError):
+            j = json.loads(tail.decode("utf-8", errors="replace"))
+            if isinstance(j, dict):
+                for t, k, s in _extract_row(name, j, fallback_t):
+                    if norm := _norm_item(k, s):
+                        provisional.append((float(t), norm[0], norm[1]))
+    # Hold size/mtime back when an unterminated tail exists so the next scan retries it.
+    saved_size = new_offset if tail.strip() else st.st_size
+    saved_mtime = 0 if tail.strip() else st.st_mtime_ns
+    idx[key] = {"ino": st.st_ino, "size": saved_size, "mtime_ns": saved_mtime,
+                "offset": new_offset, "head": head_sha, "cwd": first_cwd, "items": items}
+    return [(float(t), k, s) for t, k, s in items] + provisional, True
 
 
 def opencode(db: Path, sid: str):
@@ -179,8 +273,8 @@ def opencode(db: Path, sid: str):
                 yield when(t), "think" if kind == "reasoning" else "say", text or ""
 
 
-def found(f: of.Field, since: float, only):
-    """(harness, session id, reader, started in the root of the field and not above it).
+def found(f: of.Field, since: float, only, idx: dict | None = None):
+    """(harness, session id, source, started in the root of the field and not above it).
 
     By id for the sessions that used `of`, and by directory for all others.
     """
@@ -197,25 +291,26 @@ def found(f: of.Field, since: float, only):
     dirs = [d for d in (root, *root.parents) if d != home and d not in home.parents]  # a session can start above the field
     new = lambda p: fresh(p, since)  # noqa: E731
     slug = lambda d: re.sub(r"[^A-Za-z0-9]", "-", str(d))  # noqa: E731
+    idx = idx if idx is not None else {}
     for b in bases["claude"]:
         slugs = {slug(d) for d in dirs}
         for p in b.glob("projects/*/*.jsonl"):  # my-app and my_app have the same directory of records
-            if only("claude", p.stem) and (p.stem in ids or (p.parent.name in slugs and new(p) and cwd(p) in (None, *map(str, dirs)))):
-                yield "claude", p.stem, (claude, p), p.parent.name == slug(root) and cwd(p) in (None, str(root))
+            if only("claude", p.stem) and (p.stem in ids or (p.parent.name in slugs and new(p) and _cached_cwd(p, idx) in (None, *map(str, dirs)))):
+                yield "claude", p.stem, (p,), p.parent.name == slug(root) and _cached_cwd(p, idx) in (None, str(root))
     for b in bases["codex"]:
         for p in b.glob("sessions/*/*/*/*.jsonl"):
-            if only("codex", p.stem[-36:]) and new(p) and (any(p.stem.endswith(i) for i in ids) or cwd(p) in map(str, dirs)):
-                yield "codex", p.stem[-36:], (codex, p), cwd(p) == str(root)
+            if only("codex", p.stem[-36:]) and new(p) and (any(p.stem.endswith(i) for i in ids) or _cached_cwd(p, idx) in map(str, dirs)):
+                yield "codex", p.stem[-36:], (p,), _cached_cwd(p, idx) == str(root)
     for d in dirs:
         for p in (home / ".grok/sessions" / quote(str(d), safe="")).glob("*/chat_history.jsonl"):
             if only("grok", p.parent.name) and new(p):
-                yield "grok", p.parent.name, (grok, p.parent), d == root
+                yield "grok", p.parent.name, (p.parent,), d == root
     past = home / ".gemini/antigravity-cli"
     if (past / "history.jsonl").exists() and new(past / "history.jsonl"):
         for i, d in {j.get("conversationId"): j.get("workspace") for j in rows(past / "history.jsonl") if j.get("workspace") in map(str, dirs)}.items():
             p = past / f"brain/{i}/.system_generated/logs/transcript.jsonl"
             if i and only("agy", i) and new(p):
-                yield "agy", i, (agy, p), d == str(root)
+                yield "agy", i, (p,), d == str(root)
     db = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / "opencode/opencode.db"
     if db.exists():
         with contextlib.suppress(sqlite3.Error), contextlib.closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2)) as c:
@@ -238,21 +333,27 @@ def sessions(f: of.Field, since: float | None = None, only=lambda name, sid: Tru
     events = f.events()
     if since is None:
         since = (events[0]["t"] if events else time.time()) - BEFORE
-    ids, out = {e.get("sid") for e in events}, []
+    ids, out, idx, dirty = {e.get("sid") for e in events}, [], _load_index(f), False
     named = re.compile(re.escape(str(f.root)) + r"(?![\w-]|\.\w)")  # not /work/app-old for /work/app
-    for name, sid, (reader, *args), at_root in found(f, since, only):
+    for name, sid, source, at_root in found(f, since, only, idx):
         with contextlib.suppress(OSError, sqlite3.Error, ValueError, TypeError, AttributeError, KeyError):
-            # half of a surrogate pair, which a cut of the harness can leave, cannot go to a file
-            items = [(t, k, s.encode("utf-8", "replace").decode()) for t, k, s in reader(*args) if t >= since and s and s.strip()]
-            items = [(t, k, clean(s) if k == "user" else s.strip()) for t, k, s in items]
-            items = sorted((x for x in items if x[2] and not (x[1] == "user" and MACHINE.match(x[2]))), key=lambda x: x[0])
+            if name == "opencode":
+                reader, *args = source
+                items = [(t, norm[0], norm[1]) for t, k, s in reader(*args) if t >= since and (norm := _norm_item(k, s))]
+            else:
+                all_items, changed = _read_jsonl(name, source[0], idx)
+                dirty = dirty or changed
+                items = [x for x in all_items if x[0] >= since]
+            items.sort(key=lambda x: x[0])
             text = "\n".join(s if k != "out" else f"{s[:300]}\n{s[-300:]}" for _, k, s in items)
             if not items or any(c in text[:20000] for c in CHILD) or (sid not in ids and not at_root and not named.search(text)):
                 continue
             out.append({"h": name, "sid": sid, "t0": items[0][0], "t1": items[-1][0], "items": items})
+    if dirty:
+        _save_index(f, idx)
     out = sorted(out, key=lambda s: s["t1"])[-KEEP:]
     for s in out:
-        s["items"] = [(t, k, cut(k, x)) for t, k, x in s["items"] if k in kinds]
+        s["items"] = [(t, k, x) for t, k, x in s["items"] if k in kinds]
     return out
 
 
@@ -302,6 +403,19 @@ def ago(t: float) -> str:
     return f"{n}s" if n < 120 else f"{n // 60} min" if n < 7200 else f"{n // 3600} h" if n < 172800 else f"{n // 86400} days"
 
 
+def _last_failure(items: list[tuple[float, str, str]]) -> tuple[str, str] | None:
+    for i in range(len(items) - 1, -1, -1):
+        if items[i][1] != "run":
+            continue
+        cmd = items[i][2]
+        for _, rk, res in items[i + 1:]:
+            if rk in ("run", "user"):
+                break
+            if rk == "out" and FAIL_OUT.search(res):
+                return cmd, res
+    return None
+
+
 def tell(f: of.Field) -> None:
     """For the agent that continues: who worked here, what the user said, what was concluded, which files changed."""
     me = of.session()[1]
@@ -324,6 +438,8 @@ def tell(f: of.Field) -> None:
         for k, count, size in (("say", 1, 700), ("think", 2, 500)) if last else ():
             for x in [x for _, kind, x in s["items"] if kind == k][-count:]:
                 print(f"  {NAME[k].lower()}: {' '.join(x.split())[-size:]}")
+        if last and (fail := _last_failure(s["items"])):
+            print(f"  last failed command: {' '.join(fail[0].split())[:140]} -> {' '.join(fail[1].split())[-250:]}")
         for _, k, x in s["items"]:
             for p in x.split("\n") if k == "file" else ():
                 p = p.replace(str(f.root) + "/", "")

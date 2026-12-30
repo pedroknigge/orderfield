@@ -14,7 +14,6 @@ import itertools
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -895,9 +894,37 @@ def status_line(f: Field) -> str:
     return text + "".join(f" | {c['name']} {int(time.time() - c['t0'])}s {c['last'][:32]}" for c in run)
 
 
+def usage(f: Field) -> dict[str, float | int]:
+    """Sum recorded token and cost metrics across proofs, loop passes, and plan audits."""
+    out: dict[str, float | int] = {}
+    for e in f.events():
+        if e["k"] not in ("proof", "pass", "plan_review"):
+            continue
+        for k in ("usd", "tok_in", "tok_out", "cache_read"):
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+                out[k] = round(out.get(k, 0) + v, 6) if k == "usd" else int(out.get(k, 0) + v)
+    return out
+
+
+def usage_line(u: dict[str, float | int]) -> str:
+    if not u:
+        return ""
+    parts = []
+    if tin := u.get("tok_in"):
+        pct = f" ({round(100 * u['cache_read'] / tin)}% cached)" if u.get("cache_read") else ""
+        parts.append(f"{tin / 1000:.1f}k in{pct}" if tin >= 1000 else f"{tin} in{pct}")
+    if tout := u.get("tok_out"):
+        parts.append(f"{tout / 1000:.1f}k out" if tout >= 1000 else f"{tout} out")
+    if usd := u.get("usd"):
+        parts.append(f"${usd:.2f}")
+    return "usage  " + ", ".join(parts) if parts else ""
+
+
 def tell_host(f: Field) -> None:
     """Orca shows the status line on the workspace card. This costs no tokens and never delays."""
-    if os.environ.get("ORCA_WORKTREE_ID") and "OF_CHILD" not in os.environ and shutil.which("orca"):
+    from direct import team
+    if os.environ.get("ORCA_WORKTREE_ID") and "OF_CHILD" not in os.environ and team.orca_bin():
         subprocess.Popen([sys.executable, ENTRY, "hook", "orca"], cwd=f.root, start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -963,6 +990,8 @@ def show(f: Field, more=lambda f: None) -> None:
     on, dirty, passes = loop.status(f)
     if on:
         print(f"loop   {passes} passes; no clean pass yet: {spans(dirty) or 'none'}")
+    if ul := usage_line(usage(f)):
+        print(ul)
     if facts := f.facts():
         print("decisions and findings:")
         print("\n".join(f"- {e['text']}" + (f"  [from: {e['from']}]" if e["from"] else "") for e in facts))
@@ -1246,7 +1275,7 @@ def resume(o) -> None:
         return print(json.dumps({"root": str(f.root), "closed": bool(end), "abandoned": (end or {}).get("why"), "lines": [
             {"id": i, "name": label(i), "text": s, "state": code[i], "changed_by": changed.get(base(i)), "stays_out": left.get(i, []),
              "proof": now.get(i, {}).get("cmd"), "evidence": list(now.get(i, {}).get("seen", {}))} for i, s in f.lines().items()],
-            "open": [i for i, v in code.items() if v not in ("ok", "note") and not end], "children": f.children()}, ensure_ascii=False))
+            "open": [i for i, v in code.items() if v not in ("ok", "note") and not end], "children": f.children(), "usage": usage(f)}, ensure_ascii=False))
     show(f, found if o.verb == "resume" else changes)
 
 
@@ -1421,6 +1450,8 @@ def close(o) -> None:
     if left:
         print("Tell the user what stays out of the request, and why:")
         print("\n".join(f"  {spans(v)}: {k}" for k, v in left.items()))
+    if ul := usage_line(usage(f)):
+        print(ul)
 
 
 def watch(o) -> None:

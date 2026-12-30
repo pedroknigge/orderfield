@@ -42,7 +42,7 @@ class Install(unittest.TestCase):
         self.assertEqual({p.split("/")[0] for p in got}, {"SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "of", "scripts", "hooks", ".claude-plugin"})
         self.assertEqual({p for p in got if p.startswith("scripts/")},
                          {"scripts/of.py", *(f"scripts/direct/{p.name}" for p in (ROOT / "scripts/direct").glob("*.py"))})
-        self.assertLess(sum((self.skill / p).stat().st_size for p in got), 250_000)
+        self.assertLess(sum((self.skill / p).stat().st_size for p in got), 300_000)
         self.assertEqual((self.home / ".agents/skills/of/SKILL.md").read_bytes(), (ROOT / "of/SKILL.md").read_bytes())
         out = subprocess.run([self.home / ".local/bin/of", "--version"], capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), VERSION, out.stderr)
@@ -149,14 +149,41 @@ class Install(unittest.TestCase):
         self.assertTrue(self.skill.is_dir())
         self.assertIn("refusing unsigned mutable ref", self.sh("--global", "--from-release", rc=2, ORDERFIELD_REF="main", **env))
 
+    def test_codex_and_cursor_hooks_sync_idempotently_and_preserve_user_hooks(self):
+        for d in (".codex", ".cursor"):
+            (self.home / d).mkdir()
+        codex_hooks = self.home / ".codex/hooks.json"
+        cursor_hooks = self.home / ".cursor/hooks.json"
+        codex_hooks.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo user"}]}]}}))
+        cursor_hooks.write_text(json.dumps({"version": 1, "hooks": {"stop": [{"command": "echo user-cursor"}]}}))
+        self.sh("--global")
+        c1 = json.loads(codex_hooks.read_text())
+        u1 = json.loads(cursor_hooks.read_text())
+        self.assertTrue(any("echo user" in str(x) for x in c1["hooks"]["Stop"]))
+        self.assertTrue(any("/orderfield/hooks/run.sh" in str(x) for x in c1["hooks"]["PreToolUse"]))
+        self.assertTrue(any("echo user-cursor" in str(x) for x in u1["hooks"]["stop"]))
+        self.assertTrue(any("/orderfield/hooks/run.sh" in str(x) for x in u1["hooks"]["preToolUse"]))
+        mt_c, mt_u = codex_hooks.stat().st_mtime_ns, cursor_hooks.stat().st_mtime_ns
+        self.sh("--global")
+        self.assertEqual((codex_hooks.stat().st_mtime_ns, cursor_hooks.stat().st_mtime_ns), (mt_c, mt_u))
+        self.sh("--global", "--uninstall")
+        c2 = json.loads(codex_hooks.read_text())
+        u2 = json.loads(cursor_hooks.read_text())
+        self.assertNotIn("/orderfield/hooks/run.sh", json.dumps(c2))
+        self.assertIn("echo user", json.dumps(c2))
+        self.assertNotIn("/orderfield/hooks/run.sh", json.dumps(u2))
+        self.assertIn("echo user-cursor", json.dumps(u2))
+
 
 class Files(unittest.TestCase):
     def test_the_hooks_call_verbs_that_exist(self):
         for event in json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"].values():
             for h in event[0]["hooks"]:
-                args = h["command"].split("of.py\" ")[1].split()
-                r = subprocess.run(["python3", ROOT / "scripts/of.py", *args], input="{}", capture_output=True, text=True, cwd=tempfile.gettempdir())
+                args = h["command"].split("run.sh\" ")[1].split()
+                r = subprocess.run(["python3", ROOT / "scripts/of.py", "hook", *args], input="{}", capture_output=True, text=True, cwd=tempfile.gettempdir())
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                r_sh = subprocess.run(["sh", ROOT / "hooks/run.sh", *args], input="{}", capture_output=True, text=True, cwd=tempfile.gettempdir())
+                self.assertEqual((r_sh.returncode, r_sh.stdout, r_sh.stderr), (0, "", ""))
 
     def test_each_action_of_the_ci_is_in_the_list(self):
         import re

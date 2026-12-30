@@ -12,6 +12,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -67,10 +68,96 @@ def current(name: str) -> tuple[str, str]:
     return "", ""
 
 
+def orca_bin() -> str:
+    """Resolve Orca CLI without invoking the GNOME screen reader at /usr/bin/orca."""
+    if cmd := os.environ.get("ORCA_CLI_COMMAND", "").strip():
+        return shutil.which(cmd) or (cmd if os.path.isfile(cmd) else "")
+    if os.environ.get("ORCA_WORKTREE_ID"):
+        return shutil.which("orca") or shutil.which("orca-ide") or ""
+    if sys.platform.startswith("linux"):
+        if ide := shutil.which("orca-ide"):
+            return ide
+        exe = shutil.which("orca")
+        if not exe:
+            return ""
+        real = os.path.realpath(exe)
+        if real in ("/usr/bin/orca", "/bin/orca"):
+            return ""
+        with contextlib.suppress(OSError):
+            head = Path(real).read_bytes()[:512].lower()
+            if b"from orca" in head or b"gnome" in head:
+                return ""
+        return exe
+    return shutil.which("orca") or ""
+
+
+def _agy_quota() -> tuple[float, float] | None:
+    """Read native Antigravity quota via `agy usage` when Orca is absent."""
+    exe = shutil.which("agy")
+    if not exe:
+        return None
+    with contextlib.suppress(OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+        r = subprocess.run([exe, "usage"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+        if r.returncode != 0 or not r.stdout.strip():
+            return None
+        now = time.time()
+        rows: list[tuple[float, float]] = []
+        with contextlib.suppress(ValueError):
+            def walk(obj) -> None:
+                if isinstance(obj, dict):
+                    if isinstance(obj.get("usedPercent"), (int, float)):
+                        raw = obj.get("resetsAt") or obj.get("resets_at") or 0
+                        reset = (float(raw) / 1000 if raw > 1e11 else float(raw)) if isinstance(raw, (int, float)) else 0.0
+                        if not reset or reset > now:
+                            rows.append((float(obj["usedPercent"]), reset))
+                    for v in obj.values():
+                        walk(v)
+                elif isinstance(obj, list):
+                    for v in obj:
+                        walk(v)
+            walk(json.loads(r.stdout))
+        if rows:
+            return max(rows)
+        pcts = [float(m[1]) if m[2].lower() == "used" else 100.0 - float(m[1])
+                for m in re.finditer(r"(\d+(?:\.\d+)?)%\s*(used|left)", r.stdout, re.I)]
+        if pcts:
+            return (max(0.0, min(100.0, max(pcts))), 0.0)
+    return None
+
+
+def _read_limits(live: Path) -> dict[str, dict]:
+    path = live / ".limits"
+    now = time.time()
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if isinstance(v, dict) and float(v.get("until") or 0) > now}
+    return {}
+
+
+def note_limit(live: Path, name: str, resets_at: float = 0.0, why: str = "") -> None:
+    """Record a rate-limit cooldown so sibling children pause before hammering the same harness."""
+    now = time.time()
+    until = resets_at if resets_at > now else now + 60.0
+    with contextlib.suppress(OSError):
+        live.mkdir(parents=True, exist_ok=True)
+        data = _read_limits(live)
+        data[name] = {"until": until, "why": why[:160]}
+        tmp = live / f".limits.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, live / ".limits")
+
+
+def cooldown(live: Path, name: str) -> tuple[float, str] | None:
+    """Return active (until, reason) cooldown for `name`, or None."""
+    entry = _read_limits(live).get(name)
+    return (float(entry["until"]), str(entry.get("why") or "")) if entry else None
+
+
 def quotas() -> dict[str, tuple[float, float]]:
-    """{harness: (percent used, time of reset)} for the window with the least left. Orca measures it; no Orca, no data."""
+    """{harness: (percent used, time of reset)} for the window with the least left. Orca measures it; agy has a native fallback."""
     out = {}
-    if exe := shutil.which("orca"):
+    if exe := orca_bin():
         with contextlib.suppress(OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
             r = subprocess.run([exe, "account", "list", "--json"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
             data = json.loads(r.stdout)
@@ -82,6 +169,8 @@ def quotas() -> dict[str, tuple[float, float]]:
                     rows = [(used, reset) for used, reset in rows if not reset or reset > time.time()]
                     if rows:
                         out[name] = max(rows)
+    if "agy" not in out and (agy_q := _agy_quota()):
+        out["agy"] = agy_q
     return out
 
 
@@ -149,8 +238,11 @@ def kill(p: subprocess.Popen) -> None:
         os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
 
 
-def refuse(name: str, model: str, chosen: bool) -> str:
+def refuse(name: str, model: str, chosen: bool, live: Path | None = None) -> str:
     """Why a child must not start on this harness, or nothing. `chosen`: the user selected the harness."""
+    if live and (hit := cooldown(live, name)):
+        when = time.strftime("%H:%M", time.localtime(hit[0]))
+        return f"{name} hit a rate limit until {when}. `of team` prints the other harnesses."
     q = quota(name, model)
     if q and q[0] >= 100:
         return f"{name} has no quota ({left(q)}). `of team` prints the other harnesses for the user"

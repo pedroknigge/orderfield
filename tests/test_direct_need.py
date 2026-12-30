@@ -762,6 +762,35 @@ class Sessions(Base):
         self.assertIn("NOT CLOSED: L1.1-L1.2,L2,L4", self.of("close", rc=1))
         self.of("amend", "--changes", "all,L1", text="bad\n", rc=2)
 
+    def test_trail_incremental_index_redacts_handles_append_and_truncation_and_shows_last_failure(self):
+        root = (self.d / "w").resolve()
+        self.go("s1", "start", "--no-loop", text="fix tests\n")
+        p = self.claude("inc1", root, "first line")
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))
+        secret = "sk-ant-api03-" + "aB3xY9zQ7w" * 5
+        cmd_ev = {"type": "assistant", "timestamp": stamp, "cwd": str(root), "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "pytest tests/auth.py"}}]}}
+        res_ev = {"type": "user", "timestamp": stamp, "cwd": str(root), "message": {"content": [
+            {"type": "tool_result", "content": f"AssertionError: bad status KEY={secret}"}]}}
+        with open(p, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(cmd_ev) + "\n" + json.dumps(res_ev) + "\n")
+        out1 = self.go("s2", "resume")
+        self.assertIn("last failed command: pytest tests/auth.py -> AssertionError: bad status", out1)
+        idx_path = root / ".orderfield/trail/.index.json"
+        self.assertTrue(idx_path.is_file())
+        self.assertNotIn("Y9zQ7w", idx_path.read_text(encoding="utf-8"))
+        offset1 = json.loads(idx_path.read_text(encoding="utf-8"))[str(p)]["offset"]
+        self.assertEqual(offset1, p.stat().st_size)
+        with open(p, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "assistant", "timestamp": stamp, "cwd": str(root), "message": {"content": [{"type": "text", "text": "appended finding"}]}}) + "\n")
+        out2 = self.go("s2", "resume")
+        self.assertIn("appended finding", out2)
+        self.assertGreater(json.loads(idx_path.read_text(encoding="utf-8"))[str(p)]["offset"], offset1)
+        # Replace/truncate the transcript and ensure cold rescan recovers.
+        p.write_text(json.dumps({"type": "assistant", "timestamp": stamp, "cwd": str(root), "message": {"content": [{"type": "text", "text": "fresh after rewrite"}]}}) + "\n", encoding="utf-8")
+        out3 = self.go("s2", "resume")
+        self.assertIn("fresh after rewrite", out3)
+
 
 if __name__ == "__main__":
     unittest.main()
