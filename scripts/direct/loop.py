@@ -6,6 +6,7 @@ opens until the case passes. A line with a pass and no defect leaves the loop. T
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -18,6 +19,9 @@ WORK = ".orderfield-loop"  # in the project, because a child cannot write in .or
 GROUP = 600  # characters of the request for one reviewer
 CASE_S = int(os.environ.get("OF_CASE_S") or 60)
 STALL = 3  # passes with defects that do not get fewer
+SOURCE_FILE = 12_000
+SOURCE_ALL = 24_000
+VERDICT = re.compile(r"(?mi)^\s*\*{0,2}VERDICT\*{0,2}\s*:\s*\*{0,2}(PASS|REVISE)\*{0,2}\b")
 RUNNER = '''cd "$(dirname "$0")/../.." || exit 2
 for c in {d}/case-*.sh; do
   [ -f "$c" ] || {{ echo "no case yet"; exit 0; }}
@@ -103,14 +107,130 @@ def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
     return (hit, " ".join(head["RULE"].split()), head.get("WHY", "")) if hit else None
 
 
+@contextlib.contextmanager
+def _loop_lock(f: of.Field):
+    if os.name != "posix":
+        yield
+        return
+    import fcntl
+    with open(f.home / "loop.lock", "a") as lock:  # the system releases it when this process ends
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise of.Stop("a loop runs here now. Wait for it")
+        yield
+
+
+def plan_prompt(f: of.Field) -> str:
+    """Build the read-only pre-build audit prompt comparing stored requirements to ORDER.md and sources."""
+    order = "\n".join(f"L{n} {s}" for n, s in enumerate(f.text().split("\n"), 1) if s.strip())
+    rows = f.rows()
+    reqs = "\n".join(f"{'  ' if i >= of.PART else ''}{of.label(i)} {s}" for i, s, _ in rows)
+    if not any(i >= of.PART for i, _, _ in rows):
+        reqs += "\n(no requirements extracted below any line yet)"
+    facts = "\n".join(f"- {e['text']}" + (f"  [from: {e['from']}]" if e.get("from") else "") for e in f.facts()) or "- none"
+    kept_only = "\n".join(f"- {name} lines {of.ranges(lines)}: {why}" for name, lines, why in f.plan_kept()) or "- none"
+    plan_notes = []
+    for e, left, moved in f.plans():
+        if left:
+            plan_notes.append(f"- {e['name']}: unread lines {of.ranges(left)}")
+        if moved:
+            plan_notes.append(f"- {e['path']}: changed on disk after storage")
+    sources_dir = f.home / "sources"
+    used, blocks = 0, []
+    for p in sorted(x for x in sources_dir.iterdir() if x.is_file()) if sources_dir.is_dir() else ():
+        rel = p.relative_to(f.root).as_posix()
+        numbered = "\n".join(f"{n}: {line}" for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1))
+        room = min(SOURCE_FILE, max(0, SOURCE_ALL - used))
+        body = numbered[:room]
+        used += len(body)
+        if len(numbered) > room:
+            body += f"\n[truncated; full file is at {rel}]"
+        blocks.append(f"### {rel}\n{body}")
+    sources = "\n\n".join(blocks) or "(no stored source files)"
+    return (
+        "You did not write these requirements. Audit them before any code is written.\n"
+        "Compare the stored requirements and decisions against ORDER.md and the stored sources.\n\n"
+        f"## ORDER.md\n{order}\n\n"
+        f"## Stored requirements\n{reqs}\n\n"
+        f"## Decisions (of keep)\n{facts}\n\n"
+        f"## Plan lines kept with no requirement\n{kept_only}\n\n"
+        f"## Unread or changed plans\n{chr(10).join(plan_notes) or '- none'}\n\n"
+        f"## Stored sources\n{sources}\n\n"
+        "Report concrete findings only. Write `none` under any section that has no finding.\n"
+        "Check whether any plan line kept with no requirement actually demands work.\n"
+        "Do not invent style preferences or extra scope.\n"
+        "Use these exact headings and end with VERDICT: PASS (only if all four are none) or VERDICT: REVISE:\n\n"
+        "MISSING:\n"
+        "WRONG:\n"
+        "AMBIGUOUS:\n"
+        "UNVERIFIABLE:\n"
+        "VERDICT: PASS | REVISE\n\n"
+        "Keep the report under 60 lines. Do not edit files, run shell commands, or read .orderfield/log.jsonl or .orderfield/trail/.\n"
+        "If a source above was truncated, you may read the rest of that file with your read tool. Nobody can answer questions."
+    )
+
+
+def plan_pass(f: of.Field, o) -> None:
+    if f.closed():
+        raise of.Stop("this request is closed")
+    if left := of.busy(f):
+        raise of.Stop(f"{', '.join(left)} still runs. Wait, or: of stop {left[0]}", 1)
+    place = WORK + (f"-{f.n}" if f.n > 1 else "")
+    work = f.root / place
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    (work / ".gitignore").write_text("*\n", encoding="utf-8")
+    d = f"{place}/plan"
+    (f.root / d).mkdir()
+    extra = [x for k in ("harness", "model", "effort") if (v := getattr(o, k)) for x in ({"harness": "--with"}.get(k, f"--{k}"), v)]
+    ids = list(f.lines())
+    before = f.mark()
+    print(f"plan audit: 1 reviewer for {of.spans(ids)}", flush=True)
+    p = subprocess.Popen([sys.executable, of.ENTRY, "run", "plan-review", of.spans(ids), "plan", "--review",
+                          "--files", d, "--check", f"test -d {d}", *extra], cwd=f.root, stdin=subprocess.DEVNULL)
+    try:
+        code = p.wait()
+    except KeyboardInterrupt:
+        p.terminate()
+        p.wait()
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if code == 130:
+        raise SystemExit(130)
+    if code == 2:
+        raise of.Stop("no reviewer started", 2)
+    kid = next((c for c in f.children() if c["name"] == "plan-review"), {})
+    report = (kid.get("report") or "").strip()
+    hits = VERDICT.findall(report)
+    verdict = hits[-1].upper() if code == 0 and kid.get("state") == "reported" and hits else "REVISE"
+    with f.lock():
+        if not f.ended(before):
+            # Omit "ok" so Field.end() treats this advisory audit neutrally.
+            f.add("plan_review", verdict=verdict.lower(), harness=kid.get("harness", ""), report=report[:4000])
+    if report:
+        print(report)
+    if verdict == "PASS":
+        print("\nPLAN AUDIT: PASS. next: build and prove each line, then: of loop")
+        return
+    print("\nPLAN AUDIT: REVISE. Fix requirements with of need or of keep. Ask the user AMBIGUOUS items in one message, store with of amend, then run: of loop --plan")
+    raise SystemExit(1)
+
+
 def loop(o) -> None:
     f = of.Field.find().sound()
+    if o.plan and (o.off is not None or o.reject):
+        raise of.Stop("use --plan by itself, with optional --with, --model or --effort")
     if o.off is not None:
         if not o.off.strip():
             raise of.Stop("only the user can stop the loop: of loop --off 'the words of the user'")
         with f.lock():
             f.add("loop", loop=False, why=" ".join(o.off.split()))
         return of.show(f)
+    if o.plan:
+        with _loop_lock(f):
+            return plan_pass(f, o)
     if os.name != "posix":
         raise of.Stop("the loop needs a POSIX shell")
     if o.reject:
@@ -121,12 +241,7 @@ def loop(o) -> None:
         with f.lock():
             f.add("reject", case=case, rule=rule, why=why)
         return of.show(f)
-    import fcntl
-    with open(f.home / "loop.lock", "a") as lock:  # the system releases it when this process ends
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise of.Stop("a loop runs here now. Wait for it")
+    with _loop_lock(f):
         begin(f, o)
 
 
@@ -258,6 +373,7 @@ def finish(f: of.Field) -> None:
 
 
 RULES = """rules of the loop:
+- Before work on a plan or a long list of requirements: of loop --plan. A fresh reviewer audits stored requirements against ORDER.md and sources.
 - Run it in the background, as a swarm. New reviewers that do not know your work try to break each line that has proof.
 - A defect is a case: a command that fails now, with the words of the request that it breaks.
 - Find the cause of each defect and repair it, also in the other places where it can occur. Add a test to the project.
@@ -266,12 +382,14 @@ RULES = """rules of the loop:
   If it prints NO PROGRESS, ask the user.
 - If a case reads the request wrong: of loop --reject c3 'why'. The user sees this at the end.
 - If the user stops the loop: of loop --off 'the words of the user'
+- For a second model on review or plan audit, run of team --all, ask the user, then pass --with HARNESS.
 - Do a step that nobody can undo (push, release, send) only after LOOP CLEAN.
 - At the end, tell the user the passes and the defects. Propose at most three improvements with a number that you measured; do not do them."""
 
 
 def register(verb) -> None:
     a = verb("loop", loop, "one pass: new reviewers try to break each line that has no clean pass yet", RULES)
+    a.add_argument("--plan", action="store_true", help="audit stored requirements against ORDER.md and sources before work")
     a.add_argument("--reject", nargs="+", metavar=("CASE", "WHY"), help="a case that reads the request wrong; close prints it")
     a.add_argument("--off", metavar="WHY", help="only if the user stops the loop: close needs no clean pass; close prints it")
     a.add_argument("--with", dest="harness", metavar="HARNESS", help="only if the user selected it")

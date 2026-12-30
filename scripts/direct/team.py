@@ -182,6 +182,8 @@ def team(o) -> None:
         print(f"  {n:<9} {left(known.get(n)):<28} --with {n} --model {' | '.join(list_) or '(its default)'}")
     print("Without --model, a harness uses its default. Use the answer for all children of this request.\n"
           "Another harness uses a different account of the user. If the user does not answer, start no child: do the work yourself.")
+    if others:
+        print("For an independent review, the user can pick another harness: of loop --with HARNESS, or of loop --plan --with HARNESS.")
 
 
 def register(verb) -> None:

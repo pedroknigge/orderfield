@@ -137,6 +137,20 @@ class Team(Base):
         for name, key in (("grok", "GROK_AGENT"), ("agy", "ANTIGRAVITY_AGENT"), ("opencode", "OPENCODE"), ("claude", "CLAUDECODE")):
             self.assertIn(f"here      {name} ", self.call("team", OF_HARNESS="", **{key: "1"})[1])
 
+    def test_team_all_mentions_cross_model_review_when_another_harness_exists(self):
+        rc, out = self.call("team", "--all")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("of loop --with HARNESS", out)
+        other = self.bin / "codex"
+        other.write_text("#!/bin/sh\nexit 1\n")
+        other.chmod(0o755)
+        rc, out = self.call("team", "--all")
+        self.assertEqual(rc, 0)
+        self.assertIn("of loop --with HARNESS", out)
+        self.assertIn("of loop --plan --with HARNESS", out)
+        self.quota(claude=20, codex=20)
+        self.assertIn("do not ask the user", self.call("team")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

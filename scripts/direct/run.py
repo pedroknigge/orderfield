@@ -277,7 +277,11 @@ def run(o) -> None:
     old = {s: signal.signal(s, interrupt) for s in signals}
     try:
         o.command = simple(f, o)
-        text = review(f, o, ids) if o.review else prompt(f, o, ids)
+        if o.review and o.task == "plan":
+            from direct import loop
+            text = loop.plan_prompt(f)
+        else:
+            text = review(f, o, ids) if o.review else prompt(f, o, ids)
         env = {k: v for k, v in os.environ.items() if k not in h.drop_env and not k.startswith(HOST_ENV)}
         env.update(h.env(o, f.root), OF_CHILD=o.name, PWD=str(f.root))  # not a link to it: a permission rule has the real path
         argv = h.argv(exe, o, f.root, text)
@@ -390,6 +394,8 @@ def run(o) -> None:
         if p is not None:
             if p.poll() is None:  # this launcher started it, so its number is its own
                 known[p.pid] = of.born(p.pid)
+            elif p.pid not in known and not of.alive(p.pid):  # exited, but its group can still hold children
+                known[p.pid] = c["born"]
             tree(known)
             if state in ("reported", "failed"):  # let the harness flush, then end what stays
                 try:
@@ -409,6 +415,8 @@ def run(o) -> None:
             if p.poll() is None:  # no ps
                 p.kill()
             p.wait()
+            if os.name == "posix" and not of.alive(p.pid):
+                group(p.pid, signal.SIGKILL)
         raw.close()
         if hits:
             state = "stopped"

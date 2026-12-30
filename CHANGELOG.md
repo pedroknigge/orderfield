@@ -2,6 +2,18 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.4
+
+Adds pre-build requirements auditing, close disclosure for kept plan lines, cross-model review guidance, and full reopen via `of amend --changes all`.
+
+- **Pre-build plan audit (`of loop --plan`):** Spawns a fresh read-only reviewer before work to audit stored requirements and `of keep` decisions against `ORDER.md` and `.orderfield/sources/*`. Reports `MISSING`, `WRONG`, `AMBIGUOUS`, and `UNVERIFIABLE` with `VERDICT: PASS | REVISE` and logs a `plan_review` event.
+- **Close disclosure for kept plan lines:** `of close` reports plan lines marked read only through `of keep` with no requirement.
+- **Cross-model review guidance:** `of team --all` and `of loop --help` note that the user can pick another installed harness for `of loop --with HARNESS` or `of loop --plan --with HARNESS`.
+- **Full reopen (`of amend --changes all`):** Reopens a closed request and opens all earlier lines and requirements again from new words of the user.
+- **Clarification rule in `SKILL.md`:** Guides agents to run `of loop --plan` before work on plans and batch blocking ambiguities into one question for the user.
+- **Process-tree cleanup:** `of run` restores an exited child's process group before cleanup and signals it on POSIX so grandchildren holding stdout do not escape.
+- **Proof:** `tests/test_direct_run.py`, `tests/test_direct_loop.py`, `tests/test_direct_need.py`, `tests/test_direct_team.py`, `tests/test_site.py`, `tests/test_packaging.py`.
+
 ## 2.0.3
 
 Hardens child streams, leader edit locks, Windows process checks, and repository gates.

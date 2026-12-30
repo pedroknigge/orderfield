@@ -271,5 +271,121 @@ class Loop(Base):
                 self.assertIn("The loop was turned off: at start (--no-loop)", r.stdout + r.stderr)
 
 
+FAKE_AUDIT = '''#!{py}
+import json, sys
+open("prompt-plan-review", "w", encoding="utf-8").write(sys.stdin.read())
+cfg = json.load(open("audit.json", encoding="utf-8"))
+print(json.dumps(dict(type="result", is_error=cfg.get("error", False), result=cfg.get("report", ""), usage={{}})), flush=True)
+'''
+
+FAKE_CODEX = '''#!{py}
+import json, sys
+open("argv-codex.json", "w", encoding="utf-8").write(json.dumps(sys.argv[1:]))
+open("prompt-codex", "w", encoding="utf-8").write(sys.stdin.read())
+report = json.load(open("audit.json", encoding="utf-8"))["report"]
+print(json.dumps(dict(type="item.completed", item=dict(type="agent_message", text=report))), flush=True)
+print(json.dumps(dict(type="turn.completed", usage=dict(input_tokens=10, output_tokens=5))), flush=True)
+'''
+
+
+class PlanPrompt(Base):
+    def test_plan_prompt_includes_sources_kept_lines_and_truncates(self):
+        from direct import core, loop
+        (self.d / "plan.md").write_text("# Plan\nIntro note.\nUnread note.\n- Build login\n", encoding="utf-8")
+        self.of("start", "--no-loop", text="do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("keep", "ignore intro", "--from", "plan.md:2")
+        self.of("keep", "metric units")
+        src = self.d / ".orderfield/sources"
+        (src / "chat.md").write_text("USER: keep it simple\n", encoding="utf-8")
+        (src / "big.md").write_text("x" * 13_000 + "\n", encoding="utf-8")
+        text = loop.plan_prompt(core.Field(self.d / ".orderfield"))
+        for expected in (
+            "L1 do plan.md",
+            "L1.1 Build login",
+            "- metric units",
+            "- plan.md lines 2: ignore intro",
+            "- plan.md: unread lines 3",
+            "### .orderfield/sources/chat.md",
+            "1: USER: keep it simple",
+            "### .orderfield/sources/plan.md",
+            "1: # Plan",
+            "[truncated; full file is at .orderfield/sources/big.md]",
+            "VERDICT: PASS | REVISE",
+        ):
+            self.assertIn(expected, text)
+
+
+@unittest.skipIf(os.name == "nt", "uses a POSIX script as a fake harness")
+class PlanAudit(Base):
+    def setUp(self):
+        super().setUp()
+        b = self.d / "bin"
+        b.mkdir()
+        (b / "claude").write_text(FAKE_AUDIT.format(py=sys.executable), encoding="utf-8")
+        (b / "claude").chmod(0o755)
+        (b / "codex").write_text(FAKE_CODEX.format(py=sys.executable), encoding="utf-8")
+        (b / "codex").chmod(0o755)
+        self.env = {"PATH": f"{b}:/usr/bin:/bin", "HOME": str(self.d), "OF_HARNESS": "claude", "OF_MAX_CHILDREN": "8"}
+        (self.d / "plan.md").write_text("# Plan\nIntro note.\n- Build login\n", encoding="utf-8")
+        self.of("start", "--no-loop", text="do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("keep", "ignore intro", "--from", "plan.md:2")
+
+    def audit(self, *a, rc=0):
+        r = subprocess.run([sys.executable, OF, "loop", "--plan", *a], cwd=self.d, env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def set_report(self, report, error=False):
+        (self.d / "audit.json").write_text(json.dumps({"report": report, "error": error}), encoding="utf-8")
+
+    def events(self):
+        return [json.loads(x) for x in self.log().read_text(encoding="utf-8").splitlines() if x.strip()]
+
+    def test_plan_audit_pass_logs_event_and_cleans_scratch(self):
+        self.set_report("MISSING:\nnone\nWRONG:\nnone\nAMBIGUOUS:\nnone\nUNVERIFIABLE:\nnone\nVERDICT: PASS\n")
+        out = self.audit()
+        self.assertIn("PLAN AUDIT: PASS", out)
+        self.assertFalse((self.d / ".orderfield-loop").exists())
+        prompt_text = (self.d / "prompt-plan-review").read_text(encoding="utf-8")
+        for expected in ("L1 do plan.md", "L1.1 Build login", "ignore intro", "### .orderfield/sources/plan.md"):
+            self.assertIn(expected, prompt_text)
+        ev = [e for e in self.events() if e["k"] == "plan_review"]
+        self.assertEqual(len(ev), 1)
+        self.assertEqual((ev[0]["verdict"], ev[0]["harness"]), ("pass", "claude"))
+        self.assertNotIn("ok", ev[0])
+        self.of("prove", "L1", TRUE)
+        self.assertIn("CLOSED", self.of("close"))
+
+    def test_plan_audit_revise_missing_verdict_and_bad_flags(self):
+        self.set_report("MISSING:\n- timeout rule\nWRONG:\nnone\nAMBIGUOUS:\nnone\nUNVERIFIABLE:\nnone\nVERDICT: REVISE\n")
+        out = self.audit(rc=1)
+        self.assertIn("timeout rule", out)
+        self.assertIn("PLAN AUDIT: REVISE", out)
+        self.assertEqual([e for e in self.events() if e["k"] == "plan_review"][-1]["verdict"], "revise")
+        self.set_report("looks ok")
+        self.audit(rc=1)
+        self.assertEqual([e for e in self.events() if e["k"] == "plan_review"][-1]["verdict"], "revise")
+        self.set_report("boom", error=True)
+        self.audit(rc=1)
+        self.assertEqual([e for e in self.events() if e["k"] == "plan_review"][-1]["verdict"], "revise")
+        self.audit("--off", "no", rc=2)
+        self.audit("--reject", "c1", "why", rc=2)
+        self.of("prove", "L1", TRUE)
+        self.of("close")
+        self.assertIn("closed", self.audit(rc=2))
+
+    def test_plan_audit_forwards_with_and_model_for_cross_model_review(self):
+        self.set_report("MISSING:\nnone\nWRONG:\nnone\nAMBIGUOUS:\nnone\nUNVERIFIABLE:\nnone\nVERDICT: PASS\n")
+        out = self.audit("--with", "codex", "--model", "gpt-5")
+        self.assertIn("PLAN AUDIT: PASS", out)
+        argv = json.loads((self.d / "argv-codex.json").read_text(encoding="utf-8"))
+        self.assertEqual(argv[argv.index("-m") + 1], "gpt-5")
+        ev = [e for e in self.events() if e["k"] == "plan_review"]
+        self.assertEqual(ev[-1]["harness"], "codex")
+
+
 if __name__ == "__main__":
     unittest.main()

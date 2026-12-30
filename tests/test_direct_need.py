@@ -732,6 +732,36 @@ class Sessions(Base):
         db.unlink()  # the copy stays after the harness deletes its own
         self.assertIn("records of older sessions: .orderfield/trail/opencode-s1.md", self.go("s2", "resume"))
 
+    def test_plan_lines_kept_with_no_requirement_are_told_at_close(self):
+        (self.d / "plan.md").write_text("# Plan\nBackground note.\nOther note.\n- Build login\n", encoding="utf-8")
+        self.of("start", "--no-loop", text="do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("keep", "background only", "--from", "plan.md:2")
+        self.of("keep", "also noted", "--from", "plan.md:3")
+        self.of("need", "L1", "other requirement", "--from", "plan.md:3")
+        self.of("prove", "L1", TRUE)
+        out = self.of("close")
+        self.assertIn("Tell the user which plan lines were kept with no requirement:", out)
+        self.assertIn("plan.md lines 2: background only", out)
+        self.assertNotIn("lines 3", out)
+        self.of("keep", "--drop", "background only")
+        self.assertIn("plan.md lines 2", self.of("close", rc=1))
+        self.of("need", "L1", "background requirement", "--from", "plan.md:2")
+        self.of("prove", "L1.3", TRUE)
+        self.assertNotIn("kept with no requirement", self.of("close"))
+
+    def test_amend_changes_all_reopens_closed_request_and_all_lines(self):
+        self.of("start", "--no-loop", text="build login\nadd export\n")
+        self.of("need", "L1", "password check", "rate limit", "--from", "spec.md")
+        self.of("prove", "L1,L2", TRUE)
+        self.assertIn("CLOSED", self.of("close"))
+        out = self.of("amend", "--changes", "all", text="reopen and check all again\n")
+        for expected in ("[ ] L1.1", "[ ] L1.2", "[ ] L2", "[ ] L4", "0/4 lines", "L1.1-L1.2 are open again"):
+            self.assertIn(expected, out)
+        self.assertNotIn("CLOSED", out)
+        self.assertIn("NOT CLOSED: L1.1-L1.2,L2,L4", self.of("close", rc=1))
+        self.of("amend", "--changes", "all,L1", text="bad\n", rc=2)
+
 
 if __name__ == "__main__":
     unittest.main()
