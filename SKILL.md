@@ -1,11 +1,11 @@
 ---
 name: orderfield
-description: "v2.0.3. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
+description: "v2.0.4. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
 license: MIT
 compatibility: "Requires Python 3.11+. Children need one of these CLIs: claude, codex, grok, agy, opencode. Stdlib only."
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/of.py" *)
 metadata:
-  version: "2.0.3"
+  version: "2.0.4"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -24,7 +24,7 @@ If `of` says that a field of version 1 is open: `of start --migrate` moves it to
    - `of keep 'decision or finding' --from SOURCE` for each choice that the next agent or a child needs: scale, layout, names, order of the work, what did not work.
    - Wrong requirements: `of need --drop L1.4,L1.7-L1.9 'why'`. The user sees this at the end. A wrong decision: `of keep --drop 'its words'`.
    - For a plan or a long list of requirements, run `of loop --plan` before you build. A fresh reviewer checks the stored requirements against `ORDER.md` and the sources. Batch all blocking ambiguities into one question for the user, then store the answer with `of amend`.
-3. **New words from the user.** Before you change code: `of amend --changes L5,L12 <<'EOF'` with the new message, verbatim. `--changes` names the earlier lines that it changes. `L5` opens line 5 and all its requirements again. `L5.3` ends that one requirement: store the new one below the new line. A reply that accepts a proposal ("yes to all") adds work: store each accepted thing below that reply, `of need L5 --from chat 'REQUIREMENT' ...`. A reply that adds nothing ("go on") needs no `of amend`; if you stored it, `of note L5 'confirmation'`.
+3. **New words from the user.** Before you change code: `of amend --changes L5,L12 <<'EOF'` with the new message, verbatim. `--changes` names the earlier lines that it changes. `L5` opens line 5 and all its requirements again. `of amend --changes all` reopens a closed request and opens every line again. `L5.3` ends that one requirement: store the new one below the new line. A reply that accepts a proposal ("yes to all") adds work: store each accepted thing below that reply, `of need L5 --from chat 'REQUIREMENT' ...`. A reply that adds nothing ("go on") needs no `of amend`; if you stored it, `of note L5 'confirmation'`.
    - Only if the user cancels the request: `of close --abandon 'the words of the user'`.
    - Only if one line has steps that wait for each other ("update all, and if all is good, push"): `of split L1 'update all' 'all is good' 'push'`. Prove each step (`L1.2`) before you do the next. Do not split a line that only has many details.
 4. **Authority.** The request wins over each other document in the repository. A later line wins over an earlier line.

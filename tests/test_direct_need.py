@@ -750,6 +750,18 @@ class Sessions(Base):
         self.of("prove", "L1.3", TRUE)
         self.assertNotIn("kept with no requirement", self.of("close"))
 
+    def test_amend_changes_all_reopens_closed_request_and_all_lines(self):
+        self.of("start", "--no-loop", text="build login\nadd export\n")
+        self.of("need", "L1", "password check", "rate limit", "--from", "spec.md")
+        self.of("prove", "L1,L2", TRUE)
+        self.assertIn("CLOSED", self.of("close"))
+        out = self.of("amend", "--changes", "all", text="reopen and check all again\n")
+        for expected in ("[ ] L1.1", "[ ] L1.2", "[ ] L2", "[ ] L4", "0/4 lines", "L1.1-L1.2 are open again"):
+            self.assertIn(expected, out)
+        self.assertNotIn("CLOSED", out)
+        self.assertIn("NOT CLOSED: L1.1-L1.2,L2,L4", self.of("close", rc=1))
+        self.of("amend", "--changes", "all,L1", text="bad\n", rc=2)
+
 
 if __name__ == "__main__":
     unittest.main()

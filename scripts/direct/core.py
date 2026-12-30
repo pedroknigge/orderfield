@@ -1092,12 +1092,15 @@ def amend(o) -> None:
         else:
             at = old.count("\n") + 3
             whole, ends, parts = set(), set(), f.parts()
-            if o.changes is not None:
-                f.pick(o.changes)  # refuse a bad list
-            for word in filter(None, re.split(r"[,\s]+", o.changes or "")):
-                for i in f.pick(word):
-                    one = i >= PART and "." in word and "from" in parts[base(i)][order(i)[1] - 1]
-                    ends.add(i) if one else whole.add(base(i))
+            if o.changes is not None and o.changes.strip().casefold() == "all":
+                whole = {base(i) for i in f.lines()}
+            else:
+                if o.changes is not None:
+                    f.pick(o.changes)  # refuse a bad list
+                for word in filter(None, re.split(r"[,\s]+", o.changes or "")):
+                    for i in f.pick(word):
+                        one = i >= PART and "." in word and "from" in parts[base(i)][order(i)[1] - 1]
+                        ends.add(i) if one else whole.add(base(i))
             gone = [i for i in f.lines() if i >= PART and base(i) in whole and "from" in parts[base(i)][order(i)[1] - 1]]
             f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, asked=o.changes, changes=sorted(whole),
                           ends=sorted(i for i in ends if base(i) not in whole))
@@ -1462,7 +1465,7 @@ def parser(first: str = "") -> argparse.ArgumentParser:
     g.add_argument("--loop", action="store_true", help="as in of start")
     a.set_defaults(new=True, migrate=False)
     a = verb("amend", amend, "add a later message from stdin; it wins over earlier lines")
-    a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes; they open again")
+    a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes, or all; they open again")
     a = verb("need", need, "store the requirements that a line of the user, or its source, demands; each needs a proof")
     a.add_argument("line"), a.add_argument("texts", nargs="+", metavar="REQUIREMENT")
     a.add_argument("--from", dest="source", help="where you found it: a URL, a file, a photo")
