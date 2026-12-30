@@ -32,7 +32,7 @@ of --version
 - `of keep 'decision'` stores what the next agent needs.
 - `of run NAME LINES 'task' --files A,B --check 'CMD'` starts one child. Start one for each independent part, at the same time.
 - `of prove LINES 'CMD'` records a proof. `of note LINE 'what you see' --evidence FILE` is for what only the eye can judge.
-- `of loop` is on by default on macOS and Linux. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+- `of loop` is on by default on macOS and Linux. Before work on a plan, `of loop --plan` audits stored requirements against `ORDER.md` and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
 - `of close` runs each proof again and exits 1 while something is open.
 - A field with `.orderfield/ORDER.json` is from version 1. `of start --migrate` moves an open one to this version.
 - A defect of `of` itself: show the user the report, and ask. `of issue 'TITLE'` posts only with the code that it prints. The repository is public.

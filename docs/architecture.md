@@ -27,7 +27,7 @@
 | `run.py` | One child: start, watch, stop, check |
 | `harness.py` | The arguments, permissions and output format of each agent CLI |
 | `team.py` | Models, quota, and how many children the memory allows for one project |
-| `loop.py` | Reviewers and their cases |
+| `loop.py` | Pre-build plan audits, reviewers and their cases |
 | `trail.py` | Reads the session records of each harness |
 | `redact.py` | Removes known forms of secrets from a copy |
 | `items.py` | Finds the list items of a plan |
@@ -38,10 +38,10 @@
 ## From a request to a close
 
 1. `of start` writes the hash and the text of the message to the log, and then `ORDER.md`.
-2. `of need` and `of plan` add requirements below a line, each with its source.
+2. `of need` and `of plan` add requirements below a line, each with its source. Before work, `of loop --plan` audits those requirements against `ORDER.md` and sources.
 3. `of prove` and `of run` execute a command from the project root and record the result for the lines.
 4. `of amend` adds the new words. The lines that it names open again.
-5. `of close` refuses while a line is open, while a line of a plan was not read, or while the loop has work. It then runs each proof again.
+5. `of close` refuses while a line is open, while a line of a plan was not read, or while the loop has work. It then runs each proof again. It reports dropped requirements, rejected cases, and plan lines kept with no requirement.
 
 ## Guarantees
 

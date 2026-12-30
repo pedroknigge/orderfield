@@ -732,6 +732,24 @@ class Sessions(Base):
         db.unlink()  # the copy stays after the harness deletes its own
         self.assertIn("records of older sessions: .orderfield/trail/opencode-s1.md", self.go("s2", "resume"))
 
+    def test_plan_lines_kept_with_no_requirement_are_told_at_close(self):
+        (self.d / "plan.md").write_text("# Plan\nBackground note.\nOther note.\n- Build login\n", encoding="utf-8")
+        self.of("start", "--no-loop", text="do plan.md\n")
+        self.of("plan", "plan.md")
+        self.of("keep", "background only", "--from", "plan.md:2")
+        self.of("keep", "also noted", "--from", "plan.md:3")
+        self.of("need", "L1", "other requirement", "--from", "plan.md:3")
+        self.of("prove", "L1", TRUE)
+        out = self.of("close")
+        self.assertIn("Tell the user which plan lines were kept with no requirement:", out)
+        self.assertIn("plan.md lines 2: background only", out)
+        self.assertNotIn("lines 3", out)
+        self.of("keep", "--drop", "background only")
+        self.assertIn("plan.md lines 2", self.of("close", rc=1))
+        self.of("need", "L1", "background requirement", "--from", "plan.md:2")
+        self.of("prove", "L1.3", TRUE)
+        self.assertNotIn("kept with no requirement", self.of("close"))
+
 
 if __name__ == "__main__":
     unittest.main()

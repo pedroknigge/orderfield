@@ -278,22 +278,45 @@ class Field:
             return [i for i, _ in rows][:1]  # a short request after a long talk: the plan is in the talk
         return [i for i, s in rows if re.search(r"https?://|\.(?:pdf|png|jpe?g|docx?|fig)\b", s, re.I)]
 
-    def plans(self) -> list[tuple[dict, list[int], bool]]:
-        """(plan, its lines that no requirement and no decision names, changed on disk after it was stored)"""
+    def _plan_scan(self) -> list[tuple[dict, set[int], dict[str, set[int]]]]:
+        """(plan, lines covered by requirements, {decision text: lines covered only by `of keep`})."""
         out, events, kept = [], self.events(), self.facts()  # a decision that was removed does not count
         last = {e["name"]: (n, e) for n, e in enumerate(events) if e["k"] == "plan"}
         names = "|".join(map(re.escape, sorted(last, key=len, reverse=True)))  # docs/plan.md:3 is not plan.md:3
+
+        def refs(source: str, target: str) -> set[int]:
+            hit: set[int] = set()
+            for name, spans_ in re.findall(rf"(?<![\w./\\-])(?:\./)?({names}):(\d+(?:[-,]\d+)*)", source or ""):
+                for part in spans_.split(",") if name == target else ():
+                    ends = part.split("-")
+                    hit |= set(range(int(ends[0]), int(ends[-1]) + 1))
+            return hit
+
         for n, e in last.values():
-            read = set(e["read"])
+            need_read = set(e["read"])
             # the line numbers of an earlier version are not those of this one
-            for x in [x for x in events[n:] if x["k"] == "need"] + [x for x in kept if x["t"] >= e["t"]]:
-                for name, spans_ in re.findall(rf"(?<![\w./\\-])(?:\./)?({names}):(\d+(?:[-,]\d+)*)", x.get("from") or ""):
-                    for part in spans_.split(",") if name == e["name"] else ():
-                        ends = part.split("-")
-                        read |= set(range(int(ends[0]), int(ends[-1]) + 1))
+            for x in events[n:]:
+                if x["k"] == "need":
+                    need_read |= refs(x.get("from") or "", e["name"])
+            by_why: dict[str, set[int]] = {}
+            for x in kept:
+                if x["t"] >= e["t"] and (hit := refs(x.get("from") or "", e["name"]) & set(e["lines"]) - need_read):
+                    by_why.setdefault(x["text"], set()).update(hit)
+            out.append((e, need_read, by_why))
+        return out
+
+    def plans(self) -> list[tuple[dict, list[int], bool]]:
+        """(plan, its lines that no requirement and no decision names, changed on disk after it was stored)"""
+        out = []
+        for e, need_read, by_why in self._plan_scan():
+            read = need_read.union(*by_why.values())
             path = self.root / e["path"]
             out.append((e, [n for n in e["lines"] if n not in read], os.path.exists(path) and sha(path) != e["file_sha"]))
         return out
+
+    def plan_kept(self) -> list[tuple[str, list[int], str]]:
+        """(plan name, lines covered only by `of keep`, decision text)."""
+        return [(e["name"], sorted(lines), why) for e, _, by_why in self._plan_scan() for why, lines in by_why.items()]
 
     def facts(self) -> list[dict]:
         out: list[dict] = []
@@ -1387,6 +1410,9 @@ def close(o) -> None:
     if gone := [e for e in f.events() if e["k"] == "drop"]:
         print("Tell the user which requirements you dropped, and why:")
         print("\n".join(f"  {label(e['id'])} {e['text']}: {e['why']}" for e in gone))
+    if skipped := f.plan_kept():
+        print("Tell the user which plan lines were kept with no requirement:")
+        print("\n".join(f"  {name} lines {ranges(lines)}: {why}" for name, lines, why in skipped))
     if moved := [e["path"] for e, _, x in f.plans() if x]:
         print(f"Tell the user that these plans changed after they were stored, and that the new text was not read: {', '.join(moved)}")
     if left:

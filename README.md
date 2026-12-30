@@ -54,7 +54,7 @@ of watch              # live view for you
 of close              # runs each proof again; refuses while a line is open
 ```
 
-`of loop` is on by default on macOS and Linux. New reviewers try to break each line until a pass finds no defect. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+`of loop` is on by default on macOS and Linux. New reviewers try to break each line until a pass finds no defect. Before work on a plan, `of loop --plan` audits the stored requirements against your words and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
 `of team --all` prints the agents and the models that children can use. `of issue` prepares a report of a defect in Orderfield, and posts it only after you say yes.
 
 Everything is in `.orderfield/`, which Git ignores. `REQUIREMENTS.md` there is the list for people. The directory also holds copies of the earlier sessions on this work, with known forms of secrets removed. See [SECURITY.md](SECURITY.md).
