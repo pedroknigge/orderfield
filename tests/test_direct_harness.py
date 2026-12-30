@@ -1,5 +1,6 @@
 """The stream readers against lines recorded from the real harnesses, December 2026."""
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -78,14 +79,21 @@ class Readers(unittest.TestCase):
 
     def test_codex_older_than_the_minimum_stops(self):
         import tempfile
+
+        def fake(path: Path, line: str) -> Path:
+            script = path.with_suffix(".py")
+            script.write_text(f"print({line!r})\n", encoding="utf-8")
+            if os.name == "nt":
+                exe = path.with_suffix(".cmd")
+                exe.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+                return exe
+            path.write_text(f"#!/bin/sh\nexec '{sys.executable}' '{script}'\n", encoding="utf-8")
+            path.chmod(0o755)
+            return path
+
         with tempfile.TemporaryDirectory() as raw:
             d = Path(raw)
-            old, new, blank = d / "old", d / "new", d / "blank"
-            for path, text in ((old, "#!/bin/sh\necho 'codex-cli 0.179.0'\n"),
-                               (new, "#!/bin/sh\necho 'codex-cli 0.180.0'\n"),
-                               (blank, "#!/bin/sh\necho 'not a version'\n")):
-                path.write_text(text)
-                path.chmod(0o755)
+            old, new, blank = fake(d / "old", "codex-cli 0.179.0"), fake(d / "new", "codex-cli 0.180.0"), fake(d / "blank", "not a version")
             h = HARNESS["codex"]
             self.assertEqual(h.min_version, "0.180.0")
             self.assertEqual(h.too_old(str(old)), "codex 0.179.0 is older than 0.180.0. Update Codex.")
