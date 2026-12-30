@@ -487,6 +487,139 @@ sleep 20
         self.assertIn("exit 3", out)
         self.assertTrue(self.kid_is_gone())
 
+    def test_siblings_share_invariant_prompt_prefix_and_keep_decisions(self):
+        self.of("keep", "shared decision")
+        (self.bin / "claude").write_text(f"""#!{sys.executable}
+import json, os, sys
+open(f"prompt-{{os.environ['OF_CHILD']}}.txt", "w").write(sys.stdin.read())
+print(json.dumps({{"type": "result", "is_error": False, "result": "ok", "usage": {{}}}}), flush=True)
+""")
+        (self.bin / "claude").chmod(0o755)
+        self.assertEqual(self.child(name="a", lines="L2", files="a.py")[0], 0)
+        self.assertEqual(self.child(name="b", lines="L3", files="b.py")[0], 0)
+        pa = (self.d / "prompt-a.txt").read_text()
+        pb = (self.d / "prompt-b.txt").read_text()
+        marker = "Your lines:\n"
+        self.assertEqual(pa.split(marker)[0], pb.split(marker)[0])
+        self.assertIn("shared decision", pa.split(marker)[0])
+        self.assertIn(">> build a", pa.split(marker)[1])
+        self.assertIn(">> build b", pb.split(marker)[1])
+
+    def test_stagger_waits_for_older_cold_sibling(self):
+        from direct import core, run
+        live = self.d / ".orderfield/live"
+        live.mkdir(exist_ok=True)
+        now = time.time()
+        (live / "a.json").write_text(json.dumps({
+            "name": "a", "state": "running", "harness": "claude", "model": "sonnet", "effort": "medium", "warm": False,
+            "launcher": os.getpid(), "launcher_born": core.born(os.getpid()),
+            "t0": now, "seen": now, "lines": [2], "files": ["a.py"], "last": "starting"}))
+        f = core.Field(self.d / ".orderfield")
+        o = type("O", (), {"name": "b", "model": "sonnet", "effort": "medium"})()
+        t0 = time.monotonic()
+        os.environ["OF_PREFIX_STAGGER_S"] = "0.4"
+        self.addCleanup(os.environ.pop, "OF_PREFIX_STAGGER_S", None)
+        run.stagger(f, o, "claude", {"t0": now + 0.05, "name": "b"}, [])
+        self.assertGreaterEqual(time.monotonic() - t0, 0.25)
+        os.environ["OF_PREFIX_STAGGER_S"] = "0"
+        t1 = time.monotonic()
+        run.stagger(f, o, "claude", {"t0": now + 0.05, "name": "b"}, [])
+        self.assertLess(time.monotonic() - t1, 0.1)
+
+    def test_circuit_breaker_stops_repeated_denials_and_repeated_steps(self):
+        (self.bin / "claude").write_text(f"""#!{sys.executable}
+import json, os, time
+mode = os.environ.get("FAKE", "")
+if mode == "many_deny":
+    for _ in range(10):
+        print(json.dumps({{"type": "system", "subtype": "permission_denied", "tool_name": "Bash"}}), flush=True)
+        time.sleep(0.05)
+    time.sleep(30)
+for _ in range(10):
+    print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "Bash", "input": {{"command": "pytest -q"}}}}]}}}}), flush=True)
+    time.sleep(0.05)
+time.sleep(30)
+""")
+        (self.bin / "claude").chmod(0o755)
+        rc, out = self.child(mode="many_deny")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("permission denied 5 times", out)
+        rc2, out2 = self.child(mode="repeat_step")
+        self.assertEqual(rc2, 1, out2)
+        self.assertIn("repeated Bash pytest -q 6 times", out2)
+
+    def test_git_snapshot_flags_shell_writes_outside_files_and_ignores_peers(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=self.d, check=True)
+        (self.d / "a.py").write_text("base\n")
+        subprocess.run(["git", "add", "a.py"], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.d, check=True)
+        (self.bin / "codex").write_text(f"""#!{sys.executable}
+import json, pathlib
+pathlib.Path("a.py").write_text("ok\\n")
+pathlib.Path("sneaky.py").write_text("bad\\n")
+pathlib.Path("peer.py").write_text("peer\\n")
+print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "done"}}}}), flush=True)
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 5, "output_tokens": 2}}}}), flush=True)
+""")
+        (self.bin / "codex").chmod(0o755)
+        live = self.d / ".orderfield/live"
+        live.mkdir(exist_ok=True)
+        now = time.time()
+        (live / "peer.json").write_text(json.dumps({
+            "name": "peer", "state": "reported", "t0": now - 1, "t1": now + 60,
+            "files": ["peer.py"], "lines": [3], "last": "done"}))
+        rc, out = self.child("--with", "codex", name="a", files="a.py")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("WROTE OUTSIDE ITS FILES: sneaky.py", out)
+        self.assertNotIn("FILES: peer.py", out)
+
+    def test_git_snapshot_works_inside_git_subdirectory(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=self.d, check=True)
+        sub = self.d / "sub"
+        sub.mkdir()
+        (sub / "a.py").write_text("base\n")
+        subprocess.run(["git", "add", "sub/a.py"], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.d, check=True)
+        self.of("start", "--no-loop", text="build a\n", cwd=sub)
+        (self.bin / "codex").write_text(f"""#!{sys.executable}
+import json, pathlib
+pathlib.Path("a.py").write_text("ok\\n")
+pathlib.Path("sneaky.py").write_text("bad\\n")
+print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "done"}}}}), flush=True)
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 5, "output_tokens": 2}}}}), flush=True)
+""")
+        (self.bin / "codex").chmod(0o755)
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith("ORCA")}, PATH=f"{self.bin}:/usr/bin:/bin", OF_HARNESS="codex")
+        r = subprocess.run([sys.executable, OF, "run", "a", "L1", "do it", "--files", "a.py", "--check", TRUE, "--with", "codex"],
+                           cwd=sub, env=env, capture_output=True, text=True, timeout=90)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("WROTE OUTSIDE ITS FILES: sneaky.py", r.stdout)
+        self.assertNotIn("FILES: a.py", r.stdout)
+        self.assertNotIn("changed nothing in a.py", r.stdout)
+
+    def test_rerun_receives_prior_failure_context_and_rate_limit_blocks_next(self):
+        rc, out = self.child(check=f'"{sys.executable}" -c "print(\'boom-42\'); raise SystemExit(1)"')
+        self.assertEqual(rc, 1, out)
+        rc2, _ = self.child(check=TRUE)
+        self.assertEqual(rc2, 0)
+        text = (self.d / "prompt.txt").read_text()
+        self.assertIn("Prior failed run of a:", text)
+        self.assertIn("boom-42", text)
+        (self.bin / "claude").write_text(f"""#!{sys.executable}
+import json, time
+print(json.dumps({{"type": "rate_limit_event", "rate_limit_info": {{"status": "rejected", "resetsAt": (time.time()+120)*1000}}}}), flush=True)
+print(json.dumps({{"type": "result", "is_error": True, "result": "rate limit reached", "usage": {{}}}}), flush=True)
+""")
+        (self.bin / "claude").chmod(0o755)
+        self.assertEqual(self.child()[0], 1)
+        rc3, out3 = self.child(name="b", lines="L3", files="b.py")
+        self.assertEqual(rc3, 2, out3)
+        self.assertIn("rate limit", out3)
+
 
 if __name__ == "__main__":
     unittest.main()

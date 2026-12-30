@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 
@@ -81,7 +82,20 @@ class Claude(Harness):
     def read(self, line):
         j = load(line)
         t = j.get("type")
-        if t in ("keep_alive", "rate_limit_event"):
+        if t == "keep_alive":
+            return {"idle": True}
+        if t == "rate_limit_event":
+            info = j.get("rate_limit_info") if isinstance(j.get("rate_limit_info"), dict) else j
+            status = str(info.get("status") or "")
+            raw_reset = info.get("resetsAt") or info.get("resets_at") or j.get("resetsAt") or j.get("resets_at")
+            retry_after = info.get("retry_after") or j.get("retry_after")
+            if isinstance(j.get("rate_limit_info"), dict) or raw_reset is not None or retry_after is not None or status == "rejected":
+                ts = 0.0
+                if isinstance(raw_reset, (int, float)) and raw_reset > 0:
+                    ts = float(raw_reset) / 1000 if raw_reset > 1e11 else float(raw_reset)
+                elif isinstance(retry_after, (int, float)) and retry_after > 0:
+                    ts = time.time() + float(retry_after)
+                return {"idle": True, "limit": {"status": status, "resets_at": ts}}
             return {"idle": True}
         msg = j.get("message")
         content = msg.get("content") if isinstance(msg, dict) else None
@@ -102,9 +116,12 @@ class Claude(Harness):
                     return {"denied": "a file outside its slice"}
         elif t == "result":
             u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
+            cache_read = u.get("cache_read_input_tokens") or 0
             tokens = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-            return {"report": str(j.get("result") or j.get("subtype")), "error": bool(j.get("is_error")), "last": True,
-                    "cost": {"usd": j.get("total_cost_usd"), "tok_in": tokens, "tok_out": u.get("output_tokens")}}
+            cost = {"usd": j.get("total_cost_usd"), "tok_in": tokens, "tok_out": u.get("output_tokens")}
+            if cache_read > 0:
+                cost["cache_read"] = cache_read
+            return {"report": str(j.get("result") or j.get("subtype")), "error": bool(j.get("is_error")), "last": True, "cost": cost}
         return {}
 
 
@@ -144,8 +161,9 @@ class OpenCode(Harness):
             u = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
             cache = u.get("cache") if isinstance(u.get("cache"), dict) else {}
             for k, n in (("usd", part.get("cost")), ("tok_in", (u.get("input") or 0) + (cache.get("read") or 0)),
-                         ("tok_out", u.get("output"))):
-                self.sum[k] = self.sum.get(k, 0) + (n or 0)
+                         ("tok_out", u.get("output")), ("cache_read", cache.get("read") or 0)):
+                if k != "cache_read" or n:
+                    self.sum[k] = self.sum.get(k, 0) + (n or 0)
             out = {"cost": dict(self.sum)}
             if part.get("reason") == "stop":  # the process ends by itself, after its background jobs
                 out["report"] = self.text
@@ -177,7 +195,10 @@ class Codex(Harness):
         kind = x.get("type")
         if t == "turn.completed":
             u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
-            return {"report": self.text, "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
+            cost = {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}
+            if (cr := u.get("cached_input_tokens") or 0) > 0:
+                cost["cache_read"] = cr
+            return {"report": self.text, "last": True, "cost": cost}
         if t == "turn.failed":
             err = j.get("error") if isinstance(j.get("error"), dict) else {}
             return {"report": str(err.get("message") or j.get("error") or ""), "error": True, "last": True}
@@ -214,8 +235,11 @@ class Grok(Harness):
         j = load(line)
         if j.get("type") == "result":
             u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
-            return {"report": str(j.get("result") or ""), "error": bool(j.get("is_error")), "last": True, "cost": {
-                "tok_in": (u.get("inputTokens") or 0) + (u.get("cacheReadTokens") or 0), "tok_out": u.get("outputTokens")}}
+            cr = u.get("cacheReadTokens") or 0
+            cost = {"tok_in": (u.get("inputTokens") or 0) + cr, "tok_out": u.get("outputTokens")}
+            if cr > 0:
+                cost["cache_read"] = cr
+            return {"report": str(j.get("result") or ""), "error": bool(j.get("is_error")), "last": True, "cost": cost}
         tc = j.get("tool_call")
         if j.get("type") != "tool_call" or not isinstance(tc, dict):
             return {}

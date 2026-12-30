@@ -110,6 +110,23 @@ class Readers(unittest.TestCase):
         self.assertEqual(h.read(json.dumps({"type": "assistant", "message": None})), {})
         self.assertEqual(h.read(json.dumps({"type": "system", "subtype": "api_error", "error": {"message": "503"}})), {"step": "api_error: 503"})
         self.assertEqual(h.read(json.dumps({"type": "rate_limit_event"})), {"idle": True})
+        ev = h.read(json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1767000000000}}))
+        self.assertEqual(ev, {"idle": True, "limit": {"status": "rejected", "resets_at": 1767000000.0}})
+        ev_retry = h.read(json.dumps({"type": "rate_limit_event", "status": "rejected", "retry_after": 30}))
+        self.assertEqual(ev_retry["limit"]["status"], "rejected")
+        self.assertGreater(ev_retry["limit"]["resets_at"], 0)
+
+    def test_cache_read_extracted_across_harnesses(self):
+        cl = type(HARNESS["claude"])().read(json.dumps({
+            "type": "result", "is_error": False, "result": "ok", "total_cost_usd": 0.2,
+            "usage": {"input_tokens": 10, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 80, "output_tokens": 4}}))
+        self.assertEqual((cl["cost"]["tok_in"], cl["cost"]["cache_read"]), (95, 80))
+        cx = type(HARNESS["codex"])().read(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 50, "cached_input_tokens": 40, "output_tokens": 3}}))
+        self.assertEqual((cx["cost"]["tok_in"], cx["cost"]["cache_read"]), (50, 40))
+        gk = type(HARNESS["grok"])().read(json.dumps({"type": "result", "is_error": False, "result": "ok", "usage": {"inputTokens": 12, "cacheReadTokens": 30, "outputTokens": 2}}))
+        self.assertEqual((gk["cost"]["tok_in"], gk["cost"]["cache_read"]), (42, 30))
+        oc = type(HARNESS["opencode"])().read(json.dumps({"type": "step_finish", "part": {"reason": "stop", "cost": 0.1, "tokens": {"input": 10, "output": 5, "cache": {"read": 25}}}}))
+        self.assertEqual((oc["cost"]["tok_in"], oc["cost"]["cache_read"]), (35, 25))
 
 
 if __name__ == "__main__":

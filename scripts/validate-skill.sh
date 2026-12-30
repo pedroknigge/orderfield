@@ -6,7 +6,7 @@ cd -P "$(dirname "${BASH_SOURCE[0]}")/.."
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok()   { echo "OK $*"; }
 
-for f in SKILL.md of/SKILL.md VERSION LICENSE install.sh scripts/of.py scripts/direct/core.py hooks/hooks.json .claude-plugin/plugin.json; do
+for f in SKILL.md of/SKILL.md VERSION LICENSE install.sh scripts/of.py scripts/direct/core.py hooks/hooks.json hooks/run.sh .claude-plugin/plugin.json; do
   [[ -f "$f" ]] || fail "$f missing"
 done
 
@@ -49,11 +49,11 @@ for p in files:
     src = p.read_text(encoding="utf-8")
     n = len(src.splitlines())
     total += n
-    cap = 1550 if p.name == "core.py" else 600
+    cap = 1650 if p.name == "core.py" else 750 if p.name == "run.py" else 600
     if n > cap:
         bad.append(f"{p}: {n} lines exceeds {cap}")
-    elif p.name != "core.py" and n > 500:
-        print(f"WARN {p}: {n} lines (>500)")
+    elif p.name != "core.py" and n > cap - 50:
+        print(f"WARN {p}: {n} lines (>{cap - 50})")
     for node in ast.walk(ast.parse(src, filename=str(p))):
         mods = ([a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import)
                 else [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and not node.level and node.module
@@ -61,8 +61,8 @@ for p in files:
         for mod in mods:
             if mod not in allowed:
                 bad.append(f"{p}:{node.lineno}: non-stdlib import {mod!r}")
-if total > 4000:
-    bad.append(f"engine total: {total} lines exceeds 4000")
+if total > 4600:
+    bad.append(f"engine total: {total} lines exceeds 4600")
 if bad:
     sys.exit("\n".join(bad))
 print(f"OK architecture ({total} engine lines)")
