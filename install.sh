@@ -6,7 +6,7 @@ set -euo pipefail
 NAME="orderfield"
 REPO_URL="${ORDERFIELD_REPO:-https://github.com/pedroknigge/orderfield.git}"
 # INSTALL-001: remote fetch pins this release; keep in lockstep with VERSION.
-DEFAULT_VERSION="2.0.4"
+DEFAULT_VERSION="2.0.5"
 KNOWN_HARNESSES=(claude codex cursor opencode orca grok qwen)
 # agy is not a KNOWN_HARNESSES entry; dests are under .gemini/ (see agy_dests).
 BEGIN_MARKER="<!-- BEGIN orderfield skill -->"
@@ -287,6 +287,7 @@ copy_skill_surface() {
       cp -a "$SRC/$rel" "$dest/$rel"
     fi
   done
+  chmod +x "$dest/hooks/run.sh" 2>/dev/null || true
 }
 
 # The destination can be below the source, or be the source: each installed copy
@@ -445,6 +446,93 @@ write_codex_pointer() {
   echo "pointer $agents_md"
 }
 
+sync_hooks_json() {
+  local mode="$1" target="$2" template="$3" run_sh="$4"
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$mode" "$target" "$template" "$run_sh" <<'PY'
+import json, os, sys
+from pathlib import Path
+
+mode, target_s, tmpl_s, run_sh = sys.argv[1:5]
+target = Path(target_s)
+marker = "/orderfield/hooks/run.sh"
+old_raw = None
+old_data = None
+data = {}
+if target.exists():
+    try:
+        old_raw = target.read_text(encoding="utf-8")
+        loaded = json.loads(old_raw)
+        if not isinstance(loaded, dict):
+            print(f"warn: skip {target} (not a JSON object)", file=sys.stderr)
+            sys.exit(0)
+        old_data = json.loads(old_raw)
+        data = loaded
+    except (OSError, ValueError) as exc:
+        print(f"warn: skip {target} ({exc})", file=sys.stderr)
+        sys.exit(0)
+elif mode == "remove":
+    sys.exit(0)
+
+def is_ours(entry):
+    if not isinstance(entry, dict):
+        return False
+    cmd = entry.get("command")
+    if isinstance(cmd, str) and marker in cmd:
+        return True
+    nested = entry.get("hooks")
+    return isinstance(nested, list) and bool(nested) and all(is_ours(x) for x in nested)
+
+hooks = data.get("hooks")
+if hooks is None:
+    hooks = {}
+elif not isinstance(hooks, dict):
+    print(f"warn: skip {target} (hooks is not a JSON object)", file=sys.stderr)
+    sys.exit(0)
+
+cleaned = {}
+for ev, entries in hooks.items():
+    if isinstance(entries, list):
+        kept = [e for e in entries if not is_ours(e)]
+        if kept:
+            cleaned[ev] = kept
+    else:
+        cleaned[ev] = entries
+
+if mode == "remove":
+    data["hooks"] = cleaned
+    if not cleaned and set(data.keys()) <= {"hooks", "version"}:
+        target.unlink()
+        print(f"removed {target}")
+        sys.exit(0)
+    if old_data == data:
+        sys.exit(0)
+    tmp = target.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, target)
+    print(f"stripped hooks from {target}")
+    sys.exit(0)
+
+tmpl_text = Path(tmpl_s).read_text(encoding="utf-8").replace("${HOME}/.agents/skills/orderfield/hooks/run.sh", run_sh)
+tmpl = json.loads(tmpl_text)
+if "version" in tmpl and "version" not in data:
+    data["version"] = tmpl["version"]
+for ev, entries in tmpl.get("hooks", {}).items():
+    if ev in cleaned and not isinstance(cleaned[ev], list):
+        print(f"warn: skip {target} ({ev} is not a list)", file=sys.stderr)
+        sys.exit(0)
+    cleaned.setdefault(ev, []).extend(entries)
+data["hooks"] = cleaned
+if old_data == data:
+    sys.exit(0)
+target.parent.mkdir(parents=True, exist_ok=True)
+tmp = target.with_suffix(f".{os.getpid()}.tmp")
+tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+os.replace(tmp, target)
+print(f"hooks {target}")
+PY
+}
+
 copied=0
 removed=0
 
@@ -530,6 +618,8 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   done
   uninstall_agy_dests
   uninstall_of_path
+  sync_hooks_json remove "$base/.codex/hooks.json" "" ""
+  sync_hooks_json remove "$base/.cursor/hooks.json" "" ""
   if [[ -f "$base/.codex/AGENTS.md" ]]; then
     strip_block "$base/.codex/AGENTS.md"
     echo "stripped Codex pointer"
@@ -560,6 +650,10 @@ fi
 
 if [[ "$MODE" == "global" && -d "$base/.codex" ]]; then
   write_codex_pointer "$base/.codex/AGENTS.md"
+  sync_hooks_json install "$base/.codex/hooks.json" "$SRC/hooks/codex-hooks.json" "$base/.agents/skills/$NAME/hooks/run.sh"
+fi
+if [[ "$MODE" == "global" && -d "$base/.cursor" ]]; then
+  sync_hooks_json install "$base/.cursor/hooks.json" "$SRC/hooks/cursor-hooks.json" "$base/.agents/skills/$NAME/hooks/run.sh"
 fi
 
 chmod +x "$SRC/scripts/of.py" || true

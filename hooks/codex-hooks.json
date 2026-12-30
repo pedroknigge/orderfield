@@ -1,0 +1,5 @@
+{"hooks": {
+  "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [{"type": "command", "command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" start", "timeout": 10}]}],
+  "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|apply_patch", "hooks": [{"type": "command", "command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" pre", "timeout": 5}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" stop", "timeout": 10}]}]
+}}

@@ -151,6 +151,43 @@ class Team(Base):
         self.quota(claude=20, codex=20)
         self.assertIn("do not ask the user", self.call("team")[1])
 
+    def test_orca_bin_skips_gnome_reader_and_honors_override(self):
+        from unittest import mock
+        from direct import team
+        gnome = self.bin / "orca"
+        gnome.write_text("#!/usr/bin/python3\n# GNOME screen reader\nimport orca\n")
+        gnome.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin), "ORCA_CLI_COMMAND": "", "ORCA_WORKTREE_ID": ""}, clear=False), \
+                mock.patch.object(team.sys, "platform", "linux"):
+            self.assertEqual(team.orca_bin(), "")
+        ide = self.bin / "orca-ide"
+        ide.write_text("#!/bin/sh\n")
+        ide.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin), "ORCA_CLI_COMMAND": "", "ORCA_WORKTREE_ID": ""}, clear=False), \
+                mock.patch.object(team.sys, "platform", "linux"):
+            self.assertEqual(team.orca_bin(), str(ide))
+        custom = self.bin / "my-orca"
+        custom.write_text("#!/bin/sh\n")
+        custom.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin), "ORCA_CLI_COMMAND": str(custom)}, clear=False):
+            self.assertEqual(team.orca_bin(), str(custom))
+
+    def test_native_agy_usage_fallback_and_cooldown(self):
+        from direct import team
+        agy = self.bin / "agy"
+        agy.write_text('#!/bin/sh\necho "5h window: 70% used, weekly: 20% left"\n')
+        agy.chmod(0o755)
+        out = self.call("team", OF_HARNESS="agy")[1]
+        self.assertIn("20% left", out)
+        agy.write_text(f"#!{sys.executable}\nimport json, time\nprint(json.dumps({{'usedPercent': 35, 'resetsAt': (time.time()+3600)*1000}}))\n")
+        agy.chmod(0o755)
+        self.assertIn("65% left", self.call("team", OF_HARNESS="agy")[1])
+        live = self.d / ".orderfield/live"
+        team.note_limit(live, "claude", time.time() + 120, "429")
+        rc, err = self.go("--with", "claude")
+        self.assertEqual(rc, 2)
+        self.assertIn("rate limit", err)
+
 
 if __name__ == "__main__":
     unittest.main()
