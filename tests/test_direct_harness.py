@@ -66,11 +66,32 @@ class Readers(unittest.TestCase):
         self.assertEqual([x for x in allow if x.startswith("Edit")], ["Edit(./Dockerfile)", "Edit(./Dockerfile/**)", "Edit(./tests/**)"])
 
     def test_codex_uses_the_documented_effort_flag(self):
-        o = SimpleNamespace(files=["a.py"], command="true", model="gpt", effort="low")
-        a = HARNESS["codex"].argv("x", o, Path("."), "t")
-        self.assertEqual(a[a.index("--effort") + 1], "low")
-        self.assertFalse(any("model_reasoning_effort" in x for x in a))
-        self.assertIn('approval_policy="never"', a)
+        for effort in ("low", "medium", "high", "xhigh"):
+            o = SimpleNamespace(files=["a.py"], command="true", model="gpt", effort=effort)
+            a = HARNESS["codex"].argv("x", o, Path("."), "t")
+            self.assertEqual(a[a.index("--effort") + 1], effort)
+            self.assertFalse(any("model_reasoning_effort" in x for x in a))
+            self.assertIn('approval_policy="never"', a)
+        none = HARNESS["codex"].argv("x", SimpleNamespace(files=["a.py"], command="true", model="gpt", effort=""), Path("."), "t")
+        self.assertNotIn("--effort", none)
+        self.assertFalse(any("model_reasoning_effort" in x for x in none))
+
+    def test_codex_older_than_the_minimum_stops(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as raw:
+            d = Path(raw)
+            old, new, blank = d / "old", d / "new", d / "blank"
+            for path, text in ((old, "#!/bin/sh\necho 'codex-cli 0.179.0'\n"),
+                               (new, "#!/bin/sh\necho 'codex-cli 0.180.0'\n"),
+                               (blank, "#!/bin/sh\necho 'not a version'\n")):
+                path.write_text(text)
+                path.chmod(0o755)
+            h = HARNESS["codex"]
+            self.assertEqual(h.min_version, "0.180.0")
+            self.assertEqual(h.too_old(str(old)), "codex 0.179.0 is older than 0.180.0. Update Codex.")
+            self.assertEqual(h.too_old(str(new)), "")
+            self.assertEqual(h.too_old(str(blank)), "")  # unread is not proof that the CLI is old
+            self.assertEqual(HARNESS["claude"].too_old(str(old)), "")
 
     def test_no_child_gets_a_bypass_flag(self):
         o = SimpleNamespace(files=["a.py"], command="true", model="m", effort="low")

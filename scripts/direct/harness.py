@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -38,16 +39,37 @@ def wrote(tool: str, data) -> list[str]:
     return [str(data[k]) for k in ("file_path", "filePath", "path", "target_file", "TargetFile", "AbsolutePath") if data.get(k)][:1]
 
 
+def installed_version(exe: str) -> str:
+    """The first x.y.z in `--version`. Empty: the CLI gave no version that this check can read."""
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    m = re.search(r"\b(\d+\.\d+\.\d+)\b", (r.stdout or "") + "\n" + (r.stderr or ""))
+    return m.group(1) if m else ""
+
+
 class Harness:
     binary = ""
     drop_env: tuple = ()
     close_s = 3  # time to close after SIGTERM
     model = effort = ""  # empty: the default of the user
     effort_needs_model = False
+    min_version = ""  # empty: no minimum. A later harness can set this.
     own: tuple = ()  # where its edit tool keeps plans and notes, below the home of the user
 
     def env(self, o, root) -> dict:
         return {}
+
+    def too_old(self, exe: str) -> str:
+        """Empty if this CLI can run. Else the stop message. An unread version does not stop: it is not proof of an old CLI."""
+        if not self.min_version:
+            return ""
+        got = installed_version(exe)
+        if not got or tuple(map(int, got.split("."))) >= tuple(map(int, self.min_version.split("."))):
+            return ""
+        name = "Codex" if self.binary == "codex" else self.binary
+        return f"{self.binary} {got} is older than {self.min_version}. Update {name}."
 
     def argv(self, exe, o, root, text) -> list:
         raise NotImplementedError
@@ -180,6 +202,7 @@ class OpenCode(Harness):
 class Codex(Harness):
     """The sandbox limits writes to the project. Codex reads files through the shell, so commands stay open."""
     binary = "codex"
+    min_version = "0.180.0"  # --effort on `codex exec` starts here
     text = ""
 
     def argv(self, exe, o, root, text):

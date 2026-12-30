@@ -44,6 +44,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `waits for a free place` | The memory of the machine allows no more children now. `OF_MAX_CHILDREN` changes the limit |
 | `this harness is not known` | Ask the user which agent CLI the children can use. Then `--with NAME` |
 | `is not on PATH` | Install that CLI, or do the part yourself |
+| `is older than` | Update that CLI. Codex must be 0.180.0 or newer |
 | `PERMISSION DENIED` | The child tried a tool or a file that it does not have. Its report says if this matters |
 | `WROTE OUTSIDE ITS FILES` | Look at that file. Another child can have the same one |
 | `HUNG` | 15 minutes with no output and no processor time. Change this with `--quiet-limit S`; 0 never stops the child |

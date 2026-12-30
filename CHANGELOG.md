@@ -2,6 +2,15 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.6
+
+Codex children use `--effort`. An older Codex stops with a message to update.
+
+- **Codex `--effort`:** `of run` passes `--effort` to `codex exec`. Codex 0.180.0 added that flag. `-c model_reasoning_effort` is gone.
+- **Minimum Codex 0.180.0:** if the installed Codex is older, `of run` and `of loop` stop before the child starts. The message names the installed version and 0.180.0, and asks the user to update Codex. If `codex --version` gives no version that the check can read, the child still starts: an unread version is not proof that the CLI is old.
+- **Support window:** Orderfield supports a harness CLI for 30 days.
+- **Proof:** `tests/test_direct_harness.py`, `tests/test_direct_run.py`, `tests/test_direct_loop.py`, `tests/test_site.py`.
+
 ## 2.0.5
 
 Adds prefix-cache fan-out, circuit breakers, fast multi-harness hooks, incremental trail indexing, loop hardening, safe Orca resolution, and usage totals.

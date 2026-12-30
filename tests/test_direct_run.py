@@ -208,6 +208,7 @@ print(json.dumps(dict(type="result", is_error=False, result="ok", usage={{}})))
 
     def test_the_message_of_a_failed_harness_is_its_report(self):
         (self.bin / "codex").write_text("""#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex-cli 0.180.0"; exit 0; fi
 echo '{"type":"turn.failed","error":{"message":"usage limit reached"}}'
 sleep 20
 """)
@@ -556,7 +557,9 @@ time.sleep(30)
         subprocess.run(["git", "add", "a.py"], cwd=self.d, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.d, check=True)
         (self.bin / "codex").write_text(f"""#!{sys.executable}
-import json, pathlib
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("codex-cli 0.180.0"); raise SystemExit(0)
 pathlib.Path("a.py").write_text("ok\\n")
 pathlib.Path("sneaky.py").write_text("bad\\n")
 pathlib.Path("peer.py").write_text("peer\\n")
@@ -586,7 +589,9 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 5, "outp
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.d, check=True)
         self.of("start", "--no-loop", text="build a\n", cwd=sub)
         (self.bin / "codex").write_text(f"""#!{sys.executable}
-import json, pathlib
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("codex-cli 0.180.0"); raise SystemExit(0)
 pathlib.Path("a.py").write_text("ok\\n")
 pathlib.Path("sneaky.py").write_text("bad\\n")
 print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "done"}}}}), flush=True)
@@ -619,6 +624,27 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "rate limit rea
         rc3, out3 = self.child(name="b", lines="L3", files="b.py")
         self.assertEqual(rc3, 2, out3)
         self.assertIn("rate limit", out3)
+
+    def test_an_old_codex_stops_before_the_child_and_a_supported_one_runs(self):
+        fake = f"""#!{sys.executable}
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("codex-cli VERSION"); raise SystemExit(0)
+pathlib.Path("a.py").write_text("ok\\n")
+print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "done"}}}}), flush=True)
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 1, "output_tokens": 1}}}}), flush=True)
+"""
+        (self.bin / "codex").write_text(fake.replace("VERSION", "0.179.0"))
+        (self.bin / "codex").chmod(0o755)
+        rc, out = self.child("--with", "codex", "--effort", "low")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("codex 0.179.0 is older than 0.180.0. Update Codex.", out)
+        self.assertFalse((self.d / "a.py").exists())
+        (self.bin / "codex").write_text(fake.replace("VERSION", "0.180.0"))
+        (self.bin / "codex").chmod(0o755)
+        rc, out = self.child("--with", "codex", "--effort", "high")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.d / "a.py").read_text(), "ok\n")
 
 
 if __name__ == "__main__":

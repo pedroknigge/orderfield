@@ -280,6 +280,8 @@ print(json.dumps(dict(type="result", is_error=cfg.get("error", False), result=cf
 
 FAKE_CODEX = '''#!{py}
 import json, sys
+if "--version" in sys.argv:
+    print("codex-cli 0.180.0"); raise SystemExit(0)
 open("argv-codex.json", "w", encoding="utf-8").write(json.dumps(sys.argv[1:]))
 open("prompt-codex", "w", encoding="utf-8").write(sys.stdin.read())
 report = json.load(open("audit.json", encoding="utf-8"))["report"]
