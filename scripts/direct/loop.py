@@ -39,7 +39,7 @@ RUNNER_PY = '''import os, pathlib, subprocess, sys
 root = pathlib.Path(__file__).resolve().parents[2]
 os.chdir(root)
 found = False
-for c in sorted(pathlib.Path(r"{d}").glob("case-*.sh")):
+for c in sorted(pathlib.Path(r"__DIR__").glob("case-*.sh")):
     found = True
     lines = c.read_text(encoding="utf-8").splitlines()
     i = 0
@@ -416,7 +416,7 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
                 (f.root / d / "run.sh").write_text(RUNNER.format(d=d), encoding="utf-8")
                 check = f"sh {d}/run.sh"
             else:
-                (f.root / d / "run.py").write_text(RUNNER_PY.format(d=d), encoding="utf-8")
+                (f.root / d / "run.py").write_text(RUNNER_PY.replace("__DIR__", d), encoding="utf-8")
                 check = f'"{sys.executable}" "{d}/run.py"'
             procs[name] = subprocess.Popen([sys.executable, of.ENTRY, "run", name, of.spans(g), "review", "--review",
                                             "--files", d, "--check", check, *extra], cwd=f.root, stdin=subprocess.DEVNULL)
