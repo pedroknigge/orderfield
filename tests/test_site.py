@@ -99,6 +99,26 @@ class Site(unittest.TestCase):
         self.assertLess(readme_install.find("Paste this in Claude Code"), readme_install.find("Install by hand"))
         self.assertNotIn("SHA-256 pin", readme)
 
+    def test_install_button_switches_platforms_and_agent_prompt(self) -> None:
+        self.assertNotIn("popovertarget", self.html)
+        self.assertIn('"operatingSystem": "macOS, Linux, Windows"', self.html)
+        for prefix in ("hero", "cta"):
+            trigger = f"{prefix}-install-trigger"
+            menu = f"{prefix}-install-menu"
+            self.assertIn(f'id="{trigger}"', self.html)
+            self.assertIn(f'commandfor="{menu}"', self.html)
+            self.assertIn('command="toggle-popover"', self.html)
+            self.assertIn(f'id="{menu}" class="install-menu" popover="auto"', self.html)
+            self.assertIn(f'<div focusgroup="menu nomemory" aria-labelledby="{trigger}">', self.html)
+            menu_block = self.html.split(f'id="{menu}"', 1)[1].split("</div>\n              </div>", 1)[0]
+            for opt in ("unix", "windows", "agent"):
+                self.assertIn(f'data-install-option="{opt}"', menu_block)
+        for cid in ("unix-install-cmd", "windows-install-cmd", "agent-install-prompt"):
+            self.assertIn(f'id="{cid}"', self.html)
+        js = (SITE / "assets" / "main.js").read_text(encoding="utf-8")
+        for hook in ("data-install-picker", "data-install-option", "userAgentData?.platform", "/win/i.test"):
+            self.assertIn(hook, js)
+
 
 if __name__ == "__main__":
     unittest.main()
