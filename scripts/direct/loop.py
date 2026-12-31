@@ -538,7 +538,8 @@ RULES = """rules of the loop:
 - If the user stops the loop: of loop --off 'the words of the user'
 - For a second model on review or plan audit, run of team --all, ask the user, then pass --with HARNESS.
 - Do a step that nobody can undo (push, release, send) only after LOOP CLEAN.
-- At the end, tell the user the passes and the defects. Propose at most three improvements with a number that you measured; do not do them."""
+- At the end, tell the user the passes and the defects. Propose at most three improvements with a number that you measured; do not do them.
+- At close, ask the user before adding a missing project test or repository rule for a repaired defect. Verify any accepted check before commit."""
 
 
 def register(verb) -> None:

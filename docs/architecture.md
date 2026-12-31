@@ -41,7 +41,7 @@
 2. `of need` and `of plan` add requirements below a line, each with its source. Before work, `of loop --plan` audits those requirements against `ORDER.md` and sources.
 3. `of prove` and `of run` execute a command from the project root and record the result for the lines.
 4. `of amend` adds the new words. The lines that it names open again.
-5. `of close` refuses while a line is open, while a line of a plan was not read, or while the loop has work. It then runs each proof again. It reports dropped requirements, rejected cases, plan lines kept with no requirement, and usage totals.
+5. `of close` refuses while a line is open, while a line of a plan was not read, or while the loop has work. It then runs each proof again. It reports dropped requirements, rejected cases, repaired loop defects, plan lines kept with no requirement, and usage totals.
 
 ## Guarantees
 

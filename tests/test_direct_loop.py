@@ -272,6 +272,48 @@ class Loop(Base):
             if args == ("close",):
                 self.assertIn("The loop was turned off: at start (--no-loop)", r.stdout + r.stderr)
 
+    def test_close_lists_repaired_loop_defects_capped_at_three_and_skips_rejected(self):
+        self.plan(p1={
+            "L1": [
+                ["add works", "test -f f1"],
+                ["for all numbers", "test -f f2"],
+                ["all numbers", "exit 1"],
+            ],
+            "L2": [
+                ["sub works", "test -f f3"],
+                ["for zero", "test -f f4"],
+            ],
+        })
+        self.of("prove", "L1-L2", TRUE)
+        self.loop(rc=1)
+        for name in ("f1", "f2", "f3", "f4"):
+            (self.d / name).touch()
+        self.loop("--reject", "c3", "duplicate reading")
+        self.of("prove", "L1-L2", TRUE)
+        self.plan()
+        self.assertIn("LOOP CLEAN", self.loop())
+        before = sorted(str(p.relative_to(self.d)) for p in self.d.rglob("*") if ".orderfield" not in p.parts)
+        out = self.of("close")
+        after = sorted(str(p.relative_to(self.d)) for p in self.d.rglob("*") if ".orderfield" not in p.parts)
+        self.assertIn("CLOSED.", out)
+        self.assertIn("Repaired loop defects. Ask the user if any needs a project test or repository rule; write nothing before yes:", out)
+        self.assertIn("c1  L1  add works: because", out)
+        self.assertIn("c2  L1  for all numbers: because", out)
+        self.assertIn("c4  L2  sub works: because", out)
+        self.assertIn("  (+1 more)", out)
+        section = out.split("Repaired loop defects.", 1)[1].split("(+1 more)", 1)[0]
+        self.assertNotIn("c3", section)
+        self.assertNotIn("c5", section)
+        self.assertIn("c3: duplicate reading", out)
+        self.assertEqual(after, before)
+        self.of("start", text="clean request\n")
+        self.of("prove", "L1", TRUE)
+        self.plan()
+        self.loop()
+        clean_out = self.of("close")
+        self.assertIn("CLOSED.", clean_out)
+        self.assertNotIn("Repaired loop defects.", clean_out)
+
 
 FAKE_AUDIT = '''#!{py}
 import json, sys

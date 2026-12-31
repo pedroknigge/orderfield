@@ -75,6 +75,7 @@ NORMATIVE_MARKDOWN = (
     "docs/troubleshooting.md",
     "docs/glossary.md",
     "docs/design/writing-standard.md",
+    "docs/design/measure-changes.md",
 )
 PYTHON_GLOBS = ("scripts/direct/*.py", "scripts/of.py")
 

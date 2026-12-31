@@ -6,7 +6,7 @@ Orderfield uses an ASD-STE100-aligned writing standard for its documents and for
 
 | Surface | Rule |
 | --- | --- |
-| Internal docs | `AGENTS.md`, `SKILL.md`, `of/SKILL.md`, `README.md`, `PRINCIPLES.md`, `CONTRIBUTING.md`, `SECURITY.md`, `DEPENDENCIES.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/troubleshooting.md`, `docs/glossary.md`, and this file |
+| Internal docs | `AGENTS.md`, `SKILL.md`, `of/SKILL.md`, `README.md`, `PRINCIPLES.md`, `CONTRIBUTING.md`, `SECURITY.md`, `DEPENDENCIES.md`, `docs/architecture.md`, `docs/roadmap.md`, `docs/troubleshooting.md`, `docs/glossary.md`, `docs/design/measure-changes.md`, and this file |
 | `of` human text | Notes, hints, errors and help text in the string literals of `scripts/direct/*.py` and `scripts/of.py` |
 | Standard terms | Approved terms in [docs/glossary.md](../glossary.md) |
 

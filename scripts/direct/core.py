@@ -1439,6 +1439,16 @@ def close(o) -> None:
     if rejected := [e for e in f.events() if e["k"] == "reject"]:
         print("Tell the user which findings of the loop you rejected, and why:")
         print("\n".join(f"  {e['case']}: {e['why']}" for e in rejected))
+    repaired = sorted(
+        {(e["case"], i, e.get("rule", ""), e.get("why", "")) for i, x in now.items() if i in code for e in x["all"] if "case" in e and e.get("ok")},
+        key=lambda x: (int(x[0][1:]) if x[0][1:].isdigit() else 0, order(x[1]), x[0]),
+    )
+    if repaired:
+        print("Repaired loop defects. Ask the user if any needs a project test or repository rule; write nothing before yes:")
+        for c, i, rule, why in repaired[:3]:
+            print(f"  {c}  {label(i)}  {rule}" + (f": {why}" if why else ""))
+        if len(repaired) > 3:
+            print(f"  (+{len(repaired) - 3} more)")
     if gone := [e for e in f.events() if e["k"] == "drop"]:
         print("Tell the user which requirements you dropped, and why:")
         print("\n".join(f"  {label(e['id'])} {e['text']}: {e['why']}" for e in gone))
