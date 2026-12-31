@@ -39,7 +39,7 @@ class Install(unittest.TestCase):
     def test_the_installed_copy_works_and_has_only_what_it_needs(self):
         self.sh("--global")
         got = self.files(self.skill)
-        self.assertEqual({p.split("/")[0] for p in got}, {"SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "of", "scripts", "hooks", ".claude-plugin"})
+        self.assertEqual({p.split("/")[0] for p in got}, {"SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1", "of", "scripts", "hooks", ".claude-plugin"})
         self.assertEqual({p for p in got if p.startswith("scripts/")},
                          {"scripts/of.py", *(f"scripts/direct/{p.name}" for p in (ROOT / "scripts/direct").glob("*.py"))})
         self.assertLess(sum((self.skill / p).stat().st_size for p in got), 300_000)
@@ -124,7 +124,7 @@ class Install(unittest.TestCase):
         shutil.copy(ROOT / "install.sh", d)
         name = f"orderfield-{VERSION}.tar.gz"
         with tarfile.open(d / name, "w:gz") as t:
-            for p in ("SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "of", "scripts", "hooks", ".claude-plugin"):
+            for p in ("SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1", "of", "scripts", "hooks", ".claude-plugin"):
                 t.add(ROOT / p, f"orderfield-{VERSION}/{p}", filter=lambda x: None if "__pycache__" in x.name else x)
         (d / "SHA256SUMS").write_text(f"{hashlib.sha256((d / name).read_bytes()).hexdigest()}  {name}\n")
         return d, {"ORDERFIELD_ARCHIVE": str(d / name), "ORDERFIELD_SHA256SUMS": str(d / "SHA256SUMS")}

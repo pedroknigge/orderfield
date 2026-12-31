@@ -70,6 +70,10 @@ class Site(unittest.TestCase):
             "curl -fsSL https://github.com/pedroknigge/orderfield/"
             "releases/latest/download/install.sh | bash -s -- --global --from-release"
         )
+        windows = (
+            "powershell -NoProfile -ExecutionPolicy Bypass -Command "
+            "\"irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex\""
+        )
         prompt = "Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode"
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         publish = (ROOT / "PUBLISH.md").read_text(encoding="utf-8")
@@ -80,6 +84,8 @@ class Site(unittest.TestCase):
             ("PUBLISH.md", publish),
         ):
             self.assertIn(one, text, name)
+            self.assertIn(windows, text, name)
+            self.assertIn("On Windows, run:", text, name)
             self.assertIn("Install Orderfield globally.", text, name)
         self.assertIn(prompt, self.html)
         self.assertIn(prompt, readme)

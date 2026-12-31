@@ -40,6 +40,7 @@ class VersionStamp(unittest.TestCase):
             "site/index.html": "Orderfield 0.1.0 is out /v0.1.0/ width 1.0\n",
             "site/llms.txt": "Version: 0.1.0. License\n",
             "install.sh": 'DEFAULT_VERSION="0.1.0"\n',
+            "install.py": 'DEFAULT_VERSION = "0.1.0"\n',
             "CHANGELOG.md": (
                 "# Changelog\n\n## 0.1.1\n\n- new cut\n\n"
                 "## 0.1.0\n\n- old cut\n"

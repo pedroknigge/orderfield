@@ -53,18 +53,20 @@ Publish the installer, the archive and their SHA-256 sums.
 asset_dir="$(mktemp -d)"
 git archive --format=tar --prefix="orderfield-${release_version}/" "$release_tag" \
   | gzip -n > "${asset_dir}/orderfield-${release_version}.tar.gz"
-cp install.sh "${asset_dir}/install.sh"
+cp install.sh install.py install.ps1 "${asset_dir}/"
 (
   cd "$asset_dir"
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum install.sh "orderfield-${release_version}.tar.gz" > SHA256SUMS
+    sha256sum install.sh install.py install.ps1 "orderfield-${release_version}.tar.gz" > SHA256SUMS
   else
-    shasum -a 256 install.sh "orderfield-${release_version}.tar.gz" > SHA256SUMS
+    shasum -a 256 install.sh install.py install.ps1 "orderfield-${release_version}.tar.gz" > SHA256SUMS
   fi
 )
 python3 scripts/check_release_assets.py --assets "$asset_dir" --version "$release_version"
 gh release upload "$release_tag" \
   "${asset_dir}/install.sh" \
+  "${asset_dir}/install.py" \
+  "${asset_dir}/install.ps1" \
   "${asset_dir}/orderfield-${release_version}.tar.gz" \
   "${asset_dir}/SHA256SUMS"
 ```
@@ -77,7 +79,7 @@ test "$(git rev-list -n 1 "$release_tag")" = "$(git rev-parse origin/main)"
 test "$(gh release view "$release_tag" --json tagName --jq .tagName)" = "$release_tag"
 test -n "$(gh release view "$release_tag" --json publishedAt --jq .publishedAt)"
 gh release view "$release_tag" --json url,tagName,isDraft,isPrerelease,publishedAt
-test "$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')" = "SHA256SUMS install.sh orderfield-${release_version}.tar.gz"
+test "$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')" = "SHA256SUMS install.py install.ps1 install.sh orderfield-${release_version}.tar.gz"
 ```
 
 `scripts/check_release_assets.py` is that assertion as a command. `validate-skill.sh` runs it, so dropping the three names from this page fails the pre-publish gate. `--assets` checks the directory you are about to upload. The `gh release view` line above is the remote half; run it after upload. Call the release complete only after both succeed.
@@ -93,6 +95,8 @@ asset_base="https://github.com/pedroknigge/orderfield/releases/download/${releas
 verify_root="$(mktemp -d)"
 curl -fsSL "$asset_base/SHA256SUMS" -o "$verify_root/SHA256SUMS"
 curl -fsSL "$asset_base/install.sh" -o "$verify_root/install.sh"
+curl -fsSL "$asset_base/install.py" -o "$verify_root/install.py"
+curl -fsSL "$asset_base/install.ps1" -o "$verify_root/install.ps1"
 curl -fsSL "$asset_base/orderfield-${release_version}.tar.gz" \
   -o "$verify_root/orderfield-${release_version}.tar.gz"
 python3 - "$verify_root" <<'PY'
@@ -114,8 +118,9 @@ for path in root.iterdir():
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != expected:
         raise SystemExit(f"SHA-256 mismatch: {path.name}")
-if "install.sh" not in wanted:
-    raise SystemExit("SHA256SUMS missing install.sh")
+for needed in ("install.sh", "install.py", "install.ps1"):
+    if needed not in wanted:
+        raise SystemExit(f"SHA256SUMS missing {needed}")
 print("SHA-256 ok")
 PY
 ```
@@ -141,24 +146,35 @@ grep -q "version: \"$release_version\"" "$remote_root/.agents/skills/of/SKILL.md
 Agents get this prompt first. The README and the site show it as its own copy block:
 
 ```
-Install Orderfield globally. Run this command:
-
+Install Orderfield globally.
+On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
-
-Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+On Windows, run:
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+Then run of --version and report the version.
+If the shell cannot find of on macOS or Linux, put ~/.local/bin on PATH and run of --version again.
+If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and run of --version again.
 ```
 
-People who install by hand on macOS or Linux run this one line. It uses `releases/latest/download`, so a new release does not need a docs bump of the URL:
+People who install by hand use one line. It uses `releases/latest/download`, so a new release does not need a docs bump of the URL.
+
+macOS and Linux:
 
 ```bash
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 ```
 
-`install.sh --from-release` downloads the tag-pinned archive of its baked-in version and checks that archive against `SHA256SUMS`. A separate check of `install.sh` against the same `SHA256SUMS` file adds no extra protection: both files come from the same origin. The README and the site keep that manual check as an optional path.
+Windows PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+```
+
+`install.sh --from-release` and `install.py --from-release` download the tag-pinned archive of the baked-in version and check that archive against `SHA256SUMS`. A separate check of `install.sh` against the same `SHA256SUMS` file adds no extra protection: both files come from the same origin. The README and the site keep that manual check as an optional path.
 
 The publisher still verifies the uploaded assets with the commands in **Install from the release** above.
 
 ## Limits of the install path
 
-- `npx skills add pedroknigge/orderfield` has no version argument. The path with a pin is `install.sh`.
+- `npx skills add pedroknigge/orderfield` has no version argument. The path with a pin is `install.sh` on macOS and Linux, and `install.ps1` on Windows.
 - The releases have SHA-256 sums and no signature.

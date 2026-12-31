@@ -6,7 +6,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 
 | What you see | What to do |
 |---|---|
-| `of: command not found` | Put `~/.local/bin` on PATH, or run `python3 ~/.agents/skills/orderfield/scripts/of.py` |
+| `of: command not found` | The Windows installer adds `%USERPROFILE%\.local\bin` to the user PATH. Open a new terminal. On macOS or Linux, put `~/.local/bin` on PATH, or run `python3 ~/.agents/skills/orderfield/scripts/of.py` |
 | `Orderfield needs Python 3.11+` | Install a newer Python. macOS has an old one in `/usr/bin` |
 | `of --version` is not the version that you installed | `which -a of` shows a second copy. Install again with `--global` |
 | `SHA-256 mismatch` | Do not continue. Download the release again |
@@ -34,6 +34,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `printed more than 1024 MB` | The check prints without an end. Repair it, or make it print less |
 | `NOT CLOSED` | It names the lines. Only the user can drop one of their lines |
 | `fails now` | The proof passed before. Something changed after it. Repair the project, not the proof |
+| `is not recognized` | On Windows a case runs in `cmd.exe`. Rewrite it as a portable command, for example `py -3 -c "import pathlib,sys; sys.exit(0 if pathlib.Path('x').is_file() else 1)"` |
 
 ## Children
 
