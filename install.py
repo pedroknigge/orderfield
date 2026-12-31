@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -181,15 +182,48 @@ def harness_present(base: Path, name: str) -> bool:
     return shutil.which(name) is not None or (name == "cursor" and any(shutil.which(x) for x in ("agent", "cursor-agent")))
 
 
+def _norm_path(entry: str) -> str:
+    return os.path.expandvars(entry).rstrip("\\/").lower()
+
+
+def add_user_path(bindir: Path) -> None:
+    """Put bindir on PATH for this process, and on the Windows user PATH."""
+    entry = str(bindir)
+    parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    if not any(_norm_path(p) == _norm_path(entry) for p in parts):
+        os.environ["PATH"] = entry + os.pathsep + os.environ.get("PATH", "")
+    if os.name != "nt":
+        return
+    import ctypes
+    import winreg
+
+    key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment")
+    try:
+        try:
+            raw, typ = winreg.QueryValueEx(key, "Path")
+        except FileNotFoundError:
+            raw, typ = "", winreg.REG_EXPAND_SZ
+        items = [p for p in str(raw).split(";") if p]
+        if any(_norm_path(p) == _norm_path(entry) for p in items):
+            print(f"{entry} is already on the user PATH.")
+            return
+        items.append(entry)
+        kind = typ if typ in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) else winreg.REG_EXPAND_SZ
+        winreg.SetValueEx(key, "Path", 0, kind, ";".join(items))
+    finally:
+        winreg.CloseKey(key)
+    with contextlib.suppress(Exception):
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 0x0002, 5000, ctypes.byref(ctypes.c_ulong()))
+    print(f"Added {entry} to the user PATH.")
+
+
 def of_launcher(bindir: Path, kernel: Path) -> None:
     bindir.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         cmd = bindir / "of.cmd"
         cmd.write_text(f'@echo off\r\n"{sys.executable}" "{kernel}" %*\r\n', encoding="utf-8")
         print(f"of: {cmd} -> {kernel}")
-        user_path = os.environ.get("PATH", "")
-        if str(bindir).lower() not in user_path.lower():
-            print(f"Add {bindir} to PATH, then open a new terminal. Example: of --version")
+        add_user_path(bindir)
     else:
         link = bindir / "of"
         if link.exists() or link.is_symlink():

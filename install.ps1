@@ -45,13 +45,23 @@ if (-not ($local -and (Test-Path $local))) {
         if ($parts.Count -ge 2 -and $parts[-1].TrimStart("*") -eq "install.py") { $want = $parts[0].ToLower() }
     }
     if (-not $want) { throw "SHA256SUMS has no entry for install.py" }
-    $got = (Get-FileHash -Algorithm SHA256 -Path $local).Hash.ToLower()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $got = ([BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($local)))).Replace("-", "").ToLower()
+    } finally {
+        $sha.Dispose()
+    }
     if ($got -ne $want) { throw "SHA-256 mismatch for install.py" }
 }
 try {
     $more = @($local, "--global", "--from-release") + @($args)
     Invoke-Python $py $more
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $bin = Join-Path $env:USERPROFILE ".local\bin"
+    $parts = @($env:PATH -split ";" | Where-Object { $_ })
+    if (-not ($parts | Where-Object { $_.TrimEnd("\").ToLower() -eq $bin.TrimEnd("\").ToLower() })) {
+        $env:PATH = "$bin;" + $env:PATH
+    }
 } finally {
     if ($tmp) { Remove-Item -Recurse -Force $tmp }
 }

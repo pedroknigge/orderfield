@@ -450,6 +450,10 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
         if code == 1:  # two times, because a result that changes is no sure defect
             code, out = of.execute(command(f, case), f.root, CASE_S)
             what = what if code == 1 else "changes"
+        if os.name == "nt" and "is not recognized" in out.lower():
+            what = "broken"
+            out = (out + "\nCases run in cmd.exe. Use a portable command, for example: "
+                   "py -3 -c \"import pathlib,sys; sys.exit(0 if pathlib.Path('x').is_file() else 1)\"").strip()
         if what in ("obeys", "broken"):
             path.unlink()
         return name, found, what, case, text, out
@@ -486,6 +490,9 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
     print(f"\npass {n}: {len(rows)} cases, {len(defects)} defects, {sum(r[2] not in ('obeys', 'defect') for r in rows)} not valid")
     for _, (i, rule, why), _, case, _, out in defects:
         print(f"\n{case}  {of.label(i)}  {rule}\n    {why}\n    {command(f, case)}\n    " + "\n    ".join(out[-500:].splitlines()))
+    for _, found, what, case, text, out in rows:
+        if what == "broken" and os.name == "nt" and "cmd.exe" in out:
+            print(f"\n{case}  not valid\n    " + "\n    ".join(out[-500:].splitlines()))
     for _, (i, rule, why), what, case, *_ in unsure:
         print(f"\n{of.label(i)}  {rule}\n    {why}\n    {'no result after ' + str(CASE_S) + ' s' if what == 'hangs' else 'the result changes from run to run'}: "
               f"{command(f, case)}\n    Read the case. If the project is the cause, repair it; the next pass looks again")
@@ -522,6 +529,7 @@ RULES = """rules of the loop:
 - Before work on a plan or a long list of requirements: of loop --plan. A fresh reviewer audits stored requirements against ORDER.md and sources.
 - Run it in the background, as a swarm. New reviewers that do not know your work try to break each line that has proof.
 - A defect is a case: a command that fails now, with the words of the request that it breaks.
+- On Windows a case runs in cmd.exe. Write a portable command, for example: py -3 -c "import pathlib,sys; sys.exit(0 if pathlib.Path('x').is_file() else 1)"
 - Find the cause of each defect and repair it, also in the other places where it can occur. Add a test to the project.
   `of prove` the line again: this also runs its cases. Then `of loop` again.
 - A line with no defect leaves the loop. There is no fixed number of passes: continue until it prints LOOP CLEAN.

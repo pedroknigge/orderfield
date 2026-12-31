@@ -35,7 +35,9 @@ On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 On Windows, run:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
-Then run of --version and report the version. If the shell cannot find of, put the local bin directory on PATH and run of --version again.
+Then run of --version and report the version.
+If the shell cannot find of on macOS or Linux, put ~/.local/bin on PATH and run of --version again.
+If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and run of --version again.
 ```
 
 Install by hand on macOS or Linux:
@@ -50,7 +52,7 @@ Install by hand on Windows PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
 ```
 
-Then run `of --version`. On macOS or Linux, put `~/.local/bin` on PATH. On Windows, put `%USERPROFILE%\.local\bin` on PATH.
+Then run `of --version`. The Windows installer adds `%USERPROFILE%\.local\bin` to the user PATH. A shell that was already open can need that directory on PATH. On macOS or Linux, put `~/.local/bin` on PATH.
 
 The installer fetches the latest release archive. It checks the SHA-256 of that archive before it copies files.
 
@@ -95,7 +97,18 @@ of watch              # live view for you
 of close              # runs each proof again; refuses while a line is open
 ```
 
+On Windows PowerShell the same verbs use `py -3` and a here-string:
+
+```powershell
+@"
+the message of the user, word for word
+"@ | of start
+of prove L5-L9 "py -3 -m unittest tests.test_a"
+of run a L5 "Build a and its tests." --files src/a.py --check "py -3 -m unittest tests.test_a"
+```
+
 `of loop` is on by default on macOS and Linux. New reviewers try to break each line until a pass finds no defect. Before work on a plan, `of loop --plan` audits the stored requirements against your words and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+On Windows a loop case runs in `cmd.exe`. A portable case is `py -3 -c "import pathlib,sys; sys.exit(0 if pathlib.Path('x').is_file() else 1)"`.
 `of team --all` prints the agents and the models that children can use. `of issue` prepares a report of a defect in Orderfield, and posts it only after you say yes.
 
 Everything is in `.orderfield/`, which Git ignores. `REQUIREMENTS.md` there is the list for people. The directory also holds copies of the earlier sessions on this work, with known forms of secrets removed. See [SECURITY.md](SECURITY.md).

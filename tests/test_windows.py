@@ -1,6 +1,7 @@
 """Windows install and loop: PowerShell installer, of.cmd, and a real loop pass."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -18,6 +19,63 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 TRUE = f'"{sys.executable}" -c "pass"'
+PATH_LOCK = Path(tempfile.gettempdir()) / "orderfield-user-path-test.lock"
+
+
+@contextlib.contextmanager
+def hold_user_path():
+    fd = os.open(PATH_LOCK, os.O_CREAT | os.O_RDWR)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        saved = read_user_path() if os.name == "nt" else ("", 0)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                write_user_path(*saved)
+    finally:
+        if os.name == "nt":
+            import msvcrt
+            with contextlib.suppress(OSError):
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        os.close(fd)
+
+
+def path_without_test(path: str) -> str:
+    keep = []
+    for part in path.split(os.pathsep):
+        if part and not (Path(part) / "test.exe").is_file() and not (Path(part) / "test").is_file():
+            keep.append(part)
+    return os.pathsep.join(keep)
+
+
+def read_user_path() -> tuple[str, int]:
+    import winreg
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment")
+    try:
+        try:
+            raw, typ = winreg.QueryValueEx(key, "Path")
+        except FileNotFoundError:
+            return "", winreg.REG_EXPAND_SZ
+        return str(raw), int(typ)
+    finally:
+        winreg.CloseKey(key)
+
+
+def write_user_path(raw: str, typ: int) -> None:
+    import winreg
+    key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment")
+    try:
+        winreg.SetValueEx(key, "Path", 0, typ, raw)
+    finally:
+        winreg.CloseKey(key)
+
+
+def path_has(raw: str, bindir: Path) -> bool:
+    want = str(bindir).rstrip("\\/").lower()
+    return any(os.path.expandvars(p).rstrip("\\/").lower() == want for p in raw.split(";") if p)
 
 FAKE = r'''
 import json, os, re, sys, pathlib
@@ -75,9 +133,15 @@ class InstallPy(unittest.TestCase):
         home = tmp / "home"
         home.mkdir()
         merged = {**os.environ, **env, "HOME": str(home), "USERPROFILE": str(home)}
+        guard = hold_user_path()
+        guard.__enter__()
+        self.addCleanup(guard.__exit__, None, None, None)
         r = subprocess.run([sys.executable, ROOT / "install.py", "--global", "--from-release"],
                            cwd=tmp, env=merged, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        if os.name == "nt":
+            self.assertTrue(path_has(read_user_path()[0], home / ".local/bin"), r.stdout)
+            self.assertIn("user PATH", r.stdout)
         kernel = home / ".agents/skills/orderfield/scripts/of.py"
         self.assertTrue(kernel.is_file())
         launcher = home / ".local/bin" / ("of.cmd" if os.name == "nt" else "of")
@@ -110,11 +174,13 @@ class WindowsPowerShell(unittest.TestCase):
         home = tmp / "profile"
         home.mkdir()
         bindir = home / ".local/bin"
+        guard = hold_user_path()
+        guard.__enter__()
+        self.addCleanup(guard.__exit__, None, None, None)
         merged = {
             **os.environ, **env,
             "HOME": str(home),
             "USERPROFILE": str(home),
-            "PATH": f"{bindir};{os.environ.get('PATH', '')}",
         }
         ps = shutil.which("powershell") or shutil.which("pwsh")
         self.assertTrue(ps, "PowerShell is required")
@@ -125,8 +191,24 @@ class WindowsPowerShell(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         of_cmd = bindir / "of.cmd"
         self.assertTrue(of_cmd.is_file(), r.stdout + r.stderr)
-        ver = subprocess.run(["cmd", "/c", str(of_cmd), "--version"], env=merged, capture_output=True, text=True)
-        self.assertEqual(ver.stdout.strip(), VERSION, ver.stderr)
+        user_path = read_user_path()[0]
+        self.assertTrue(path_has(user_path, bindir), user_path)
+        self.assertEqual(user_path.lower().count(str(bindir).lower()), 1, user_path)
+        again = subprocess.run(
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1")],
+            cwd=tmp, env=merged, capture_output=True, text=True,
+        )
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        user_path = read_user_path()[0]
+        self.assertEqual(user_path.lower().count(str(bindir).lower()), 1, user_path)
+        fresh = subprocess.run(
+            [ps, "-NoProfile", "-Command",
+             "$env:PATH = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
+             "[Environment]::GetEnvironmentVariable('Path','User'); of --version"],
+            env={**merged, "PATH": os.environ.get("PATH", "")},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(fresh.stdout.strip(), VERSION, fresh.stdout + fresh.stderr)
 
         project = tmp / "project"
         project.mkdir()
@@ -135,6 +217,7 @@ class WindowsPowerShell(unittest.TestCase):
         (fake / "claude.py").write_text(FAKE, encoding="utf-8")
         (fake / "claude.cmd").write_text(f'@echo off\r\n"{sys.executable}" "%~dp0claude.py" %*\r\n', encoding="utf-8")
         loop_env = {**merged, "PATH": f"{fake};{bindir};{os.environ.get('PATH', '')}", "OF_HARNESS": "claude"}
+        merged = {**merged, "PATH": loop_env["PATH"]}
         def of_cmd_run(*args, rc=0, text=None):
             r = subprocess.run(["cmd", "/c", str(of_cmd), *args], cwd=project, env=loop_env,
                                input=text, capture_output=True, text=True, timeout=60)
@@ -156,6 +239,21 @@ class WindowsPowerShell(unittest.TestCase):
         (project / "cases.json").write_text(json.dumps({"2": {"L1": ["if not exist fixed exit 1"]}}), encoding="utf-8")
         clean = of_cmd_run("loop")
         self.assertIn("LOOP CLEAN", clean)
+
+        posix = tmp / "posix-case"
+        posix.mkdir()
+        posix_env = {**loop_env, "PATH": path_without_test(loop_env["PATH"])}
+        def of_posix(*args, rc=0, text=None):
+            r = subprocess.run(["cmd", "/c", str(of_cmd), *args], cwd=posix, env=posix_env,
+                               input=text, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
+            return r.stdout + r.stderr
+        of_posix("start", "--loop", text="add works\n")
+        of_posix("prove", "L1", TRUE)
+        (posix / "cases.json").write_text(json.dumps({"1": {"L1": ["test -f fixed || exit 1"]}}), encoding="utf-8")
+        bad = of_posix("loop", rc=1)
+        self.assertIn("cmd.exe", bad)
+        self.assertIn("py -3 -c", bad)
 
     def test_irm_iex_uses_release_base(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-win-irm-"))
@@ -182,12 +280,14 @@ class WindowsPowerShell(unittest.TestCase):
         self.addCleanup(httpd.server_close)
         base = f"http://127.0.0.1:{port}"
         bindir = home / ".local/bin"
+        guard = hold_user_path()
+        guard.__enter__()
+        self.addCleanup(guard.__exit__, None, None, None)
         merged = {
             **os.environ, **env,
             "HOME": str(home),
             "USERPROFILE": str(home),
             "ORDERFIELD_RELEASE_BASE": base,
-            "PATH": f"{bindir};{os.environ.get('PATH', '')}",
         }
         # Local archive pins would skip the download path that irm | iex uses.
         merged.pop("ORDERFIELD_ARCHIVE", None)
@@ -204,8 +304,14 @@ class WindowsPowerShell(unittest.TestCase):
         self.assertTrue(of_cmd.is_file(), r.stdout + r.stderr)
         self.assertTrue((home / ".agents/skills/orderfield/SKILL.md").is_file())
         self.assertTrue((home / ".agents/skills/of/SKILL.md").is_file())
-        ver = subprocess.run(["cmd", "/c", str(of_cmd), "--version"], env=merged, capture_output=True, text=True)
-        self.assertEqual(ver.stdout.strip(), VERSION, ver.stderr)
+        self.assertTrue(path_has(read_user_path()[0], bindir))
+        fresh = subprocess.run(
+            [ps, "-NoProfile", "-Command",
+             "$env:PATH = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
+             "[Environment]::GetEnvironmentVariable('Path','User'); of --version"],
+            env=merged, capture_output=True, text=True,
+        )
+        self.assertEqual(fresh.stdout.strip(), VERSION, fresh.stdout + fresh.stderr)
 
 
 if __name__ == "__main__":

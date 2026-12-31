@@ -151,7 +151,9 @@ On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 On Windows, run:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
-Then run of --version and report the version. If the shell cannot find of, put the local bin directory on PATH and run of --version again.
+Then run of --version and report the version.
+If the shell cannot find of on macOS or Linux, put ~/.local/bin on PATH and run of --version again.
+If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and run of --version again.
 ```
 
 People who install by hand use one line. It uses `releases/latest/download`, so a new release does not need a docs bump of the URL.

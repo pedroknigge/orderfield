@@ -176,7 +176,7 @@
           <div class="stat"><span class="stat__value">5</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">350</span><span class="stat__label">tests in 2.0.7</span></div>
+          <div class="stat"><span class="stat__value">351</span><span class="stat__label">tests in 2.0.7</span></div>
         </div>
       </div>
     </section>
@@ -376,7 +376,9 @@ On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 On Windows, run:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
-Then run of --version and report the version. If the shell cannot find of, put the local bin directory on PATH and run of --version again.</code></pre>
+Then run of --version and report the version.
+If the shell cannot find of on macOS or Linux, put ~/.local/bin on PATH and run of --version again.
+If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and run of --version again.</code></pre>
           </div>
           <div class="card code-card" data-reveal style="--d:1">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">macOS and Linux</span></div>
@@ -386,7 +388,7 @@ Then run of --version and report the version. If the shell cannot find of, put t
           <div class="card code-card" data-reveal style="--d:2">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">Windows</span></div>
             <pre tabindex="0" aria-label="Install command for Windows"><code>powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"</code></pre>
-            <p class="card-note">No Git Bash and no WSL. The installer finds Python 3.11+ and checks the archive SHA-256. Then run <code>of --version</code>. Put <code>%USERPROFILE%\.local\bin</code> on PATH.</p>
+            <p class="card-note">No Git Bash and no WSL. The installer finds Python 3.11+ and checks the archive SHA-256. It adds <code>%USERPROFILE%\.local\bin</code> to the user PATH. Then run <code>of --version</code>.</p>
           </div>
         </div>
         <details class="install-more">
