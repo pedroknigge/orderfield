@@ -30,9 +30,7 @@ class VersionStamp(unittest.TestCase):
             ".claude-plugin/plugin.json": '{"version": "0.1.0"}\n',
             "README.md": (
                 "<strong>v0.1.0</strong> skill-0.1.0- badge\n"
-                "tag-pinned **v0.1.0**\n"
-                "ORDERFIELD_REF=v0.1.0 bash install.sh\n"
-                "ORDERFIELD_REF=v0.1.0 bash install.sh\n"
+                "release_tag=v0.1.0\n"
             ),
             "docs/architecture.md": "**Version:** `0.1.0`\n",
             "docs/roadmap.md": (

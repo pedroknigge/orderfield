@@ -1890,9 +1890,51 @@ code:not(pre code) {
   color: var(--text-3);
 }
 
+.install-primary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: start;
+  margin-bottom: 20px;
+}
+
+.card-note--lead {
+  border-top: 0;
+  padding-bottom: 0;
+}
+
+.install-more {
+  margin: 0 0 28px;
+  border: 1px solid #1c1c1c;
+  border-radius: var(--radius-sm);
+  background: #060606;
+}
+
+.install-more summary {
+  padding: 14px 16px;
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.install-more p,
+.install-more pre {
+  margin: 0;
+  padding: 0 16px 14px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.install-more pre {
+  overflow-x: auto;
+  color: #d4d4d4;
+  font-family: var(--mono);
+}
+
 .start-grid {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
+  grid-template-columns: 1fr;
   gap: 24px;
   align-items: start;
 }
@@ -1917,6 +1959,7 @@ code:not(pre code) {
 @media (max-width: 1024px) {
   .principles,
   .start-grid,
+  .install-primary,
   .gate-proof {
     grid-template-columns: 1fr;
   }

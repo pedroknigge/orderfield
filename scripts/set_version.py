@@ -69,14 +69,8 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "README.md",
-        re.compile(r"(tag-pinned \*\*v)(?P<v>\d+\.\d+\.\d+)(\*\*)"),
-        "README trusted path version",
-    ),
-    Rule(
-        "README.md",
-        re.compile(r"(ORDERFIELD_REF=v)(?P<v>\d+\.\d+\.\d+)( )"),
-        "README install pin",
-        True,
+        re.compile(r"(release_tag=v)(?P<v>\d+\.\d+\.\d+)"),
+        "README optional release tag pin",
     ),
     Rule(
         "docs/architecture.md",

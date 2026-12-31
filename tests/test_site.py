@@ -65,6 +65,31 @@ class Site(unittest.TestCase):
             f'<span class="stat__value">{len(HARNESS)}</span>'
             '<span class="stat__label">agent CLIs', self.html)
 
+    def test_install_is_one_line_and_an_agent_prompt(self) -> None:
+        one = (
+            "curl -fsSL https://github.com/pedroknigge/orderfield/"
+            "releases/latest/download/install.sh | bash -s -- --global --from-release"
+        )
+        prompt = "Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode"
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        publish = (ROOT / "PUBLISH.md").read_text(encoding="utf-8")
+        for name, text in (
+            ("index.html", self.html),
+            ("llms.txt", self.llms),
+            ("README.md", readme),
+            ("PUBLISH.md", publish),
+        ):
+            self.assertIn(one, text, name)
+            self.assertIn("Install Orderfield globally.", text, name)
+        self.assertIn(prompt, self.html)
+        self.assertIn(prompt, readme)
+        self.assertIn(prompt, self.llms)
+        self.assertIn("<details class=\"install-more\">", self.html)
+        self.assertIn("<details>", readme)
+        start = self.html.split('id="start"', 1)[1].split('id="faq"', 1)[0]
+        self.assertLess(start.find(one), start.find("install-more"))
+        self.assertNotIn("SHA-256 pin", readme)
+
 
 if __name__ == "__main__":
     unittest.main()

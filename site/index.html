@@ -100,10 +100,7 @@
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
-          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/SHA256SUMS
-grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
-  &amp;&amp; bash install.sh --global --from-release">
+          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release">
             <span class="btn__cmd">Install Orderfield</span>
             <span class="copy-label">Copy</span>
           </button>
@@ -179,7 +176,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
           <div class="stat"><span class="stat__value">5</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">346</span><span class="stat__label">tests in 2.0.6</span></div>
+          <div class="stat"><span class="stat__value">348</span><span class="stat__label">tests in 2.0.6</span></div>
         </div>
       </div>
     </section>
@@ -370,16 +367,34 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
             <div class="sec-head__lead"><p>The installer adds the skill to each supported agent and puts <code>of</code> on your PATH. After that, plain language is enough.</p></div>
           </div>
         </div>
-        <div class="start-grid">
-          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Use the verified commands on this page. They end with this one.</p><div class="step-command">bash install.sh --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.6. Put ~/.local/bin on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
-          <div class="card code-card" data-reveal style="--d:1">
-            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Verified install</span><span class="tag">v2.0.6</span></div>
-            <pre tabindex="0" aria-label="Install commands"><code>curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/SHA256SUMS
-grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
-  &amp;&amp; bash install.sh --global --from-release</code></pre>
-            <p class="card-note">The first check covers the installer. The installer then checks the release archive. On Linux, use <code>sha256sum -c -</code>.</p>
+        <div class="install-primary">
+          <div class="card code-card" data-reveal>
+            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install</span><span class="tag">one line</span></div>
+            <pre tabindex="0" aria-label="Install command"><code>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
+            <p class="card-note">The installer fetches the latest release archive and checks its SHA-256 before it copies files. Then run <code>of --version</code>.</p>
           </div>
+          <div class="card code-card" data-reveal style="--d:1">
+            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">For agents</span><span class="tag">paste</span></div>
+            <p class="card-note card-note--lead">Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode.</p>
+            <pre tabindex="0" aria-label="Agent install prompt"><code>Install Orderfield globally. Run this command:
+
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+
+Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.</code></pre>
+          </div>
+        </div>
+        <details class="install-more">
+          <summary>Verify install.sh by hand</summary>
+          <p>This path is optional. A check of <code>install.sh</code> against <code>SHA256SUMS</code> from the same release adds no extra protection: both files come from the same origin. The installer already checks the archive hash.</p>
+          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.6
+curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
+curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
+grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
+bash install.sh --global --from-release</code></pre>
+          <p>On Linux, use <code>sha256sum -c -</code> in place of <code>shasum -a 256 -c -</code>.</p>
+        </details>
+        <div class="start-grid">
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Run the one line above.</p><div class="step-command">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.6. Put ~/.local/bin on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>
@@ -423,10 +438,7 @@ grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
       <div class="cta-card__grid" aria-hidden="true"></div><div class="cta-card__glow" aria-hidden="true"></div>
       <h2>What would you build<br><span class="dim">if it had to be finished?</span></h2>
       <p>Install Orderfield. Open your agent. Type <code>/of</code> and the biggest goal on your list.</p>
-      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/SHA256SUMS
-grep &#x27; install.sh$&#x27; SHA256SUMS | shasum -a 256 -c - \
-  &amp;&amp; bash install.sh --global --from-release">
+      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release">
             <span class="btn__cmd">Install Orderfield</span>
             <span class="copy-label">Copy</span>
           </button><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>

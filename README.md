@@ -7,7 +7,7 @@ Your request stays on disk, word for word. Each part of it needs a proof before 
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/install-SHA--256%20pin-111827?style=for-the-badge" alt="Install SHA-256 pin" /></a>
+  <a href="#install"><img src="https://img.shields.io/badge/install-one%20line-111827?style=for-the-badge" alt="Install with one line" /></a>
   <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.6-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
@@ -27,14 +27,48 @@ Do not use it for a change of one or two files, or for work that one session can
 
 ## Install
 
-The trusted path is tag-pinned **v2.0.6** with a SHA-256 check. Do not pipe an unsigned `main` into a shell. From a checkout or a verified `install.sh`:
+Run this one line:
 
 ```bash
-ORDERFIELD_REF=v2.0.6 bash install.sh --global --from-release
-of --version    # ~/.local/bin must be on PATH
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 ```
 
-The commands that download and verify `install.sh` are on the [site](https://pedroknigge.github.io/orderfield/#start) and in [PUBLISH.md](PUBLISH.md). `--link` keeps one copy for all agents. `--uninstall` removes all of them.
+Then run `of --version`. If the shell cannot find `of`, put `~/.local/bin` on PATH.
+
+Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
+
+```
+Install Orderfield globally. Run this command:
+
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+
+Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+```
+
+The installer fetches the latest release archive. It checks the SHA-256 of that archive before it copies files.
+
+A check of `install.sh` against `SHA256SUMS` from the same release adds no extra protection. Both files come from the same origin. `install.sh --from-release` already pins the archive and checks its hash.
+
+`--link` keeps one copy for all agents. `--uninstall` removes the copies that this installer manages.
+
+The same one line and the same prompt are on the [site](https://pedroknigge.github.io/orderfield/#start) and in [PUBLISH.md](PUBLISH.md).
+
+<details>
+<summary>Verify install.sh by hand</summary>
+
+This path is optional. Download the installer and the sums of one release. Check the installer hash. Then run the installer.
+
+```bash
+release_tag=v2.0.6
+curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
+curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
+grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
+bash install.sh --global --from-release
+```
+
+On Linux, use `sha256sum -c -` in place of `shasum -a 256 -c -`.
+
+</details>
 
 ## Commands
 
