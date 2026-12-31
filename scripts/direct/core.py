@@ -1089,7 +1089,7 @@ def start(o) -> None:
             else:
                 if not (home / ".gitignore").exists():
                     (home / ".gitignore").write_text("*\n", encoding="utf-8")
-                on = o.loop or (os.name == "posix" and not o.no_loop)
+                on = o.loop or not o.no_loop
                 f.write_order(text, "start", v=VERSION, **({"loop": True} if on else {"loop": False} if o.no_loop else {}))
     os.environ["OF_REQUEST"] = f"{f.n}@{home.resolve()}"
     if not (f.home / "sources/chat.md").exists():

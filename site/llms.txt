@@ -2,7 +2,7 @@
 
 > Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
 
-Version: 2.0.6. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
+Version: 2.0.7. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
 
 ## When to use it
 
@@ -19,17 +19,25 @@ A person decides to install. The installer adds the skill for each supported age
 Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
 
 ```
-Install Orderfield globally. Run this command:
-
+Install Orderfield globally.
+On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
-
-Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+On Windows, run:
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+Then run of --version and report the version. If the shell cannot find of, put the local bin directory on PATH and run of --version again.
 ```
 
 Install by hand on macOS or Linux:
 
 ```
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+of --version
+```
+
+Install by hand on Windows PowerShell:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
 of --version
 ```
 
@@ -41,7 +49,7 @@ of --version
 - `of keep 'decision'` stores what the next agent needs.
 - `of run NAME LINES 'task' --files A,B --check 'CMD'` starts one child. Start one for each independent part, at the same time.
 - `of prove LINES 'CMD'` records a proof. `of note LINE 'what you see' --evidence FILE` is for what only the eye can judge.
-- `of loop` is on by default on macOS and Linux. Before work on a plan, `of loop --plan` audits stored requirements against `ORDER.md` and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+- `of loop` is on by default. Before work on a plan, `of loop --plan` audits stored requirements against `ORDER.md` and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
 - `of close` runs each proof again and exits 1 while something is open.
 - A field with `.orderfield/ORDER.json` is from version 1. `of start --migrate` moves an open one to this version.
 - A defect of `of` itself: show the user the report, and ask. `of issue 'TITLE'` posts only with the code that it prints. The repository is public.

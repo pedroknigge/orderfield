@@ -3,12 +3,12 @@
 Your request stays on disk, word for word. Each part of it needs a proof before the work can close.
 
 <p align="center">
-  <strong>v2.0.6</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
+  <strong>v2.0.7</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-one%20line-111827?style=for-the-badge" alt="Install with one line" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.6-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.7-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -30,11 +30,12 @@ Do not use it for a change of one or two files, or for work that one session can
 Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
 
 ```
-Install Orderfield globally. Run this command:
-
+Install Orderfield globally.
+On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
-
-Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+On Windows, run:
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+Then run of --version and report the version. If the shell cannot find of, put the local bin directory on PATH and run of --version again.
 ```
 
 Install by hand on macOS or Linux:
@@ -43,7 +44,13 @@ Install by hand on macOS or Linux:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 ```
 
-Then run `of --version`. If the shell cannot find `of`, put `~/.local/bin` on PATH.
+Install by hand on Windows PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+```
+
+Then run `of --version`. On macOS or Linux, put `~/.local/bin` on PATH. On Windows, put `%USERPROFILE%\.local\bin` on PATH.
 
 The installer fetches the latest release archive. It checks the SHA-256 of that archive before it copies files.
 
@@ -51,7 +58,7 @@ A check of `install.sh` against `SHA256SUMS` from the same release adds no extra
 
 `--link` keeps one copy for all agents. `--uninstall` removes the copies that this installer manages.
 
-The same one line and the same prompt are on the [site](https://pedroknigge.github.io/orderfield/#start) and in [PUBLISH.md](PUBLISH.md).
+The same lines and the same prompt are on the [site](https://pedroknigge.github.io/orderfield/#start) and in [PUBLISH.md](PUBLISH.md).
 
 <details>
 <summary>Verify install.sh by hand</summary>
@@ -88,7 +95,7 @@ of watch              # live view for you
 of close              # runs each proof again; refuses while a line is open
 ```
 
-`of loop` is on by default on macOS and Linux. New reviewers try to break each line until a pass finds no defect. Before work on a plan, `of loop --plan` audits the stored requirements against your words and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+`of loop` is on by default. New reviewers try to break each line until a pass finds no defect. Before work on a plan, `of loop --plan` audits the stored requirements against your words and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
 `of team --all` prints the agents and the models that children can use. `of issue` prepares a report of a defect in Orderfield, and posts it only after you say yes.
 
 Everything is in `.orderfield/`, which Git ignores. `REQUIREMENTS.md` there is the list for people. The directory also holds copies of the earlier sessions on this work, with known forms of secrets removed. See [SECURITY.md](SECURITY.md).
@@ -115,6 +122,6 @@ The swarm cost about 1.7 times more. One loop on a finished run found 4 defects 
 - It is a contract between processes of the same user. It is not a sandbox.
 - It does not prove that code is correct. It proves that the selected commands pass at close. A weak command gives a weak proof.
 - It sums tokens, cache reads, and cost that a harness reports. It has no pricing table of its own.
-- The tests run on macOS and Ubuntu. On Windows, CI runs a smaller set, and `of loop` does not work there.
+- The tests run on macOS, Ubuntu and Windows.
 
 More: [architecture](docs/architecture.md) · [troubleshooting](docs/troubleshooting.md) · [principles](PRINCIPLES.md) · [contributing](CONTRIBUTING.md) · [changelog](CHANGELOG.md)

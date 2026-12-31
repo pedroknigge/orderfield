@@ -6,7 +6,7 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 
 | What you see | What to do |
 |---|---|
-| `of: command not found` | Put `~/.local/bin` on PATH, or run `python3 ~/.agents/skills/orderfield/scripts/of.py` |
+| `of: command not found` | Put `~/.local/bin` on PATH, or run `python3 ~/.agents/skills/orderfield/scripts/of.py`. On Windows, put `%USERPROFILE%\.local\bin` on PATH |
 | `Orderfield needs Python 3.11+` | Install a newer Python. macOS has an old one in `/usr/bin` |
 | `of --version` is not the version that you installed | `which -a of` shows a second copy. Install again with `--global` |
 | `SHA-256 mismatch` | Do not continue. Download the release again |

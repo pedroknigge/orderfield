@@ -1,11 +1,11 @@
 ---
 name: orderfield
-description: "v2.0.6. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
+description: "v2.0.7. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
 license: MIT
 compatibility: "Requires Python 3.11+. Children need one of these CLIs: claude 2.1.333+, codex 0.180.0+, grok 2.0.6+, agy 1.5.22+, opencode 2.4.4+. Stdlib only."
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/of.py" *)
 metadata:
-  version: "2.0.6"
+  version: "2.0.7"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---
@@ -32,7 +32,7 @@ If `of` says that a field of version 1 is open: `of start --migrate` moves it to
 6. **Prove.** Compare each rule of a line with the code and with the test. Then: `of prove L5-L9 'TEST COMMAND'`. One command can prove many lines. Use `of note L1 'why'` only for a line of the user that is context, or that no command can test. A requirement from `of need` or `of plan` (`L1.2`) always needs `of prove`, or a note with `--evidence FILE`. Save a report or a comparison in a file, and give that file. Do not prove it with a command that tests something else, or that cannot fail (`true`, `| tail`, `; echo done`). Read a secret from the environment, because the command is stored. If only the eye can judge a requirement (an image, a design), look at the result and at the source together: `of note L1.2 'what you see, and what the source shows' --evidence render.png`. If they differ, repair it. If a line is not done: `of note --gap L7 'why'`. If a line is done but an item must stay out of it ("update all", and one package cannot): `of note --except L7 'item: why'`, one for each item.
 7. **Finish.** `of close` runs each proof again. Do not say that the work is complete before it prints CLOSED.
 8. **Swarm.** Children work at the same time, so eight parts take almost the time of one. Do not write the parts yourself first. Before the first child, read `of run --help`: it has the command for all children, and the rules for files, quota and a check that fails.
-9. **Loop.** On POSIX, `of start` turns the loop on by default. When the lines have proof, read `of loop --help`, and run `of loop` until it prints LOOP CLEAN. Turn it off with `of start --no-loop` or `of loop --off 'the words of the user'` only if the user asks. Do a step that nobody can undo (push, release, send) only after LOOP CLEAN, or after the user turned the loop off.
+9. **Loop.** `of start` turns the loop on by default. When the lines have proof, read `of loop --help`, and run `of loop` until it prints LOOP CLEAN. Turn it off with `of start --no-loop` or `of loop --off 'the words of the user'` only if the user asks. Do a step that nobody can undo (push, release, send) only after LOOP CLEAN, or after the user turned the loop off.
 10. **A defect of `of`.** A traceback, lost data, or a message that contradicts this file or a `--help`. Finish the user's work first if you can. Then read `of issue --help`. The report goes to a public repository, so it needs the yes of the user. A child never posts; it writes the defect in its report.
 
 The user sees progress in the output of each background command, or with `of watch` in a terminal.

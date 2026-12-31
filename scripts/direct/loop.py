@@ -35,6 +35,25 @@ for c in {d}/case-*.sh; do
 done
 exit 0
 '''
+RUNNER_PY = '''import os, pathlib, subprocess, sys
+root = pathlib.Path(__file__).resolve().parents[2]
+os.chdir(root)
+found = False
+for c in sorted(pathlib.Path(r"{d}").glob("case-*.sh")):
+    found = True
+    lines = c.read_text(encoding="utf-8").splitlines()
+    i = 0
+    while i < len(lines) and (not lines[i].strip() or lines[i].lstrip().startswith("#")):
+        i += 1
+    body = "\\n".join(lines[i:]).strip()
+    r = subprocess.run(body or "exit 1", shell=True, cwd=root, capture_output=True, text=True)
+    state = "obeys" if r.returncode == 0 else "DEFECT" if r.returncode == 1 else f"broken case, exit {r.returncode}"
+    print(f"== {c}: {state}")
+    if r.returncode:
+        print((r.stdout + r.stderr)[-800:])
+if not found:
+    print("no case yet")
+'''
 
 
 def _cost(kids: list[dict]) -> dict[str, float | int]:
@@ -80,8 +99,19 @@ def status(f: of.Field) -> tuple[bool, list[int], int]:
     return on, [i for i in f.lines() if i not in clean and (i in seen or of.base(i) not in steps)], passes
 
 
+def case_body(text: str) -> str:
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines) and (not lines[i].strip() or lines[i].lstrip().startswith("#")):
+        i += 1
+    return "\n".join(lines[i:]).strip()
+
+
 def command(f: of.Field, case: str) -> str:
-    return f"sh {(f.home / 'cases').relative_to(f.root).as_posix()}/{case}.sh"
+    path = (f.home / "cases").relative_to(f.root) / f"{case}.sh"
+    if os.name == "posix":
+        return f"sh {path.as_posix()}"
+    return case_body(path.read_text(encoding="utf-8"))
 
 
 def restore(f: of.Field) -> None:
@@ -163,16 +193,25 @@ def read(f: of.Field, text: str) -> tuple[int, str, str] | None:
 
 @contextlib.contextmanager
 def _loop_lock(f: of.Field):
-    if os.name != "posix":
-        yield
-        return
-    import fcntl
-    with open(f.home / "loop.lock", "a") as lock:  # the system releases it when this process ends
+    with open(f.home / "loop.lock", "a+") as lock:  # the system releases it when this process ends
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.name == "posix":
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             raise of.Stop("a loop runs here now. Wait for it")
-        yield
+        try:
+            yield
+        finally:
+            if os.name != "posix":
+                import msvcrt
+                lock.seek(0)
+                with contextlib.suppress(OSError):
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def plan_verdict(report: str, ok: bool) -> str:
@@ -285,8 +324,9 @@ def plan_pass(f: of.Field, o) -> None:
     ids = list(f.lines())
     before = f.mark()
     print(f"plan audit: 1 reviewer for {of.spans(ids)}", flush=True)
+    check = f"test -d {d}" if os.name == "posix" else f'"{sys.executable}" -c "import os,sys; sys.exit(0 if os.path.isdir(r\'{d}\') else 1)"'
     p = subprocess.Popen([sys.executable, of.ENTRY, "run", "plan-review", of.spans(ids), "plan", "--review",
-                          "--files", d, "--check", f"test -d {d}", *extra], cwd=f.root, stdin=subprocess.DEVNULL)
+                          "--files", d, "--check", check, *extra], cwd=f.root, stdin=subprocess.DEVNULL)
     try:
         code = p.wait()
     except KeyboardInterrupt:
@@ -328,8 +368,6 @@ def loop(o) -> None:
     if o.plan:
         with _loop_lock(f):
             return plan_pass(f, o)
-    if os.name != "posix":
-        raise of.Stop("the loop needs a POSIX shell")
     if o.reject:
         case, why = o.reject[0], " ".join(o.reject[1:]).strip()
         if case not in {e["case"] for _, e in f.cases()} or not why:
@@ -374,9 +412,14 @@ def one_pass(f: of.Field, o, ids: list[int], n: int) -> None:
         for name, g in teams.items():
             d = f"{place}/{name}"
             (f.root / d).mkdir()
-            (f.root / d / "run.sh").write_text(RUNNER.format(d=d), encoding="utf-8")
+            if os.name == "posix":
+                (f.root / d / "run.sh").write_text(RUNNER.format(d=d), encoding="utf-8")
+                check = f"sh {d}/run.sh"
+            else:
+                (f.root / d / "run.py").write_text(RUNNER_PY.format(d=d), encoding="utf-8")
+                check = f'"{sys.executable}" "{d}/run.py"'
             procs[name] = subprocess.Popen([sys.executable, of.ENTRY, "run", name, of.spans(g), "review", "--review",
-                                            "--files", d, "--check", f"sh {d}/run.sh", *extra], cwd=f.root, stdin=subprocess.DEVNULL)
+                                            "--files", d, "--check", check, *extra], cwd=f.root, stdin=subprocess.DEVNULL)
         codes = {name: p.wait() for name, p in procs.items()}
     except KeyboardInterrupt:
         for p in procs.values():

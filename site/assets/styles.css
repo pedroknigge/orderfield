@@ -1898,6 +1898,14 @@ code:not(pre code) {
   margin-bottom: 20px;
 }
 
+.install-primary .code-card:first-child {
+  grid-column: 1 / -1;
+}
+
+.install-primary .code-card:last-child {
+  grid-column: 1 / -1;
+}
+
 .card-note--lead {
   border-top: 0;
   padding-bottom: 0;
@@ -1937,6 +1945,16 @@ code:not(pre code) {
   grid-template-columns: 1fr;
   gap: 24px;
   align-items: start;
+}
+
+.install-cards {
+  display: grid;
+  gap: 16px;
+}
+
+.card-note--lead {
+  border-top: 0;
+  padding-bottom: 0;
 }
 
 .start-grid .steps {

@@ -178,7 +178,7 @@ class ReleaseAssetAssertion(unittest.TestCase):
     def test_dir_accepts_exactly_the_three_assets(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-assets-ok-"))
         self.addCleanup(shutil.rmtree, tmp, True)
-        for name in ("install.sh", "SHA256SUMS", "orderfield-0.9.7.tar.gz"):
+        for name in ("install.sh", "install.py", "install.ps1", "SHA256SUMS", "orderfield-0.9.7.tar.gz"):
             (tmp / name).write_bytes(b"x")
         self.assertEqual(
             check_release_assets.ReleaseAssets.dir_errors(tmp, "0.9.7"), []

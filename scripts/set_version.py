@@ -87,6 +87,11 @@ RULES: tuple[Rule, ...] = (
         re.compile(r'(DEFAULT_VERSION=")(?P<v>[^"]+)(")'),
         "install.sh DEFAULT_VERSION",
     ),
+    Rule(
+        "install.py",
+        re.compile(r'(DEFAULT_VERSION = ")(?P<v>[^"]+)(")'),
+        "install.py DEFAULT_VERSION",
+    ),
     Rule("site/index.html", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "site version", True),
     Rule("site/llms.txt", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "llms.txt version", True),
 )
