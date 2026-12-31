@@ -101,7 +101,10 @@ def fetch_pinned(dest: Path) -> Path:
     if actual.lower() != expected.lower():
         die(f"SHA-256 mismatch for {archive_name}\ninstall.py: expected {expected}\ninstall.py: actual   {actual}")
     with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(dest)
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(dest, filter="data")
+        else:
+            tar.extractall(dest)
     archive.unlink(missing_ok=True)
     return source_root(dest)
 

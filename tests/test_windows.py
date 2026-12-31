@@ -5,11 +5,14 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +24,7 @@ import json, os, re, sys, pathlib
 if "--version" in sys.argv:
     print("2.1.400"); raise SystemExit(0)
 text = sys.stdin.read()
+open("prompt.txt", "w", encoding="utf-8").write(text)
 d = re.search(r"as one file (\S+)/case-1", text)[1]
 name = pathlib.Path(d).name
 n = int(re.match(r"p(\d+)", name)[1])
@@ -46,8 +50,14 @@ def release_dir(tmp: Path) -> tuple[Path, dict[str, str]]:
                     "of", "scripts", "hooks", ".claude-plugin"):
             tar.add(ROOT / rel, f"orderfield-{VERSION}/{rel}",
                     filter=lambda x: None if "__pycache__" in x.name else x)
-    digest = hashlib.sha256((d / name).read_bytes()).hexdigest()
-    (d / "SHA256SUMS").write_text(f"{digest}  {name}\n", encoding="utf-8")
+    lines = []
+    for fname in ("install.sh", "install.py", "install.ps1", name):
+        src = ROOT / fname if fname != name else d / name
+        if fname != name:
+            shutil.copy2(src, d / fname)
+        digest = hashlib.sha256((d / fname).read_bytes()).hexdigest()
+        lines.append(f"{digest}  {fname}")
+    (d / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
     env = {
         "ORDERFIELD_ARCHIVE": str(d / name),
         "ORDERFIELD_SHA256SUMS": str(d / "SHA256SUMS"),
@@ -138,11 +148,64 @@ class WindowsPowerShell(unittest.TestCase):
         self.assertIn("c1", first)
         self.assertTrue((project / ".orderfield/loop.lock").exists())
         self.assertTrue((project / ".orderfield/cases/c1.sh").is_file())
+        prompt = (project / "prompt.txt").read_text(encoding="utf-8")
+        self.assertIn("cmd.exe", prompt)
+        self.assertNotIn("with sh", prompt)
         (project / "fixed").write_text("ok\n", encoding="utf-8")
         of_cmd_run("prove", "L1", TRUE)
         (project / "cases.json").write_text(json.dumps({"2": {"L1": ["if not exist fixed exit 1"]}}), encoding="utf-8")
         clean = of_cmd_run("loop")
         self.assertIn("LOOP CLEAN", clean)
+
+    def test_irm_iex_uses_release_base(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-win-irm-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        assets, env = release_dir(tmp)
+        home = tmp / "profile"
+        home.mkdir()
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self, *a, **k):
+                super().__init__(*a, directory=str(assets), **k)
+
+            def log_message(self, *_args) -> None:
+                return
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(httpd.server_close)
+        base = f"http://127.0.0.1:{port}"
+        bindir = home / ".local/bin"
+        merged = {
+            **os.environ, **env,
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "ORDERFIELD_RELEASE_BASE": base,
+            "PATH": f"{bindir};{os.environ.get('PATH', '')}",
+        }
+        # Local archive pins would skip the download path that irm | iex uses.
+        merged.pop("ORDERFIELD_ARCHIVE", None)
+        merged.pop("ORDERFIELD_SHA256SUMS", None)
+        ps = shutil.which("powershell") or shutil.which("pwsh")
+        self.assertTrue(ps, "PowerShell is required")
+        r = subprocess.run(
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+             f"irm {base}/install.ps1 | iex"],
+            cwd=tmp, env=merged, capture_output=True, text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        of_cmd = bindir / "of.cmd"
+        self.assertTrue(of_cmd.is_file(), r.stdout + r.stderr)
+        self.assertTrue((home / ".agents/skills/orderfield/SKILL.md").is_file())
+        self.assertTrue((home / ".agents/skills/of/SKILL.md").is_file())
+        ver = subprocess.run(["cmd", "/c", str(of_cmd), "--version"], env=merged, capture_output=True, text=True)
+        self.assertEqual(ver.stdout.strip(), VERSION, ver.stderr)
 
 
 if __name__ == "__main__":

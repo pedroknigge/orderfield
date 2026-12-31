@@ -35,7 +35,7 @@ if (-not ($local -and (Test-Path $local))) {
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("orderfield-install-" + [guid]::NewGuid().ToString("n"))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $local = Join-Path $tmp "install.py"
-    $base = "https://github.com/pedroknigge/orderfield/releases/latest/download"
+    $base = if ($env:ORDERFIELD_RELEASE_BASE) { $env:ORDERFIELD_RELEASE_BASE.TrimEnd("/") } else { "https://github.com/pedroknigge/orderfield/releases/latest/download" }
     Invoke-WebRequest -UseBasicParsing -Uri "$base/install.py" -OutFile $local
     $sums = Join-Path $tmp "SHA256SUMS"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums

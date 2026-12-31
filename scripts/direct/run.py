@@ -74,8 +74,12 @@ def review(f: of.Field, o, ids: list[int]) -> str:
         "first implementation gets wrong. Take the words of the request literally. General rules also apply to the code of your lines.\n\n"
         "Start each case file with:\n"
         "# LINE: L5\n# RULE: words copied exactly from that line\n# WHY: input, wanted result, actual result\n"
-        "Then shell commands. They run from the project root with sh, and can use a here-document for the language of the project. "
-        "Exit 0: the project obeys the rule. Exit 1: it does not. A case is complete in its file, needs no network, ends in 30 s, "
+        + (
+            "Then shell commands. They run from the project root with cmd.exe. "
+            if os.name == "nt"
+            else "Then shell commands. They run from the project root with sh, and can use a here-document for the language of the project. "
+        )
+        + "Exit 0: the project obeys the rule. Exit 1: it does not. A case is complete in its file, needs no network, ends in 30 s, "
         "and writes only in a temporary directory outside the project.\n"
         "Write one case for a line, with many inputs. Add a second case only for a defect with a different cause. "
         "Write all the files in one step, and then run them.\n"
