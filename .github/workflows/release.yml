@@ -1,0 +1,62 @@
+name: release-assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload assets for (e.g. v2.0.8)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Build, verify, and upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          release_tag="${INPUT_TAG:-$REF_NAME}"
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $release_tag" >&2
+            exit 1
+          fi
+          release_version="${release_tag#v}"
+          git rev-parse -q --verify "refs/tags/${release_tag}" >/dev/null
+          asset_dir="$(mktemp -d)"
+          trap 'rm -rf "$asset_dir"' EXIT
+          git archive --format=tar --prefix="orderfield-${release_version}/" "$release_tag" \
+            | gzip -n > "${asset_dir}/orderfield-${release_version}.tar.gz"
+          for f in install.sh install.py install.ps1; do
+            git show "${release_tag}:${f}" > "${asset_dir}/${f}"
+          done
+          (
+            cd "$asset_dir"
+            sha256sum install.sh install.py install.ps1 "orderfield-${release_version}.tar.gz" > SHA256SUMS
+          )
+          python3 scripts/check_release_assets.py --assets "$asset_dir" --version "$release_version"
+          gh release upload "$release_tag" --clobber \
+            "${asset_dir}/install.sh" \
+            "${asset_dir}/install.py" \
+            "${asset_dir}/install.ps1" \
+            "${asset_dir}/orderfield-${release_version}.tar.gz" \
+            "${asset_dir}/SHA256SUMS"
+          got="$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')"
+          want="SHA256SUMS install.py install.ps1 install.sh orderfield-${release_version}.tar.gz"
+          test "$got" = "$want"
+          echo "Uploaded and verified assets for $release_tag: $got"
