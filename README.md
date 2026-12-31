@@ -27,14 +27,6 @@ Do not use it for a change of one or two files, or for work that one session can
 
 ## Install
 
-Run this one line:
-
-```bash
-curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
-```
-
-Then run `of --version`. If the shell cannot find `of`, put `~/.local/bin` on PATH.
-
 Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
 
 ```
@@ -44,6 +36,14 @@ curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/in
 
 Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
 ```
+
+Install by hand on macOS or Linux:
+
+```bash
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+```
+
+Then run `of --version`. If the shell cannot find `of`, put `~/.local/bin` on PATH.
 
 The installer fetches the latest release archive. It checks the SHA-256 of that archive before it copies files.
 

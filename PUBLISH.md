@@ -138,13 +138,7 @@ grep -q "version: \"$release_version\"" "$remote_root/.agents/skills/of/SKILL.md
 
 ## Public install
 
-People run this one line. It uses `releases/latest/download`, so a new release does not need a docs bump of the URL:
-
-```bash
-curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
-```
-
-Agents get this prompt. The README and the site show it as its own copy block:
+Agents get this prompt first. The README and the site show it as its own copy block:
 
 ```
 Install Orderfield globally. Run this command:
@@ -152,6 +146,12 @@ Install Orderfield globally. Run this command:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 
 Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+```
+
+People who install by hand on macOS or Linux run this one line. It uses `releases/latest/download`, so a new release does not need a docs bump of the URL:
+
+```bash
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 ```
 
 `install.sh --from-release` downloads the tag-pinned archive of its baked-in version and checks that archive against `SHA256SUMS`. A separate check of `install.sh` against the same `SHA256SUMS` file adds no extra protection: both files come from the same origin. The README and the site keep that manual check as an optional path.

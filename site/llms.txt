@@ -16,13 +16,6 @@ Do not use it for a change of one or two files, or for work that one session can
 
 A person decides to install. The installer adds the skill for each supported agent in the home directory.
 
-Run this one line:
-
-```
-curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
-of --version
-```
-
 Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
 
 ```
@@ -31,6 +24,13 @@ Install Orderfield globally. Run this command:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 
 Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+```
+
+Install by hand on macOS or Linux:
+
+```
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+of --version
 ```
 
 ## If you lead the work

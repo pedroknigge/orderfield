@@ -369,11 +369,6 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
         </div>
         <div class="install-primary">
           <div class="card code-card" data-reveal>
-            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install</span><span class="tag">one line</span></div>
-            <pre tabindex="0" aria-label="Install command"><code>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
-            <p class="card-note">The installer fetches the latest release archive and checks its SHA-256 before it copies files. Then run <code>of --version</code>.</p>
-          </div>
-          <div class="card code-card" data-reveal style="--d:1">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">For agents</span><span class="tag">paste</span></div>
             <p class="card-note card-note--lead">Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode.</p>
             <pre tabindex="0" aria-label="Agent install prompt"><code>Install Orderfield globally. Run this command:
@@ -381,6 +376,11 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 
 Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.</code></pre>
+          </div>
+          <div class="card code-card" data-reveal style="--d:1">
+            <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">macOS and Linux</span></div>
+            <pre tabindex="0" aria-label="Install command for macOS and Linux"><code>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
+            <p class="card-note">The installer fetches the latest release archive and checks its SHA-256 before it copies files. Then run <code>of --version</code>.</p>
           </div>
         </div>
         <details class="install-more">
@@ -394,7 +394,7 @@ bash install.sh --global --from-release</code></pre>
           <p>On Linux, use <code>sha256sum -c -</code> in place of <code>shasum -a 256 -c -</code>.</p>
         </details>
         <div class="start-grid">
-          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Run the one line above.</p><div class="step-command">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.6. Put ~/.local/bin on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.6. Put ~/.local/bin on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>

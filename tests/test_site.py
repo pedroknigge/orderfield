@@ -87,7 +87,10 @@ class Site(unittest.TestCase):
         self.assertIn("<details class=\"install-more\">", self.html)
         self.assertIn("<details>", readme)
         start = self.html.split('id="start"', 1)[1].split('id="faq"', 1)[0]
-        self.assertLess(start.find(one), start.find("install-more"))
+        self.assertLess(start.find("Agent install prompt"), start.find("Install by hand"))
+        self.assertLess(start.find("Install by hand"), start.find("install-more"))
+        readme_install = readme.split("## Install", 1)[1].split("## Commands", 1)[0]
+        self.assertLess(readme_install.find("Paste this in Claude Code"), readme_install.find("Install by hand"))
         self.assertNotIn("SHA-256 pin", readme)
 
 
