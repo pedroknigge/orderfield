@@ -7,7 +7,7 @@ The first section is the current version. Old sections do not change.
 Windows is a first-class install and loop platform.
 
 - **Windows install:** `install.ps1` finds Python 3.11+ through `py -3`, `python`, or `python3`, then runs `install.py`. `install.py` downloads the tag-pinned archive and checks its SHA-256. It installs the same skill directories under the user profile and writes `of.cmd` in `%USERPROFILE%\.local\bin`.
-- **Windows loop:** `of loop` no longer needs a POSIX shell. Cases run through the same command runner as `of prove`. The reviewer check is a Python runner. The loop lock uses the Windows file lock. `of start` turns the loop on by default on Windows.
+- **Windows loop:** `of loop` no longer needs a POSIX shell. Cases run through the same command runner as `of prove`. The reviewer check is a Python runner. The loop lock uses the Windows file lock. On Windows the loop stays off until `of start --loop` or `of loop`.
 - **Proof:** `tests/test_windows.py`, `tests/test_direct_loop.py`, `tests/test_packaging.py`, `tests/test_site.py`.
 
 ## 2.0.6
