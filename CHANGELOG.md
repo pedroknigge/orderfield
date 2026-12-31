@@ -2,6 +2,15 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.8
+
+`of close` lists repaired loop defects, and the repository documents how to measure prompt, skill, and rule changes.
+
+- **Close disclosure for repaired loop defects:** `of close` lists up to three repaired loop cases (with `(+N more)` when more exist) and asks the leader to confirm with the user before adding a missing project test or repository rule. Rejected cases stay out of that list. `of close` never blocks or writes files.
+- **Skill and loop guidance:** `SKILL.md` and `of loop --help` tell the leader to ask before adding a missing test or repository rule and to verify any accepted check before commit.
+- **Change measurement protocol:** `docs/design/measure-changes.md` defines when to add a project test, a repository rule, or prose, and sets the A/B protocol for prompt and skill changes (objective checks first, blind judge only for qualitative output, delete on a tie). `scripts/check_writing.py` lints it.
+- **Proof:** `tests/test_direct_loop.py`, `tests/test_windows.py`, `tests/test_writing_standard.py`, `tests/test_packaging.py`, `tests/test_site.py`.
+
 ## 2.0.7
 
 Windows is a first-class install and loop platform.

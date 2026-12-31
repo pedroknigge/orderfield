@@ -3,12 +3,12 @@
 Your request stays on disk, word for word. Each part of it needs a proof before the work can close.
 
 <p align="center">
-  <strong>v2.0.7</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
+  <strong>v2.0.8</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-one%20line-111827?style=for-the-badge" alt="Install with one line" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.7-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.8-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -68,7 +68,7 @@ The same lines and the same prompt are on the [site](https://pedroknigge.github.
 This path is optional. Download the installer and the sums of one release. Check the installer hash. Then run the installer.
 
 ```bash
-release_tag=v2.0.7
+release_tag=v2.0.8
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
