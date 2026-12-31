@@ -62,6 +62,8 @@ class Readers(unittest.TestCase):
         self.assertIn("Edit(./app/\\[id\\]/page.tsx)", json.loads(a[a.index("--settings") + 1])["permissions"]["allow"])
 
     def test_a_new_name_with_no_suffix_can_be_a_file(self):
+        a = HARNESS["claude"].argv("x", SimpleNamespace(files=[os.path.normpath("app/new")], command="true", model="m", effort="low"), Path("."), "t")
+        self.assertIn("Edit(./app/new/**)", json.loads(a[a.index("--settings") + 1])["permissions"]["allow"])  # also on Windows
         a = HARNESS["claude"].argv("x", SimpleNamespace(files=["Dockerfile", "tests"], command="true", model="m", effort="low"), Path(__file__).parents[1], "t")
         allow = json.loads(a[a.index("--settings") + 1])["permissions"]["allow"]
         self.assertEqual([x for x in allow if x.startswith("Edit")], ["Edit(./Dockerfile)", "Edit(./Dockerfile/**)", "Edit(./tests/**)"])

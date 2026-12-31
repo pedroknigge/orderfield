@@ -131,7 +131,8 @@ class InstallPy(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         _, env = release_dir(tmp)
         home = tmp / "home"
-        home.mkdir()
+        for name in (".codex", ".cursor"):
+            (home / name).mkdir(parents=True)
         merged = {**os.environ, **env, "HOME": str(home), "USERPROFILE": str(home)}
         guard = hold_user_path()
         guard.__enter__()
@@ -144,6 +145,9 @@ class InstallPy(unittest.TestCase):
             self.assertIn("user PATH", r.stdout)
         kernel = home / ".agents/skills/orderfield/scripts/of.py"
         self.assertTrue(kernel.is_file())
+        for name in (".codex", ".cursor"):
+            self.assertIn((home / ".agents/skills/orderfield/hooks/run.sh").resolve().as_posix(),
+                          (home / name / "hooks.json").read_text(encoding="utf-8"))
         launcher = home / ".local/bin" / ("of.cmd" if os.name == "nt" else "of")
         self.assertTrue(launcher.exists())
         run = [str(launcher), "--version"] if os.name == "nt" else [str(launcher), "--version"]
