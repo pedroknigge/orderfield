@@ -392,7 +392,7 @@ Then run of --version and report the version. If the shell cannot find of, put t
         <details class="install-more">
           <summary>Verify install.sh by hand</summary>
           <p>This path is optional. A check of <code>install.sh</code> against <code>SHA256SUMS</code> from the same release adds no extra protection: both files come from the same origin. The installer already checks the archive hash.</p>
-          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.6
+          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.7
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
@@ -400,7 +400,7 @@ bash install.sh --global --from-release</code></pre>
           <p>On Linux, use <code>sha256sum -c -</code> in place of <code>shasum -a 256 -c -</code>.</p>
         </details>
         <div class="start-grid">
-          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.6. Put ~/.local/bin on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.7. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>

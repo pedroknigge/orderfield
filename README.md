@@ -66,7 +66,7 @@ The same lines and the same prompt are on the [site](https://pedroknigge.github.
 This path is optional. Download the installer and the sums of one release. Check the installer hash. Then run the installer.
 
 ```bash
-release_tag=v2.0.6
+release_tag=v2.0.7
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
