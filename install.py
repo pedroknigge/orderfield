@@ -396,10 +396,10 @@ def main(argv: list[str] | None = None) -> int:
         kernel = generic / "scripts/of.py"
         if mode == "global" and (base / ".codex").is_dir():
             write_codex_pointer(base / ".codex/AGENTS.md")
-            hook = str(generic / "hooks/run.sh")
+            hook = (generic / "hooks/run.sh").as_posix()  # a backslash is an escape in JSON
             sync_hooks("install", base / ".codex/hooks.json", src / "hooks/codex-hooks.json", hook)
         if mode == "global" and (base / ".cursor").is_dir():
-            hook = str(generic / "hooks/run.sh")
+            hook = (generic / "hooks/run.sh").as_posix()  # a backslash is an escape in JSON
             sync_hooks("install", base / ".cursor/hooks.json", src / "hooks/cursor-hooks.json", hook)
         of_launcher(bindir, kernel)
         print(f"copied to {copied} skill dir(s)")
