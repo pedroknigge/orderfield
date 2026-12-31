@@ -16,11 +16,20 @@ Do not use it for a change of one or two files, or for work that one session can
 
 A person decides to install. The installer adds the skill for each supported agent in the home directory.
 
+Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
+
 ```
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/install.sh
-curl -fsSLO https://github.com/pedroknigge/orderfield/releases/download/v2.0.6/SHA256SUMS
-grep ' install.sh$' SHA256SUMS | shasum -a 256 -c - \
-  && bash install.sh --global --from-release
+Install Orderfield globally. Run this command:
+
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+
+Then run of --version and report the version. If the shell cannot find of, run ~/.local/bin/of --version.
+```
+
+Install by hand on macOS or Linux:
+
+```
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 of --version
 ```
 

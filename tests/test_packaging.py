@@ -149,6 +149,25 @@ class Install(unittest.TestCase):
         self.assertTrue(self.skill.is_dir())
         self.assertIn("refusing unsigned mutable ref", self.sh("--global", "--from-release", rc=2, ORDERFIELD_REF="main", **env))
 
+    def test_a_piped_from_release_install_ignores_the_checkout(self):
+        d, env = self.release()
+        py = self.d / "py"
+        py.mkdir(exist_ok=True)
+        if not (py / "python3").exists():
+            (py / "python3").symlink_to(shutil.which("python3"))
+        r = subprocess.run(
+            ["bash", "-s", "--", "--global", "--from-release"],
+            input=(d / "install.sh").read_text(encoding="utf-8"),
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            env={"HOME": str(self.home), "PATH": f"{py}:/usr/bin:/bin", "TMPDIR": str(self.d), **env},
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.skill / "VERSION").read_text().strip(), VERSION)
+        out = subprocess.run([self.home / ".local/bin/of", "--version"], capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), VERSION, out.stderr)
+
     def test_codex_and_cursor_hooks_sync_idempotently_and_preserve_user_hooks(self):
         for d in (".codex", ".cursor"):
             (self.home / d).mkdir()
