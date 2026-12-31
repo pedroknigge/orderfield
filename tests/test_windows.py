@@ -239,6 +239,10 @@ class WindowsPowerShell(unittest.TestCase):
         (project / "cases.json").write_text(json.dumps({"2": {"L1": ["if not exist fixed exit 1"]}}), encoding="utf-8")
         clean = of_cmd_run("loop")
         self.assertIn("LOOP CLEAN", clean)
+        closed = of_cmd_run("close")
+        self.assertIn("CLOSED.", closed)
+        self.assertIn("Repaired loop defects.", closed)
+        self.assertIn("c1  L1  add works: because", closed)
 
         posix = tmp / "posix-case"
         posix.mkdir()

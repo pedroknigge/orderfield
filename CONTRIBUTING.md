@@ -31,4 +31,8 @@ One version for each release with a real change of behavior. The current section
 
 The required checks on `main` are `test` (Ubuntu and macOS, Python 3.11 and 3.13, three shards), `unused-imports` and `gitleaks`. Do not rename these jobs: the protection of the branch uses their names.
 
+## Measuring changes
+
+See [docs/design/measure-changes.md](docs/design/measure-changes.md) for durable checks and the A/B protocol for prompt and skill changes.
+
 Security defects: [SECURITY.md](SECURITY.md).
