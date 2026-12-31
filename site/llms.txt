@@ -2,7 +2,7 @@
 
 > Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
 
-Version: 2.0.8. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS and Ubuntu.
+Version: 2.0.8. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS, Ubuntu, and Windows.
 
 ## When to use it
 

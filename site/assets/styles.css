@@ -2425,3 +2425,252 @@ code:not(pre code) {
   .req { grid-template-columns: 54px minmax(0, 1fr); }
   .req .badge { grid-column: 2; justify-self: start; }
 }
+
+/* ---------- Install split-button switcher ---------- */
+
+.install-split {
+  display: inline-flex;
+  align-items: stretch;
+  min-height: 48px;
+  border-radius: var(--radius-xs);
+  background: #ffffff;
+  color: #000000;
+}
+
+.install-split__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px 0 16px;
+  border-radius: var(--radius-xs) 0 0 var(--radius-xs);
+  color: #000000;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 160ms ease;
+}
+
+.install-split__main:hover {
+  background: #e6e6e6;
+}
+
+.install-split__main:active {
+  background: #d9d9d9;
+}
+
+.install-split__main.is-copied .copy-label {
+  color: #0a7a4a;
+}
+
+.install-split__target {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.08);
+  color: #262626;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.install-split__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 48px;
+  padding: 0 10px;
+  border-left: 1px solid rgba(0, 0, 0, 0.16);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  color: #262626;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.install-split__toggle:hover,
+.install-split__toggle[aria-expanded="true"] {
+  background: #e6e6e6;
+  color: #000000;
+}
+
+.install-split__main:focus-visible,
+.install-split__toggle:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--blue-2);
+  outline-offset: 2px;
+}
+
+.install-split__chevron {
+  transition: transform 160ms var(--ease);
+}
+
+.install-split__toggle[aria-expanded="true"] .install-split__chevron {
+  transform: rotate(180deg);
+}
+
+.install-menu {
+  min-width: 288px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  background: #111111;
+  color: var(--text);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+  text-align: left;
+}
+
+@supports (position-area: block-end) {
+  .install-menu {
+    inset: auto;
+    margin: 8px 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .install-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .install-menu:not(.is-open) {
+    display: none;
+  }
+  .install-menu.is-open {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports selector(:popover-open) {
+    .install-menu {
+      opacity: 0;
+      translate: 0 -4px;
+      transition: opacity, translate, display, overlay;
+      transition-duration: 140ms;
+      transition-behavior: allow-discrete;
+    }
+    .install-menu:popover-open {
+      opacity: 1;
+      translate: 0 0;
+      transition-duration: 100ms;
+      @starting-style {
+        opacity: 0;
+        translate: 0 -4px;
+      }
+    }
+  }
+}
+
+.install-menu [focusgroup~="menu"] {
+  --menu-icon-size: 1.15rem;
+}
+
+.install-menu [focusgroup~="menu"] [role="group"] {
+  display: grid;
+  gap: 2px;
+}
+
+.install-menu [focusgroup~="menu"] [role="group"] > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--text);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.install-menu [focusgroup~="menu"] [role="group"] > button::before {
+  content: "";
+  flex: none;
+  inline-size: var(--menu-icon-size);
+  color: var(--green);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+}
+
+.install-menu [focusgroup~="menu"] [role="group"] > button[aria-checked="true"]::before {
+  content: "✓" / "";
+}
+
+.install-menu [focusgroup~="menu"] [role="group"] > button:hover {
+  background: var(--surface-2);
+}
+
+.install-menu [focusgroup~="menu"] [role="group"] > button:focus-visible {
+  background: var(--surface-2);
+  outline: 2px solid var(--blue-2);
+  outline-offset: -2px;
+}
+
+.install-menu__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.install-menu__name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.install-menu__desc {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--text-2);
+}
+
+@media (max-width: 700px) {
+  .hero__actions .install-split,
+  .cta-card__actions .install-split {
+    width: 100%;
+  }
+
+  .install-split__main {
+    flex: 1;
+    justify-content: space-between;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .install-split__main {
+    gap: 8px;
+    padding: 0 10px 0 12px;
+  }
+
+  .install-split__main .btn__cmd {
+    font-size: 11px;
+  }
+
+  .install-split__target {
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .install-split__main .copy-label {
+    padding-left: 8px;
+  }
+
+  .install-split__toggle {
+    min-width: 36px;
+    padding: 0 8px;
+  }
+}

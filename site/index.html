@@ -33,7 +33,7 @@
   "@type": "SoftwareApplication",
   "name": "Orderfield",
   "applicationCategory": "DeveloperApplication",
-  "operatingSystem": "macOS, Linux",
+  "operatingSystem": "macOS, Linux, Windows",
   "softwareVersion": "2.0.8",
   "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
   "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
@@ -100,13 +100,34 @@
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
-          <button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release">
-            <span class="btn__cmd">Install Orderfield</span>
-            <span class="copy-label">Copy</span>
-          </button>
+          <div class="install-split" data-install-picker>
+            <button class="install-split__main" type="button" data-install-copy data-copy="curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release" data-copy-message="macOS and Linux install command copied.">
+              <span class="btn__cmd">Install Orderfield</span>
+              <span class="install-split__target" data-install-target>macOS / Linux</span>
+              <span class="copy-label">Copy</span>
+            </button>
+            <button id="hero-install-trigger" class="install-split__toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Choose install target" commandfor="hero-install-menu" command="toggle-popover">
+              <svg class="install-split__chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+            <div id="hero-install-menu" class="install-menu" popover="auto">
+              <div focusgroup="menu nomemory" aria-labelledby="hero-install-trigger">
+                <div role="group" aria-label="Install target">
+                  <button type="button" role="menuitemradio" aria-checked="true" data-install-option="unix">
+                    <span class="install-menu__body"><span class="install-menu__name">macOS / Linux</span><span class="install-menu__desc">Terminal · curl install.sh | bash</span></span>
+                  </button>
+                  <button type="button" role="menuitemradio" aria-checked="false" data-install-option="windows">
+                    <span class="install-menu__body"><span class="install-menu__name">Windows</span><span class="install-menu__desc">PowerShell · irm install.ps1 | iex</span></span>
+                  </button>
+                  <button type="button" role="menuitemradio" aria-checked="false" data-install-option="agent">
+                    <span class="install-menu__body"><span class="install-menu__name">Agent prompt</span><span class="install-menu__desc">Claude, Codex, Grok, agy, OpenCode</span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
           <a class="btn btn--outline btn--lg" href="#proof">See the proof <span aria-hidden="true">→</span></a>
         </div>
-        <p class="hero__meta">Agent Skill and CLI <span>·</span> Python 3.11+ standard library <span>·</span> MIT licensed</p>
+        <p class="hero__meta">macOS, Linux &amp; Windows <span>·</span> Python 3.11+ standard library <span>·</span> MIT licensed</p>
 
         <div class="hero-panel gate-panel">
           <input class="sr-input" type="radio" name="gate-mode" id="gate-bad" checked>
@@ -176,7 +197,7 @@
           <div class="stat"><span class="stat__value">5</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">352</span><span class="stat__label">tests in 2.0.8</span></div>
+          <div class="stat"><span class="stat__value">353</span><span class="stat__label">tests in 2.0.8</span></div>
         </div>
       </div>
     </section>
@@ -371,7 +392,7 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
           <div class="card code-card" data-reveal>
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">For agents</span><span class="tag">paste</span></div>
             <p class="card-note card-note--lead">Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode.</p>
-            <pre tabindex="0" aria-label="Agent install prompt"><code>Install Orderfield globally.
+            <pre tabindex="0" aria-label="Agent install prompt"><code id="agent-install-prompt">Install Orderfield globally.
 On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
 On Windows, run:
@@ -382,12 +403,12 @@ If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and
           </div>
           <div class="card code-card" data-reveal style="--d:1">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">macOS and Linux</span></div>
-            <pre tabindex="0" aria-label="Install command for macOS and Linux"><code>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
+            <pre tabindex="0" aria-label="Install command for macOS and Linux"><code id="unix-install-cmd">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
             <p class="card-note">The installer fetches the latest release archive and checks its SHA-256 before it copies files. Then run <code>of --version</code>.</p>
           </div>
           <div class="card code-card" data-reveal style="--d:2">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">Windows</span></div>
-            <pre tabindex="0" aria-label="Install command for Windows"><code>powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"</code></pre>
+            <pre tabindex="0" aria-label="Install command for Windows"><code id="windows-install-cmd">powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"</code></pre>
             <p class="card-note">No Git Bash and no WSL. The installer finds Python 3.11+ and checks the archive SHA-256. It adds <code>%USERPROFILE%\.local\bin</code> to the user PATH. Then run <code>of --version</code>.</p>
           </div>
         </div>
@@ -402,7 +423,7 @@ bash install.sh --global --from-release</code></pre>
           <p>On Linux, use <code>sha256sum -c -</code> in place of <code>shasum -a 256 -c -</code>.</p>
         </details>
         <div class="start-grid">
-          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.8. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command" data-install-step-cmd>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.8. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>
@@ -446,10 +467,31 @@ bash install.sh --global --from-release</code></pre>
       <div class="cta-card__grid" aria-hidden="true"></div><div class="cta-card__glow" aria-hidden="true"></div>
       <h2>What would you build<br><span class="dim">if it had to be finished?</span></h2>
       <p>Install Orderfield. Open your agent. Type <code>/of</code> and the biggest goal on your list.</p>
-      <div class="cta-card__actions"><button class="btn btn--white btn--lg" type="button" data-copy="curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release">
-            <span class="btn__cmd">Install Orderfield</span>
-            <span class="copy-label">Copy</span>
-          </button><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
+      <div class="cta-card__actions"><div class="install-split" data-install-picker>
+            <button class="install-split__main" type="button" data-install-copy data-copy="curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release" data-copy-message="macOS and Linux install command copied.">
+              <span class="btn__cmd">Install Orderfield</span>
+              <span class="install-split__target" data-install-target>macOS / Linux</span>
+              <span class="copy-label">Copy</span>
+            </button>
+            <button id="cta-install-trigger" class="install-split__toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Choose install target" commandfor="cta-install-menu" command="toggle-popover">
+              <svg class="install-split__chevron" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+            <div id="cta-install-menu" class="install-menu" popover="auto">
+              <div focusgroup="menu nomemory" aria-labelledby="cta-install-trigger">
+                <div role="group" aria-label="Install target">
+                  <button type="button" role="menuitemradio" aria-checked="true" data-install-option="unix">
+                    <span class="install-menu__body"><span class="install-menu__name">macOS / Linux</span><span class="install-menu__desc">Terminal · curl install.sh | bash</span></span>
+                  </button>
+                  <button type="button" role="menuitemradio" aria-checked="false" data-install-option="windows">
+                    <span class="install-menu__body"><span class="install-menu__name">Windows</span><span class="install-menu__desc">PowerShell · irm install.ps1 | iex</span></span>
+                  </button>
+                  <button type="button" role="menuitemradio" aria-checked="false" data-install-option="agent">
+                    <span class="install-menu__body"><span class="install-menu__name">Agent prompt</span><span class="install-menu__desc">Claude, Codex, Grok, agy, OpenCode</span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
       <p class="cta-card__meta">2.0.8 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
     </div></div></section>
   </main>
