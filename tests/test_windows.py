@@ -22,11 +22,17 @@ if "--version" in sys.argv:
     print("2.1.400"); raise SystemExit(0)
 text = sys.stdin.read()
 d = re.search(r"as one file (\S+)/case-1", text)[1]
+name = pathlib.Path(d).name
+n = int(re.match(r"p(\d+)", name)[1])
+plan = json.load(open("cases.json")).get(str(n), {})
 mine = re.findall(r"^>> (L[\d.]+) ", text, re.M)
-for i, line in enumerate(mine, 1):
+k = 0
+for line in mine:
     rule = re.search(r"^>> " + re.escape(line) + r" (.+)$", text, re.M)[1]
-    pathlib.Path(d, f"case-{i}.sh").write_text(
-        f"# LINE: {line}\n# RULE: {rule}\n# WHY: because\nexit 0\n", encoding="utf-8")
+    for body in plan.get(line, ["exit 0"]):
+        k += 1
+        pathlib.Path(d, f"case-{k}.sh").write_text(
+            f"# LINE: {line}\n# RULE: {rule}\n# WHY: because\n{body}\n", encoding="utf-8")
 print(json.dumps(dict(type="result", is_error=False, result="done", usage={})), flush=True)
 '''
 
@@ -119,16 +125,24 @@ class WindowsPowerShell(unittest.TestCase):
         (fake / "claude.py").write_text(FAKE, encoding="utf-8")
         (fake / "claude.cmd").write_text(f'@echo off\r\n"{sys.executable}" "%~dp0claude.py" %*\r\n', encoding="utf-8")
         loop_env = {**merged, "PATH": f"{fake};{bindir};{os.environ.get('PATH', '')}", "OF_HARNESS": "claude"}
-        start = subprocess.run([sys.executable, ROOT / "scripts/of.py", "start", "--no-loop"],
-                               cwd=project, env=loop_env, input="add works\n", capture_output=True, text=True)
-        self.assertEqual(start.returncode, 0, start.stdout + start.stderr)
-        prove = subprocess.run([sys.executable, ROOT / "scripts/of.py", "prove", "L1", TRUE],
-                               cwd=project, env=loop_env, capture_output=True, text=True)
-        self.assertEqual(prove.returncode, 0, prove.stdout + prove.stderr)
-        loop = subprocess.run([sys.executable, ROOT / "scripts/of.py", "loop"],
-                              cwd=project, env=loop_env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(loop.returncode, 0, loop.stdout + loop.stderr)
-        self.assertIn("LOOP CLEAN", loop.stdout + loop.stderr)
+        def of_cmd_run(*args, rc=0, text=None):
+            r = subprocess.run(["cmd", "/c", str(of_cmd), *args], cwd=project, env=loop_env,
+                               input=text, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
+            return r.stdout + r.stderr
+
+        of_cmd_run("start", "--no-loop", text="add works\n")
+        of_cmd_run("prove", "L1", TRUE)
+        (project / "cases.json").write_text(json.dumps({"1": {"L1": ["if not exist fixed exit 1"]}}), encoding="utf-8")
+        first = of_cmd_run("loop", rc=1)
+        self.assertIn("c1", first)
+        self.assertTrue((project / ".orderfield/loop.lock").exists())
+        self.assertTrue((project / ".orderfield/cases/c1.sh").is_file())
+        (project / "fixed").write_text("ok\n", encoding="utf-8")
+        of_cmd_run("prove", "L1", TRUE)
+        (project / "cases.json").write_text(json.dumps({"2": {"L1": ["if not exist fixed exit 1"]}}), encoding="utf-8")
+        clean = of_cmd_run("loop")
+        self.assertIn("LOOP CLEAN", clean)
 
 
 if __name__ == "__main__":
