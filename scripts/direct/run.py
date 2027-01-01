@@ -525,8 +525,8 @@ def _run_once(f, o, ids, name, h, exe, before, pol_protect, prior, live_mode, re
                     if used >= (now - busy) * 0.05 and state != "reported":
                         c["seen"] = now
                     used, busy = 0.0, now
-                if not o.review and proc.budget_state(f)[0] == "exceeded":
-                    state, report = "budget", proc.budget_state(f)[1]
+                if not o.review and (b_res := proc.budget_state(f))[0] == "exceeded":
+                    state, report = "budget", b_res[1]
                     say(report)
                     break
                 save(path, c)

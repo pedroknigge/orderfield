@@ -186,7 +186,9 @@ def pre(home: of.Path, data: dict) -> None:
                     if claim.get("by") == owner:
                         continue
                     for b in claim.get("files") or ():
-                        if of.overlap(rel, b):
+                        b_path = of.Path(os.path.realpath(root / b))
+                        b_rel = b_path.relative_to(top).as_posix() if b_path.is_relative_to(top) else b
+                        if of.overlap(rel, b) or of.overlap(rel, b_rel):
                             return _deny(f"Orderfield: {claim.get('by') or 'worker'} claimed {b} ({claim.get('gid', '')}).")
 
 

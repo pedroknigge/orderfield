@@ -296,6 +296,13 @@ class Hook(Base):
         for bad in ("migrations/001.sql", "src/b.py", "src/other.py", "schema.sql"):
             out = json.loads(self.pre_hook("Edit", bad, OF_CHILD="w1"))["hookSpecificOutput"]
             self.assertEqual(out["permissionDecision"], "deny", bad)
+        if os.name != "nt":
+            (self.d / "real_dir").mkdir()
+            (self.d / "real_dir/secret.py").write_text("1\n")
+            (self.d / "claim_alias").symlink_to("real_dir", target_is_directory=True)
+            self.as_session("keep", "--claim", "lock alias", "--files", "claim_alias/secret.py")
+            out_sym = json.loads(self.pre_hook("Edit", "real_dir/secret.py", OF_CHILD="w1"))["hookSpecificOutput"]
+            self.assertEqual(out_sym["permissionDecision"], "deny")
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
         for key in ("old_path", "new_path", "previous_filename"):
             payload = {"cwd": str(self.d), "session_id": "s1", "tool_name": "Edit", "tool_input": {key: "migrations/001.sql"}}

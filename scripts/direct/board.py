@@ -557,7 +557,11 @@ def handle_keep(f: of.Field, o) -> bool:
         src = Path(o.detail)
         if not src.is_file():
             raise of.Stop(f"--detail {o.detail}: file not found")
-        detail = src.read_text(encoding="utf-8", errors="replace")
+        with src.open("rb") as fh:
+            raw = fh.read(MAX_DETAIL_BYTES + 1)
+        if len(raw) > MAX_DETAIL_BYTES:
+            raise of.Stop(f"--detail exceeds {MAX_DETAIL_BYTES} bytes")
+        detail = raw.decode("utf-8", "replace")
     files = [x.strip() for x in (o.files or "").split(",") if x.strip()]
     row = post(f, kind, o.text, source=o.source or "", by=os.environ.get("OF_CHILD", "leader"),
                files=files, work=o.work or "", detail=detail)

@@ -35,6 +35,9 @@ class Board(Base):
         self.assertIn("full stack trace line 1", unfolded)
         self.assertIn("no detail stored", unfolded)
         self.assertIn("invalid label", unfolded)
+        big = self.d / "big.txt"
+        big.write_bytes(b"a" * (board.MAX_DETAIL_BYTES + 10))
+        self.assertIn("exceeds", self.of("keep", "--fact", "too big detail", "--detail", str(big), rc=2))
 
     def test_dedup_summary_replace_and_fail_invalidation(self):
         board.post(self.f, "FACT", "port is 8080", by="w1")

@@ -223,6 +223,8 @@ def swarm(o) -> None:
                 loop_thread = None
                 loop_lines.clear()
                 defects_total += int(loop_result.get("defects") or 0)
+                if err := loop_result.get("error"):
+                    print(f"swarm: background loop error: {err}", flush=True)
                 loop_result.clear()
 
             for s in slots:
