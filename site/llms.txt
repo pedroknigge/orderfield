@@ -2,7 +2,7 @@
 
 > Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
 
-Version: 2.0.9. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS, Ubuntu, and Windows.
+Version: 2.0.10. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS, Ubuntu, and Windows.
 
 ## When to use it
 
@@ -48,10 +48,12 @@ of --version
 - If `.orderfield/` exists, start with `of resume`. It prints the request, each requirement and its proof, the decisions, what earlier sessions found, and the next step.
 - If not: `of start` with the complete message of the user on stdin, verbatim. New words of the user: `of amend`.
 - A plan file: `of plan FILE`. A line that names only a result: `of need L1 --from SOURCE 'REQUIREMENT' ...`, before you build.
-- `of keep 'decision'` stores what the next agent needs.
-- `of run NAME LINES 'task' --files A,B --check 'CMD'` starts one child. Start one for each independent part, at the same time.
+- `of keep 'decision'` stores what the next agent needs. Typed board entries use `--fail`, `--fact`, `--observed`, `--suggest`, `--summary`, or `--claim`, read via `--unfold` or `--grep`.
+- `of start` and `of amend` accept `--budget-usd`, `--budget-tokens`, and `--protect`.
+- `of run NAME LINES 'task' --files A,B --check 'CMD'` starts one child in the shared workspace (no worktrees), with `--retries`, `--nudge-after`, and `--allow-protected`.
+- `of wait` waits on children (exit codes `0`, `3`, `4`, `5`). `of swarm` runs self-organizing workers with dynamic claims, slot rotation, and continuous loop passes.
 - `of prove LINES 'CMD'` records a proof. `of note LINE 'what you see' --evidence FILE` is for what only the eye can judge.
-- `of loop` is on by default on macOS and Linux. Before work on a plan, `of loop --plan` audits stored requirements against `ORDER.md` and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+- `of loop` is on by default on macOS and Linux. Use `--racers` for parallel review angles and `--budget` to cap case time. Before work on a plan, `of loop --plan` audits stored requirements against `ORDER.md` and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
 - `of close` runs each proof again and exits 1 while something is open.
 - A field with `.orderfield/ORDER.json` is from version 1. `of start --migrate` moves an open one to this version.
 - A defect of `of` itself: show the user the report, and ask. `of issue 'TITLE'` posts only with the code that it prints. The repository is public.

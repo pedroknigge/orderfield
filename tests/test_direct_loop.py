@@ -314,6 +314,48 @@ class Loop(Base):
         self.assertIn("CLOSED.", clean_out)
         self.assertNotIn("Repaired loop defects.", clean_out)
 
+    def test_diff_tags_detail_ladder_judge_dedup_racers_and_budget(self):
+        from direct import core, loop
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=self.d, check=True)
+        (self.d / "changed.py").write_text("v1\n")
+        (self.d / "old.py").write_text("v1\n")
+        subprocess.run(["git", "add", "."], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-qm", "base"], cwd=self.d, check=True)
+        self.of("close", "--abandon", "reset")
+        self.of("start", text="add works\nfor all numbers\n")
+        f = core.Field(self.d / ".orderfield")
+        self.assertTrue(f.policy()["base_sha"])
+        (self.d / "changed.py").write_text("v2\n")
+        self.assertIn("changed.py", loop.changed_since_base(f))
+        self.of("prove", "L1-L2", TRUE)
+        with f.lock():
+            f.add("proof", lines=[1], cmd="t1", files=["changed.py"], ok=True)
+            f.add("proof", lines=[2], cmd="t2", files=["old.py"], ok=True)
+        rows = [
+            ("r1", (1, "add works", "long why"), "defect", "c1", "exit 1\n# extra padding\n", "boom " * 500),
+            ("r2", (1, "add works", "short why"), "defect", "c2", "exit 1", "boom"),
+            ("r3", (2, "for all numbers", "old issue"), "defect", "c3", "exit 1", "fail"),
+        ]
+        dedup = loop.judge_rows(rows)
+        self.assertEqual([r[3] for r in dedup], ["c2", "c3"])
+        formatted = loop.format_defects(f, dedup, loop.changed_since_base(f), limit=300)
+        self.assertIn("[changed]", formatted)
+        self.assertIn("[pre-existing]", formatted)
+        self.assertIn("[output cut to fit context]", loop.format_defects(f, dedup, loop.changed_since_base(f), limit=100))
+        slow = f'"{sys.executable}" -c "import time; time.sleep(0.3)"'
+        self.plan(p1={"L1": [["add works", slow]] * 6, "L2": [["for all numbers", "exit 0"]]})
+        out_b = self.loop("--budget", "0.0001", rc=1)
+        self.assertIn("skipped", out_b)
+        self.of("close", "--abandon", "reset")
+        self.of("start", text="add works\nfor all numbers\n")
+        self.of("prove", "L1-L2", TRUE)
+        self.plan(p1={"L1": [["add works", "exit 1"]], "L2": [["for all numbers", "exit 0"]]})
+        out_r = self.loop("--racers", "2", rc=1)
+        self.assertIn("2 reviewers for L1-L2", out_r)
+        self.assertIn("1 defects", out_r)
+
 
 FAKE_AUDIT = '''#!{py}
 import json, sys

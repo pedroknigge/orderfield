@@ -1,6 +1,6 @@
 # Roadmap
 
-The current line is 2.0.9. This page has only work that is not done. Released work is in [CHANGELOG.md](../CHANGELOG.md). The plans of version 1 are in [roadmap-history.md](roadmap-history.md).
+The current line is 2.0.10. This page has only work that is not done. Released work is in [CHANGELOG.md](../CHANGELOG.md). The plans of version 1 are in [roadmap-history.md](roadmap-history.md).
 
 Each item needs a decision of the owner before code.
 
