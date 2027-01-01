@@ -1,0 +1,8 @@
+{"type":"turn_start","session_id":"s1","model":"provider/model-id","provider":"gateway"}
+{"type":"tool_start","call_id":"c1","name":"shell","target":"pytest -q","arguments":{"action":"run","command":"pytest -q"}}
+{"type":"tool_end","call_id":"c1","name":"shell","status":"completed"}
+{"type":"tool_start","call_id":"c2","name":"write_file","target":"src/a.py","arguments":{"path":"src/a.py"}}
+{"type":"tool_end","call_id":"c2","name":"write_file","status":"completed"}
+{"type":"tool_end","call_id":"c3","name":"edit_file","status":"denied","error":"denied"}
+{"type":"result","output":"fx ok","final_output":"fx ok","exit_code":0,"usage":{"input_tokens":9,"output_tokens":3}}
+{"type":"result","output":"","final_output":"","exit_code":1,"error":"MissingCredentials","usage":{"input_tokens":9,"output_tokens":0}}

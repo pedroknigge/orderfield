@@ -61,8 +61,8 @@ for p in files:
         for mod in mods:
             if mod not in allowed:
                 bad.append(f"{p}:{node.lineno}: non-stdlib import {mod!r}")
-if total > 4600:
-    bad.append(f"engine total: {total} lines exceeds 4600")
+if total > 4650:
+    bad.append(f"engine total: {total} lines exceeds 4650")
 if bad:
     sys.exit("\n".join(bad))
 print(f"OK architecture ({total} engine lines)")

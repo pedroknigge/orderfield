@@ -1,6 +1,6 @@
 # Architecture
 
-**Version:** `2.0.8` · Python 3.11+ standard library · no daemon, no database, no network of its own
+**Version:** `2.0.9` · Python 3.11+ standard library · no daemon, no database, no network of its own
 
 `of` stores the request of the user and events about it. It derives all other state from those two files each time that it runs.
 
@@ -53,7 +53,7 @@
 - **A child is no proof.** The launcher runs the check. If the child did not finish, a check that passes is not recorded.
 - **No child stays.** The launcher ends the process tree of the child, also after a signal. If the launcher dies, `of resume` shows the child as lost, and `of stop` ends it. `of close` and `of start` refuse while such a child works.
 - **The processes of a check end with it.** A check has its own process group, and `of` ends that group.
-- **A child has only what it needs.** It gets no flag that skips approvals. The shell runs only its check, but not in Codex: there the sandbox limits writes to the project. In Claude and OpenCode, the edit tools write only its files.
+- **A child has only what it needs.** It gets no flag that skips approvals. The shell runs only its check, but not in Codex: there the sandbox limits writes to the project. In Claude and OpenCode, the edit tools write only its files. An fx child is advisory: `fx ask` has no per-run file allowlist, and `of` reports a write outside `--files` after it happens.
 - **Stuck children stop early.** Five permission denials or six identical tool calls stop a child. A rejected rate-limit event pauses siblings on that harness.
 - **Clean passes expire when files change.** `of loop` records hashes of proved files and drops the clean pass if a file changes later.
 - **Sources are framed as data.** `of loop --plan` wraps stored sources with random nonces and checks all four audit headings before accepting `PASS`.

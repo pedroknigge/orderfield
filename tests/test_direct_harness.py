@@ -33,6 +33,10 @@ LINES = {
         ({"type": "tool_use", "part": {"tool": "shell", "state": {"status": "error", "input": {"command": "ls"}, "error": "Permission denied: shell"}}}, "denied", "shell ls"),
         ({"type": "text", "part": {"text": "ok"}}, None, None),
         ({"type": "step_finish", "part": {"reason": "stop", "tokens": {}}}, "report", "ok")],
+    "fx": [
+        ({"type": "tool_start", "call_id": "c1", "name": "shell", "target": "ls -l", "arguments": {"command": "ls -l"}}, "step", "shell ls -l"),
+        ({"type": "tool_end", "call_id": "c1", "name": "write_file", "status": "denied"}, "denied", "write_file"),
+        ({"type": "result", "final_output": "ok", "exit_code": 0, "usage": {}}, "report", "ok")],
 }
 
 
@@ -93,7 +97,7 @@ class Readers(unittest.TestCase):
             return path
 
         self.assertEqual({n: h.min_version for n, h in HARNESS.items()},
-                         {"claude": "2.1.333", "codex": "0.180.0", "grok": "2.0.6", "agy": "1.5.22", "opencode": "2.4.4"})
+                         {"claude": "2.1.333", "codex": "0.180.0", "grok": "2.0.6", "agy": "1.5.22", "opencode": "2.4.4", "fx": "0.0.21"})
         with tempfile.TemporaryDirectory() as raw:
             d = Path(raw)
             cases = (
@@ -103,6 +107,7 @@ class Readers(unittest.TestCase):
                  "grok 2.0.5 is older than 2.0.6. Update Grok."),
                 ("agy", "1.5.21", "1.6.6", "agy 1.5.21 is older than 1.5.22. Update Agy."),
                 ("opencode", "opencode v2.4.3", "opencode v2.7.0", "opencode 2.4.3 is older than 2.4.4. Update Opencode."),
+                ("fx", "fx 0.0.20", "fx 0.0.21", "fx 0.0.20 is older than 0.0.21. Update Fx."),
             )
             for name, old_text, new_text, message in cases:
                 old, new, blank = fake(d / f"{name}-old", old_text), fake(d / f"{name}-new", new_text), fake(d / f"{name}-blank", "not a version")
@@ -135,8 +140,18 @@ class Readers(unittest.TestCase):
         o = SimpleNamespace(files=["a.py"], command="true", model="m", effort="low")
         for name, h in HARNESS.items():
             text = " ".join(h.argv("x", o, Path("."), "t")).lower()
-            for bad in ("bypass", "yolo", "dangerously", "always-approve", "--auto "):
+            for bad in ("bypass", "yolo", "dangerously", "always-approve", "full-access", "--auto "):
+                if name == "fx" and bad == "--auto ":
+                    continue  # fx --auto is the default mode, not a skip of all approvals
                 self.assertNotIn(bad, text + " ", name)
+        a = HARNESS["fx"].argv("fx", o, Path("."), "t")
+        self.assertEqual(a[:4], ["fx", "ask", "--stream-events", "--auto"])
+        self.assertEqual(a[a.index("--model") + 1], "m")
+        self.assertEqual(a[a.index("--effort") + 1], "low")
+        self.assertNotIn("--full-access", a)
+        none = HARNESS["fx"].argv("fx", SimpleNamespace(files=["a.py"], command="true", model="", effort=""), Path("."), "t")
+        self.assertNotIn("--model", none)
+        self.assertNotIn("--effort", none)
 
     def test_fixture_corpus_replays_without_crash(self):
         root = Path(__file__).parent / "fixtures/harness"
@@ -147,6 +162,7 @@ class Readers(unittest.TestCase):
             "grok": {"steps": ["write a.py"], "wrote": ["/repo/src/a.py"], "denied": 1, "reports": [("grok ok", False)], "tok_in": 10},
             "agy": {"steps": ["write_file a.py"], "wrote": ["src/a.py"], "denied": 1, "reports": [("agy ok", False), ("The run ended with no report.", True)], "tok_in": 8},
             "opencode": {"steps": ["shell pytest"], "denied": 1, "reports": [("opencode ok", False), ("provider unavailable", True)], "tok_in": 12},
+            "fx": {"steps": ["shell pytest -q", "write_file a.py"], "wrote": ["src/a.py"], "denied": 1, "reports": [("fx ok", False), ("MissingCredentials", True)], "tok_in": 9},
         }
         for name, want in expected.items():
             h = type(HARNESS[name])()

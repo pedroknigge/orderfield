@@ -6,8 +6,9 @@ set -euo pipefail
 NAME="orderfield"
 REPO_URL="${ORDERFIELD_REPO:-https://github.com/pedroknigge/orderfield.git}"
 # INSTALL-001: remote fetch pins this release; keep in lockstep with VERSION.
-DEFAULT_VERSION="2.0.8"
-KNOWN_HARNESSES=(claude codex cursor opencode orca grok qwen)
+DEFAULT_VERSION="2.0.9"
+KNOWN_HARNESSES=(claude codex cursor opencode orca grok qwen fx)
+# fx reads ~/.agents/skills. A second copy in ~/.fx/skills makes $orderfield load neither.
 # agy is not a KNOWN_HARNESSES entry; dests are under .gemini/ (see agy_dests).
 BEGIN_MARKER="<!-- BEGIN orderfield skill -->"
 END_MARKER="<!-- END orderfield skill -->"
@@ -558,6 +559,7 @@ harness_present() {
     grok) command -v grok >/dev/null 2>&1 || command -v grok-cli >/dev/null 2>&1 ;;
     orca) command -v orca >/dev/null 2>&1 ;;
     qwen) command -v qwen >/dev/null 2>&1 ;;
+    fx) command -v fx >/dev/null 2>&1 ;;
     *) return 1 ;;
   esac
 }
@@ -633,6 +635,7 @@ install_generic
 
 if [[ "$GENERIC_ONLY" -eq 0 ]]; then
   for h in "${KNOWN_HARNESSES[@]}"; do
+    [[ "$h" == "fx" ]] && continue  # generic .agents/skills is the fx copy
     if [[ "$MODE" == "project" ]]; then
       if [[ -d "$base/.$h" ]]; then
         install_one "$base/.$h/skills/$NAME"

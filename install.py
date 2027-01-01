@@ -15,9 +15,9 @@ import urllib.request
 from pathlib import Path
 
 NAME = "orderfield"
-DEFAULT_VERSION = "2.0.8"
+DEFAULT_VERSION = "2.0.9"
 REPO = os.environ.get("ORDERFIELD_REPO", "https://github.com/pedroknigge/orderfield.git")
-HARNESSES = ("claude", "codex", "cursor", "opencode", "orca", "grok", "qwen")
+HARNESSES = ("claude", "codex", "cursor", "opencode", "orca", "grok", "qwen", "fx")
 SURFACE_FILES = ("SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1")
 SURFACE_TREES = ("of", "scripts/direct", "hooks", ".claude-plugin")
 SURFACE_SCRIPTS = ("scripts/of.py",)
@@ -380,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
         copied += 1
         if not args.generic:
             for h in HARNESSES:
+                if h == "fx":
+                    continue  # fx reads .agents/skills; a second copy makes $orderfield load neither
                 if (mode == "project" and (base / f".{h}").is_dir()) or (mode == "global" and harness_present(base, h)):
                     install_one(src, base / f".{h}/skills" / NAME, args.link, generic)
                     copied += 1

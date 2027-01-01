@@ -34,7 +34,7 @@
   "name": "Orderfield",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux, Windows",
-  "softwareVersion": "2.0.8",
+  "softwareVersion": "2.0.9",
   "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
   "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
   "license": "https://opensource.org/license/mit",
@@ -96,7 +96,7 @@
     <section class="hero" id="top">
       <div class="hero__bg" aria-hidden="true"><div class="hero__grid"></div><div class="hero__glow"></div></div>
       <div class="wrap hero__inner">
-        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v2.0.8"><span class="dot dot--blue"></span>Orderfield 2.0.8 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
+        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v2.0.9"><span class="dot dot--blue"></span>Orderfield 2.0.9 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
@@ -119,7 +119,7 @@
                     <span class="install-menu__body"><span class="install-menu__name">Windows</span><span class="install-menu__desc">PowerShell · irm install.ps1 | iex</span></span>
                   </button>
                   <button type="button" role="menuitemradio" aria-checked="false" data-install-option="agent">
-                    <span class="install-menu__body"><span class="install-menu__name">Agent prompt</span><span class="install-menu__desc">Claude, Codex, Grok, agy, OpenCode</span></span>
+                    <span class="install-menu__body"><span class="install-menu__name">Agent prompt</span><span class="install-menu__desc">Claude, Codex, Grok, agy, OpenCode, fx</span></span>
                   </button>
                 </div>
               </div>
@@ -194,10 +194,10 @@
         </div>
 
         <div class="stats">
-          <div class="stat"><span class="stat__value">5</span><span class="stat__label">agent CLIs for the work</span></div>
+          <div class="stat"><span class="stat__value">6</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">353</span><span class="stat__label">tests in 2.0.8</span></div>
+          <div class="stat"><span class="stat__value">356</span><span class="stat__label">tests in 2.0.9</span></div>
         </div>
       </div>
     </section>
@@ -354,9 +354,11 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
           </div><div class="card principle" data-reveal style="--d:1">
             <span class="eyebrow">OpenCode</span><h3>Leads and builds.</h3><div class="harness-status"><span class="badge badge--green">children and resume</span></div>
           </div><div class="card principle" data-reveal style="--d:2">
-            <span class="eyebrow">Any other agent</span><h3>Leads the work.</h3><p>An agent that reads skills and runs a shell can lead. Its children run in one of the five.</p><div class="harness-status"><span class="badge badge--gray">reads the skill</span></div>
+            <span class="eyebrow">fx</span><h3>Leads and builds.</h3><p>fx children are advisory. Stable fx has no pre-write hooks. Native Windows has no fx build.</p><div class="harness-status"><span class="badge badge--green">advisory children</span></div>
+          </div><div class="card principle" data-reveal style="--d:0">
+            <span class="eyebrow">Any other agent</span><h3>Leads the work.</h3><p>An agent that reads skills and runs a shell can lead. Its children run in one of the six.</p><div class="harness-status"><span class="badge badge--gray">reads the skill</span></div>
           </div></div>
-        <p class="section-note">“Children and resume” means that Orderfield starts this CLI for a part of the work, and that <code>of resume</code> can read its earlier sessions on your machine. No child gets a flag that skips all approvals. Orderfield can see that a CLI is installed; it cannot see that you are signed in.</p>
+        <p class="section-note">“Children and resume” means that Orderfield starts this CLI for a part of the work, and that <code>of resume</code> can read its earlier sessions on your machine. fx children are advisory. No child gets a flag that skips all approvals. Orderfield can see that a CLI is installed; it cannot see that you are signed in.</p>
       </div>
     </section>
 
@@ -391,7 +393,7 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
         <div class="install-primary">
           <div class="card code-card" data-reveal>
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">For agents</span><span class="tag">paste</span></div>
-            <p class="card-note card-note--lead">Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode.</p>
+            <p class="card-note card-note--lead">Paste this in Claude Code, Codex, Grok, Antigravity, OpenCode, or fx.</p>
             <pre tabindex="0" aria-label="Agent install prompt"><code id="agent-install-prompt">Install Orderfield globally.
 On macOS or Linux, run:
 curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
@@ -415,7 +417,7 @@ If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and
         <details class="install-more">
           <summary>Verify install.sh by hand</summary>
           <p>This path is optional. A check of <code>install.sh</code> against <code>SHA256SUMS</code> from the same release adds no extra protection: both files come from the same origin. The installer already checks the archive hash.</p>
-          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.8
+          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.9
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
@@ -423,7 +425,7 @@ bash install.sh --global --from-release</code></pre>
           <p>On Linux, use <code>sha256sum -c -</code> in place of <code>shasum -a 256 -c -</code>.</p>
         </details>
         <div class="start-grid">
-          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command" data-install-step-cmd>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.8. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command" data-install-step-cmd>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.9. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>
@@ -449,7 +451,7 @@ bash install.sh --global --from-release</code></pre>
         </div>
         <div class="faq"><div class="faq__list" data-reveal>
           <details class="faq__item" name="faq" open><summary><span>What do I type?</span><span class="faq__sign" aria-hidden="true"></span></summary><p><code>/of</code> and your goal. The agent runs the commands. It asks you only when a decision is yours, for example when the quota is low.</p></details>
-          <details class="faq__item" name="faq"><summary><span>What happens when the chat is compacted?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>The request, the requirements, the decisions and the evidence stay in <code>.orderfield/</code>. <code>of resume</code> also reads the records that Claude, Codex, Grok, agy and OpenCode keep on your machine. So a new session gets what the earlier ones found, also after a sudden cut.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What happens when the chat is compacted?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>The request, the requirements, the decisions and the evidence stay in <code>.orderfield/</code>. <code>of resume</code> also reads the records that Claude, Codex, Grok, agy and OpenCode keep on your machine. fx can lead the work. Its children are advisory. So a new session gets what the earlier ones found, also after a sudden cut.</p></details>
           <details class="faq__item" name="faq"><summary><span>What if I give it a plan, or we planned it in the chat?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Each list item of a plan file becomes a requirement, word for word. The work does not close while a line of the plan was not read. The messages before your request are stored too, and your last answer wins.</p></details>
           <details class="faq__item" name="faq"><summary><span>Does it prove my code is correct?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review.</p></details>
           <details class="faq__item" name="faq"><summary><span>Is it a sandbox?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files.</p></details>
@@ -486,13 +488,13 @@ bash install.sh --global --from-release</code></pre>
                     <span class="install-menu__body"><span class="install-menu__name">Windows</span><span class="install-menu__desc">PowerShell · irm install.ps1 | iex</span></span>
                   </button>
                   <button type="button" role="menuitemradio" aria-checked="false" data-install-option="agent">
-                    <span class="install-menu__body"><span class="install-menu__name">Agent prompt</span><span class="install-menu__desc">Claude, Codex, Grok, agy, OpenCode</span></span>
+                    <span class="install-menu__body"><span class="install-menu__name">Agent prompt</span><span class="install-menu__desc">Claude, Codex, Grok, agy, OpenCode, fx</span></span>
                   </button>
                 </div>
               </div>
             </div>
           </div><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
-      <p class="cta-card__meta">2.0.8 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
+      <p class="cta-card__meta">2.0.9 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
     </div></div></section>
   </main>
 
@@ -507,7 +509,7 @@ bash install.sh --global --from-release</code></pre>
           <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
         </svg>
         <span class="brand__name">Orderfield</span>
-      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.8</span></div>
+      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.9</span></div>
       <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md">Principles</a><a href="https://github.com/pedroknigge/orderfield/blob/main/SKILL.md">Skill</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
     </div>
     <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. Not a token meter.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
