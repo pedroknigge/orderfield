@@ -18,7 +18,7 @@ PUBLISH = ROOT / "PUBLISH.md"
 ASSET_ASSERTION = (
     'test "$(gh release view "$release_tag" --json assets --jq '
     + "'[.assets[].name] | sort | join(\" \")')\""
-    + ' = "SHA256SUMS install.py install.ps1 install.sh orderfield-${release_version}.tar.gz"'
+    + ' = "SHA256SUMS install.ps1 install.py install.sh orderfield-${release_version}.tar.gz"'
 )
 
 

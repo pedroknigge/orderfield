@@ -57,6 +57,6 @@ jobs:
             "${asset_dir}/orderfield-${release_version}.tar.gz" \
             "${asset_dir}/SHA256SUMS"
           got="$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')"
-          want="SHA256SUMS install.py install.ps1 install.sh orderfield-${release_version}.tar.gz"
+          want="SHA256SUMS install.ps1 install.py install.sh orderfield-${release_version}.tar.gz"
           test "$got" = "$want"
           echo "Uploaded and verified assets for $release_tag: $got"

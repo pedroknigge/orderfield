@@ -79,7 +79,7 @@ test "$(git rev-list -n 1 "$release_tag")" = "$(git rev-parse origin/main)"
 test "$(gh release view "$release_tag" --json tagName --jq .tagName)" = "$release_tag"
 test -n "$(gh release view "$release_tag" --json publishedAt --jq .publishedAt)"
 gh release view "$release_tag" --json url,tagName,isDraft,isPrerelease,publishedAt
-test "$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')" = "SHA256SUMS install.py install.ps1 install.sh orderfield-${release_version}.tar.gz"
+test "$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')" = "SHA256SUMS install.ps1 install.py install.sh orderfield-${release_version}.tar.gz"
 ```
 
 `scripts/check_release_assets.py` is that assertion as a command. `validate-skill.sh` runs it, so dropping the three names from this page fails the pre-publish gate. `--assets` checks the directory you are about to upload. The `gh release view` line above is the remote half; run it after upload. Call the release complete only after both succeed.

@@ -215,7 +215,7 @@
           <div class="card principle" data-reveal style="--d:0">
             <span class="eyebrow">Memory</span><h3>Come back tomorrow.</h3><p>Your request is saved in your project, in your words. Open a new chat next week, in a different app if you want. It gets the requirements, the decisions, and what the earlier sessions found.</p>
           </div><div class="card principle" data-reveal style="--d:1">
-            <span class="eyebrow">Ownership</span><h3>Many agents. One plan.</h3><p>Each agent gets its part and its files, and many work at the same time. Two agents cannot write the same file. No agent can change your words.</p>
+            <span class="eyebrow">Ownership</span><h3>Many agents. One plan.</h3><p>Many agents work in one shared workspace—no git worktrees. Dynamic claims and hooks keep one writer per file, block protected paths, and stop any agent from changing your words.</p>
           </div><div class="card principle" data-reveal style="--d:2">
             <span class="eyebrow">A finish line</span><h3>Finished means checked.</h3><p>A short request hides many requirements. Each one gets its own row, its source and its evidence. The work is not closed while one row is open.</p>
           </div>
@@ -249,7 +249,7 @@ next   work on L1.1, then:
             <span class="eyebrow">What you can expect</span>
             <p>Each requirement needs a command that passes. If only the eye can judge it, it needs the file that the agent looked at. If that file changes, the requirement opens again.</p>
             <p>At the end, every proof command runs again. One failure, and there is no close.</p>
-            <p>The loop is on by default on macOS and Linux. New reviewers try to break the work until a pass finds no defect. Turn it off with <code>--no-loop</code> or <code>of loop --off 'why'</code>.</p>
+            <p>The loop is on by default on macOS and Linux. Parallel angle reviewers (<code>--racers</code>) try to break the work until a pass finds no defect. Turn it off with <code>--no-loop</code> or <code>of loop --off 'why'</code>.</p>
             <p>It does not promise perfect code. It promises that nobody can call the work finished while a check fails.</p>
           </div>
         </div>
@@ -288,13 +288,13 @@ next   work on L1.1, then:
           </div>
         </div>
         <div class="gate-flow gate-flow--four" data-reveal>
-          <div class="card flow-card"><span class="eyebrow">01 · Order</span><h3>Your words on disk.</h3><p>Your message stays word for word. A plan file, or the talk before it, is stored too.</p><span class="badge badge--blue">of start</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">02 · Requirements</span><h3>What it really asks.</h3><p>Each fact to check gets a row, with the plan line, page or photo that it comes from.</p><span class="badge badge--blue">of need</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">03 · Work</span><h3>Agents at the same time.</h3><p>Each child has its files and its check. Orderfield runs the check itself.</p><span class="badge badge--amber">of run</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">04 · Close</span><h3>Proof, again.</h3><p>Close runs each proof command again. One failure refuses the close.</p><span class="badge badge--green">of close</span></div>
+          <div class="card flow-card"><span class="eyebrow">01 · Order</span><h3>Your words on disk.</h3><p>Your message stays word for word. A plan file, or the talk before it, is stored too.</p><span class="badge badge--blue">of start</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">02 · Requirements</span><h3>What it really asks.</h3><p>Each fact to check gets a row, with the plan line, page or photo that it comes from.</p><span class="badge badge--blue">of need</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">03 · Work</span><h3>Self-organizing swarm.</h3><p>Workers claim lines in one shared workspace, share typed board notes, retry warm on check failures, and rotate cleanly.</p><span class="badge badge--amber">of run · of swarm</span></div><span class="flow-arrow" aria-hidden="true"></span><div class="card flow-card"><span class="eyebrow">04 · Close</span><h3>Proof, again.</h3><p>Close runs each proof command again. One failure refuses the close.</p><span class="badge badge--green">of close</span></div>
         </div>
         <div class="gate-proof gate-proof--flip">
           <div class="card note-card" data-reveal>
-            <span class="eyebrow">One writer for each file</span>
-            <p>Children work at the same time in one directory. If two of them ask for the same file, the second does not start.</p>
-            <p>Two sessions can have different requests in the same project. Each one continues its own. In Claude Code, a PreToolUse hook also blocks a leader from editing a child's files or <code>ORDER.md</code>.</p>
+            <span class="eyebrow">One shared workspace, no worktrees</span>
+            <p>Workers run together in one directory. Overlapping files or active claims block a second writer before it starts, and <code>--protect</code> guards sensitive paths.</p>
+            <p>In Claude Code, Codex, and Cursor, <code>PreToolUse</code> hooks enforce child file scope, protected globs, claims, and <code>ORDER.md</code>, while <code>PostToolUse</code> delivers unread board notices and amends mid-turn.</p>
           </div>
           <div class="card terminal" data-reveal style="--d:1">
             <div class="terminal-bar"><span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>a second writer</span><span class="badge badge--red">exit 2</span></div>
@@ -313,7 +313,7 @@ Wait for it or change --files</code></pre>
           <span class="eyebrow">Live</span>
           <div class="sec-head__row">
             <h2>Know where the work is. Always.</h2>
-            <div class="sec-head__lead"><p><code>of watch</code> shows the requirements with proof and each child, live. In Orca, the workspace card shows the same line.</p><p>A child is not stopped because a time estimate ran out. It is judged by its output.</p></div>
+            <div class="sec-head__lead"><p><code>of watch</code> shows proved requirements and live children; <code>of watch --json</code> feeds status bands with zero model tokens, and Orca shows the same line.</p><p><code>of wait</code> exits on finish, timeout, stall, or failure. A child is judged by output and CPU time, and stops early on <code>of amend</code> or budget limits.</p></div>
           </div>
         </div>
         <div class="gate-proof gate-proof--first">
@@ -326,9 +326,9 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
           </div>
           <div class="card ratchet-card" data-reveal style="--d:1">
             <span class="eyebrow">What the leader learns</span>
-            <p class="card-copy"><code>of run</code> returns when the child ends. It runs the check itself and records the result.</p>
-            <div class="ratchet-list"><div class="ratchet-row ratchet-row--ok"><span><code>reported</code> · the check passes</span><span>exit 0</span></div><div class="ratchet-row ratchet-row--new"><span><code>failed</code> · or the check fails</span><span>exit 1</span></div><div class="ratchet-row ratchet-row--new"><span><code>hung</code> · 15 min with no output and no work</span><span>stopped</span></div><div class="ratchet-row ratchet-row--known"><span><code>of stop NAME</code></span><span>ends one child</span></div></div>
-            <p class="card-copy card-copy--gap">Change the limit with <code>--quiet-limit</code>. The memory of the machine sets how many children work at the same time.</p>
+            <p class="card-copy"><code>of run</code> runs the check itself, retries warm on failure (<code>--retries</code>), and records typed <code>FAIL</code>/<code>FACT</code> findings to the shared board.</p>
+            <div class="ratchet-list"><div class="ratchet-row ratchet-row--ok"><span><code>reported</code> · check passes</span><span>exit 0</span></div><div class="ratchet-row ratchet-row--new"><span><code>failed</code> / <code>amended</code> / <code>budget</code></span><span>exit 1</span></div><div class="ratchet-row ratchet-row--new"><span><code>of wait</code> · done / timeout / stall / fail</span><span>0 / 3 / 4 / 5</span></div><div class="ratchet-row ratchet-row--known"><span><code>of swarm</code> · claims, rotation, continuous loop</span><span>one workspace</span></div></div>
+            <p class="card-copy card-copy--gap">Tune silence with <code>--nudge-after</code> and <code>--quiet-limit</code>. Machine memory sets the concurrency cap.</p>
           </div>
         </div>
       </div>
@@ -374,7 +374,7 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
         <div class="table-card card" data-reveal>
           <div class="table-card__head"><span>What you get</span><span class="tag">a plan file vs Orderfield</span></div>
           <table class="compare-table"><thead><tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col">plan.md</th><th scope="col">Orderfield</th></tr></thead><tbody>
-            <tr><th scope="row">Survives a compacted chat</th><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">No agent can change your words</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">One writer for each file</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Refuses a close without evidence</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Runs the proof again at close</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Finds what earlier sessions learned</th><td><span class="dash">by hand</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Proves that the code is correct</th><td><span class="dash">—</span></td><td><span class="dash">—</span></td></tr>
+            <tr><th scope="row">Survives a compacted chat</th><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">No agent can change your words</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">One writer for each file</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Refuses a close without evidence</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Runs the proof again at close</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Finds what earlier sessions learned</th><td><span class="dash">by hand</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Shared typed board &amp; mid-turn notices</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Budget &amp; protected-path guards</th><td><span class="dash">—</span></td><td><span class="check">✓</span></td></tr><tr><th scope="row">Proves that the code is correct</th><td><span class="dash">—</span></td><td><span class="dash">—</span></td></tr>
           </tbody></table>
         </div>
         <p class="section-note">For a change of one or two files, stay in your session. Orderfield is worth its cost when a mission does not fit in one chat, when writers can collide, or when a public claim must be true.</p>
@@ -430,11 +430,11 @@ bash install.sh --global --from-release</code></pre>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>
             <span class="eyebrow">A child can</span><h3>Work and report.</h3><p>It reads your request, edits its files and gives one report.</p>
-            <ul><li>see the complete request</li><li>edit the files that it owns</li><li>run its own check</li><li>report what is not done</li></ul>
+            <ul><li>see the complete request and shared board</li><li>edit only the files it owns</li><li>read board detail via <code>of keep --unfold</code> / <code>--grep</code></li><li>retry warm on check failures and report findings</li></ul>
           </div>
           <div class="card human-card human-card--human" data-reveal style="--d:1">
             <span class="eyebrow">Only the leader can</span><h3>Decide and close.</h3><p>A child does not need these commands.</p>
-            <ul><li>of amend — add your new words</li><li>of need — store a requirement</li><li>of run — give work to a child</li><li>of close — end the work</li></ul>
+            <ul><li><code>of amend</code> — add words or update budget/protect policy</li><li><code>of keep</code> — record decisions and typed board entries</li><li><code>of run</code> / <code>of swarm</code> — coordinate workers in one workspace</li><li><code>of close</code> — re-run every proof and close</li></ul>
           </div>
         </div>
       </div>
@@ -455,9 +455,9 @@ bash install.sh --global --from-release</code></pre>
           <details class="faq__item" name="faq"><summary><span>What if I give it a plan, or we planned it in the chat?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Each list item of a plan file becomes a requirement, word for word. The work does not close while a line of the plan was not read. The messages before your request are stored too, and your last answer wins.</p></details>
           <details class="faq__item" name="faq"><summary><span>Does it prove my code is correct?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review.</p></details>
           <details class="faq__item" name="faq"><summary><span>Is it a sandbox?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files.</p></details>
-          <details class="faq__item" name="faq"><summary><span>Does it limit tokens or cost?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>No. It does not measure paid use. An agent CLI can spend tokens on each child, so choose the number of children with care.</p></details>
-          <details class="faq__item" name="faq"><summary><span>Can two agents write at the same time?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes. Each child names its files, and a second writer of the same file is refused. In Claude Code, a PreToolUse hook also blocks leader edits to those files; other harnesses do not lock the leader.</p></details>
-          <details class="faq__item" name="faq"><summary><span>What if a child stops responding?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>After 15 minutes with no output and no processor time, it is stopped as hung, and the leader gets the result. The leader can set a different limit.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Does it limit tokens or cost?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes, using the usage each agent CLI reports. Set <code>--budget-usd</code> or <code>--budget-tokens</code> on <code>of start</code> or <code>of amend</code>: Orderfield warns at 85% and stops launching or running children at 100%. It has no pricing table of its own.</p></details>
+          <details class="faq__item" name="faq"><summary><span>Can two agents write at the same time?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Yes, in one shared workspace with no git worktrees. Each child declares <code>--files</code> (or claims work in <code>of swarm</code>), and overlapping writers are refused. In Claude Code, Codex, and Cursor, <code>PreToolUse</code> hooks also block leader and child edits to claimed, sibling, or <code>--protect</code> paths; other harnesses stay advisory.</p></details>
+          <details class="faq__item" name="faq"><summary><span>What if a child stops responding?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Use <code>--nudge-after</code> to send a silence nudge in live sessions. After 15 minutes with no output and no processor time (or your <code>--quiet-limit</code>), Orderfield stops the full process tree cleanly, including tagged detached descendants on Linux.</p></details>
           <details class="faq__item" name="faq"><summary><span>Which systems does it need?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Python 3.11 or later. No pip packages. The test suite runs on macOS, Ubuntu and Windows.</p></details>
           <details class="faq__item" name="faq"><summary><span>I have an open mission from version 1. What do I do?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>Run <code>of start --migrate</code> in the project. The open requirements move to the new engine, and the old files stay in <code>.orderfield/1x/</code>. If a child still runs, it refuses to start. Let the child finish first.</p></details>
           <details class="faq__item" name="faq"><summary><span>When should I not use it?</span><span class="faq__sign" aria-hidden="true"></span></summary><p>For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost.</p></details>
@@ -512,7 +512,7 @@ bash install.sh --global --from-release</code></pre>
       </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.10</span></div>
       <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md">Principles</a><a href="https://github.com/pedroknigge/orderfield/blob/main/SKILL.md">Skill</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
     </div>
-    <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. Not a token meter.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
+    <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. One shared workspace.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
   </div></footer>
 
   <div class="sr-only" id="copy-status" aria-live="polite"></div>
