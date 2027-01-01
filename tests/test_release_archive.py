@@ -166,6 +166,10 @@ class ReleaseAssetAssertion(unittest.TestCase):
     def test_page_keeps_the_three_asset_assertion(self) -> None:
         text = (ROOT / "PUBLISH.md").read_text(encoding="utf-8")
         self.assertEqual(check_release_assets.ReleaseAssets.page_errors(text), [])
+        expected = " ".join(sorted(check_release_assets.ReleaseAssets.names("${release_version}")))
+        self.assertIn(expected, check_release_assets.ASSET_ASSERTION)
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn(f'want="{expected}"', workflow)
 
     def test_dir_rejects_a_missing_tarball(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="of-assets-"))
