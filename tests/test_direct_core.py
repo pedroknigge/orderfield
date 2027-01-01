@@ -900,6 +900,36 @@ sys.exit("no interrupt")
             with self.assertRaises(OSError):
                 core._win_lock(7)
 
+    def test_policy_flags_base_sha_watch_json_and_archive_notes(self):
+        from direct import core
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=self.d, check=True)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=self.d, check=True)
+        (self.d / "a.txt").write_text("hi\n")
+        subprocess.run(["git", "add", "."], cwd=self.d, check=True)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=self.d, check=True)
+        self.of("start", "--no-loop", "--budget-usd", "1.5", "--budget-tokens", "5000", "--protect", "migrations/", text="alpha\n")
+        f = core.Field(self.d / ".orderfield")
+        pol = f.policy()
+        self.assertEqual((pol["budget_usd"], pol["budget_tokens"], pol["protect"]), (1.5, 5000, ["migrations/"]))
+        self.assertTrue(pol["base_sha"])
+        self.of("amend", "--budget-usd", "3.0", "--protect", "config/*.yml", text="")
+        pol2 = f.policy()
+        self.assertEqual((pol2["budget_usd"], pol2["protect"]), (3.0, ["config/*.yml"]))
+        detail = self.d / "d.txt"
+        detail.write_text("note detail\n", encoding="utf-8")
+        self.of("keep", "--fact", "api is json", "--detail", str(detail))
+        snap = json.loads(self.of("watch", "--json"))
+        self.assertEqual(set(snap), {"root", "status", "counts", "usage", "budget", "children", "board"})
+        self.assertEqual(snap["counts"]["total"], 1)
+        self.assertEqual(snap["board"][0]["kind"], "FACT")
+        self.assertTrue((self.d / ".orderfield/notes/G1.md").is_file())
+        self.of("prove", "L1", TRUE)
+        self.of("close")
+        self.of("start", "--no-loop", text="beta\n")
+        self.assertTrue((self.d / ".orderfield/done/1/notes/G1.md").is_file())
+        self.assertFalse((self.d / ".orderfield/notes/G1.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

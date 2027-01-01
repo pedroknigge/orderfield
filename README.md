@@ -3,12 +3,12 @@
 Your request stays on disk, word for word. Each part of it needs a proof before the work can close.
 
 <p align="center">
-  <strong>v2.0.9</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
+  <strong>v2.0.10</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-one%20line-111827?style=for-the-badge" alt="Install with one line" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.9-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.10-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -68,7 +68,7 @@ The same lines and the same prompt are on the [site](https://pedroknigge.github.
 This path is optional. Download the installer and the sums of one release. Check the installer hash. Then run the installer.
 
 ```bash
-release_tag=v2.0.9
+release_tag=v2.0.10
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
@@ -88,12 +88,14 @@ of start <<'EOF'      # the message of the user, word for word
 EOF
 of need L1 --from 'photo 7' 'The sofa is grey'     # what a short line demands
 of plan docs/plan.md  # each list item becomes a requirement
-of keep 'scale is 1:50' --from chat                # a decision for the next agent
+of keep 'scale is 1:50' --from chat                # a decision or typed board entry (--fail, --fact, --grep)
 of resume             # the state and the next step
 of amend --changes L5 # later words win; --changes all reopens every line
 of prove L5-L9 'python3 -m unittest tests.test_a'
 of run a L5 'Build a and its tests.' --files src/a.py --check 'python3 -m unittest tests.test_a' &
-of watch              # live view for you
+of wait               # exits 0 done, 3 timeout, 4 stalled, 5 failed
+of swarm --workers 2 --files 'L1=a.py;L2=b.py' --check 'pytest -q'   # one shared workspace, no worktrees
+of watch              # live view for you; --json outputs one snapshot
 of close              # runs each proof again; refuses while a line is open
 ```
 
@@ -107,7 +109,8 @@ of prove L5-L9 "py -3 -m unittest tests.test_a"
 of run a L5 "Build a and its tests." --files src/a.py --check "py -3 -m unittest tests.test_a"
 ```
 
-`of loop` is on by default on macOS and Linux. New reviewers try to break each line until a pass finds no defect. Before work on a plan, `of loop --plan` audits the stored requirements against your words and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
+`of start` and `of amend` accept `--budget-usd`, `--budget-tokens`, and `--protect`. `of run` supports `--retries`, `--nudge-after`, and `--allow-protected` inside one shared workspace with no worktrees.
+`of loop` is on by default on macOS and Linux. New reviewers try to break each line until a pass finds no defect. Use `--racers` for parallel review angles and `--budget` to cap case time. Before work on a plan, `of loop --plan` audits the stored requirements against your words and sources. Turn it off with `of start --no-loop` or `of loop --off 'why'`.
 On Windows a loop case runs in `cmd.exe`. A portable case is `py -3 -c "import pathlib,sys; sys.exit(0 if pathlib.Path('x').is_file() else 1)"`.
 `of team --all` prints the agents and the models that children can use. `of issue` prepares a report of a defect in Orderfield, and posts it only after you say yes.
 

@@ -71,9 +71,22 @@ class Harness:
     effort_needs_model = False
     min_version = ""  # empty: no minimum. A later harness can set this.
     own: tuple = ()  # where its edit tool keeps plans and notes, below the home of the user
+    live_capable = False
 
     def env(self, o, root) -> dict:
         return {}
+
+    def live_argv(self, exe, o, root) -> list:
+        return self.argv(exe, o, root, "")
+
+    def live_turn(self, text: str) -> str:
+        return self.feed(text)
+
+    def live_first(self, text: str, root=None) -> str:
+        return self.live_turn(text)
+
+    def live_cancel(self) -> str | None:
+        return None
 
     def too_old(self, exe: str) -> str:
         """Empty if this CLI can run. Else the stop message. Unreadable text does not stop: it is not proof of an old CLI."""
@@ -102,11 +115,24 @@ class Harness:
         return "\n".join(s[:400] for s in lines[-5:])
 
 
+def _extra_cost(cost: dict, *, cache_create: int = 0, reasoning: int = 0) -> dict:
+    if cache_create and cache_create > 0:
+        cost["cache_creation"] = cache_create
+    if reasoning and reasoning > 0:
+        cost["reasoning_tokens"] = reasoning
+    return cost
+
+
+def _codex_trust(root) -> list[str]:
+    return ["-c", f'projects={{ {json.dumps(str(Path(root).resolve()))} = {{ trust_level = "trusted" }} }}']
+
+
 class Claude(Harness):
     binary = "claude"
     min_version = "2.1.333"
     model, effort = "sonnet", "medium"  # only if the leader is not Claude
     drop_env = ("CLAUDECODE", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SESSION_ID")
+    live_capable = True
 
     def argv(self, exe, o, root, text):
         name = lambda x: re.sub(r"([\\\[\]*?!])", r"\\\1", x)  # noqa: E731  # app/[id]/page.tsx is a name, not a pattern
@@ -117,6 +143,12 @@ class Claude(Harness):
              "--permission-prompts", "none", "--settings", json.dumps(rules), "--no-session-persistence",
              "--output-format", "stream-json", "--verbose"]
         return a + (["--model", o.model] if o.model else []) + (["--effort", o.effort] if o.effort else [])
+
+    def live_argv(self, exe, o, root):
+        return [*self.argv(exe, o, root, ""), "--input-format", "stream-json"]
+
+    def live_turn(self, text: str) -> str:
+        return json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"
 
     def read(self, line):
         j = load(line)
@@ -156,8 +188,10 @@ class Claude(Harness):
         elif t == "result":
             u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
             cache_read = u.get("cache_read_input_tokens") or 0
+            cache_create = u.get("cache_creation_input_tokens") or 0
             tokens = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-            cost = {"usd": j.get("total_cost_usd"), "tok_in": tokens, "tok_out": u.get("output_tokens")}
+            cost = _extra_cost({"usd": j.get("total_cost_usd"), "tok_in": tokens, "tok_out": u.get("output_tokens")},
+                               cache_create=cache_create)
             if cache_read > 0:
                 cost["cache_read"] = cache_read
             return {"report": str(j.get("result") or j.get("subtype")), "error": bool(j.get("is_error")), "last": True, "cost": cost}
@@ -201,8 +235,9 @@ class OpenCode(Harness):
             u = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
             cache = u.get("cache") if isinstance(u.get("cache"), dict) else {}
             for k, n in (("usd", part.get("cost")), ("tok_in", (u.get("input") or 0) + (cache.get("read") or 0)),
-                         ("tok_out", u.get("output")), ("cache_read", cache.get("read") or 0)):
-                if k != "cache_read" or n:
+                         ("tok_out", u.get("output")), ("cache_read", cache.get("read") or 0),
+                         ("cache_creation", cache.get("write") or 0)):
+                if k not in ("cache_read", "cache_creation") or n:
                     self.sum[k] = self.sum.get(k, 0) + (n or 0)
             out = {"cost": dict(self.sum)}
             if part.get("reason") == "stop":  # the process ends by itself, after its background jobs
@@ -222,21 +257,73 @@ class Codex(Harness):
     binary = "codex"
     min_version = "0.180.0"  # --effort on `codex exec` starts here
     text = ""
+    thread_id = ""
+    pending_text = ""
+    live_capable = True
 
     def argv(self, exe, o, root, text):
         a = [exe, "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "-C", str(root),
-             "-s", "workspace-write", "-c", 'approval_policy="never"']
+             "-s", "workspace-write", "-c", 'approval_policy="never"', *_codex_trust(root)]
         return (a + (["-m", o.model] if o.model else [])
                 + (["--effort", o.effort] if o.effort else []) + ["-"])
 
+    def live_argv(self, exe, o, root):
+        a = [exe, "app-server", "--listen", "stdio://", "-c", 'approval_policy="never"',
+             "-c", 'sandbox_mode="workspace-write"', *_codex_trust(root)]
+        return a + (["-c", f'model={json.dumps(o.model)}'] if o.model else [])
+
+    def live_first(self, text: str, root=None) -> str:
+        self.pending_text = text
+        init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"clientInfo": {"name": "orderfield", "version": "2"}, "capabilities": {}}}
+        inited = {"jsonrpc": "2.0", "method": "initialized", "params": {}}
+        tstart = {"jsonrpc": "2.0", "id": 2, "method": "thread/start", "params": {"cwd": str(root or ".")}}
+        return "".join(json.dumps(m) + "\n" for m in (init, inited, tstart))
+
+    def live_turn(self, text: str) -> str:
+        params: dict = {"input": [{"type": "text", "text": text}]}
+        if self.thread_id:
+            params["threadId"] = self.thread_id
+        return json.dumps({"jsonrpc": "2.0", "id": 10, "method": "turn/start", "params": params}) + "\n"
+
+    def live_cancel(self) -> str | None:
+        params = {"threadId": self.thread_id} if self.thread_id else {}
+        return json.dumps({"jsonrpc": "2.0", "id": 11, "method": "turn/interrupt", "params": params}) + "\n"
+
     def read(self, line):
         j = load(line)
+        if j.get("id") == 2 and isinstance(j.get("result"), dict):
+            th = j["result"].get("thread")
+            if isinstance(th, dict) and th.get("id"):
+                self.thread_id = str(th["id"])
+            if self.pending_text:
+                msg = self.live_turn(self.pending_text)
+                self.pending_text = ""
+                return {"reply": msg}
+            return {}
         t = j.get("type")
+        m = j.get("method")
+        if m == "item/completed":
+            p = j.get("params") if isinstance(j.get("params"), dict) else {}
+            item = p.get("item") if isinstance(p.get("item"), dict) else {}
+            if item.get("type") == "agentMessage":
+                self.text = str(item.get("text") or "")
+            return {}
+        if m == "turn/completed":
+            p = j.get("params") if isinstance(j.get("params"), dict) else {}
+            u = p.get("usage") if isinstance(p.get("usage"), dict) else {}
+            cost = _extra_cost({"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")},
+                               reasoning=u.get("reasoning_tokens") or 0)
+            if (cr := u.get("cached_input_tokens") or 0) > 0:
+                cost["cache_read"] = cr
+            return {"report": self.text, "last": True, "cost": cost}
         x = j.get("item") if isinstance(j.get("item"), dict) else {}
         kind = x.get("type")
         if t == "turn.completed":
             u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
-            cost = {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}
+            out_d = u.get("output_tokens_details") if isinstance(u.get("output_tokens_details"), dict) else {}
+            cost = _extra_cost({"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")},
+                               reasoning=out_d.get("reasoning_tokens") or u.get("reasoning_tokens") or 0)
             if (cr := u.get("cached_input_tokens") or 0) > 0:
                 cost["cache_read"] = cr
             return {"report": self.text, "last": True, "cost": cost}
@@ -278,7 +365,9 @@ class Grok(Harness):
         if j.get("type") == "result":
             u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
             cr = u.get("cacheReadTokens") or 0
-            cost = {"tok_in": (u.get("inputTokens") or 0) + cr, "tok_out": u.get("outputTokens")}
+            cw = u.get("cacheWriteTokens") or 0
+            cost = _extra_cost({"tok_in": (u.get("inputTokens") or 0) + cr + cw, "tok_out": u.get("outputTokens")},
+                               cache_create=cw, reasoning=u.get("thoughtTokens") or 0)
             if cr > 0:
                 cost["cache_read"] = cr
             return {"report": str(j.get("result") or ""), "error": bool(j.get("is_error")), "last": True, "cost": cost}
@@ -303,6 +392,7 @@ class Agy(Harness):
     binary = "agy"
     min_version = "1.5.22"
     own = (".gemini/antigravity-cli/brain", ".gemini/antigravity-cli/scratch")
+    live_capable = True
 
     def argv(self, exe, o, root, text):
         # agy allows a write in the complete project; no rule can limit it to a list of files (tested with 1.6.4).
@@ -321,8 +411,11 @@ class Agy(Harness):
             r = j.get("result") if isinstance(j.get("result"), dict) else {}
             u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
             text = str(r.get("response") or "")
+            cost = _extra_cost({"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")},
+                               cache_create=u.get("cache_creation_input_tokens") or 0,
+                               reasoning=u.get("reasoning_tokens") or u.get("thought_tokens") or 0)
             return {"report": text or str(r.get("error") or "The run ended with no report."), "error": r.get("status") != "SUCCESS" or not text,
-                    "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
+                    "last": True, "cost": cost}
         x = j.get("step_update")
         if not isinstance(x, dict) or x.get("step_type") != "tool":
             return {}
@@ -354,8 +447,11 @@ class Fx(Harness):
             return {}
         u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
         text = str(j.get("final_output") or j.get("output") or j.get("error") or "")
+        cost = _extra_cost({"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")},
+                           cache_create=u.get("cache_creation_input_tokens") or 0,
+                           reasoning=u.get("reasoning_tokens") or 0)
         return {"report": text or "The run ended with no report.", "error": bool(j.get("exit_code")) or not text,
-                "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
+                "last": True, "cost": cost}
 
 
 HARNESS: dict[str, Harness] = {"claude": Claude(), "codex": Codex(), "grok": Grok(), "agy": Agy(), "opencode": OpenCode(), "fx": Fx()}

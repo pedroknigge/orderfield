@@ -188,8 +188,8 @@ say(type="result", final_output="fx done", exit_code=0, usage={{"input_tokens": 
         self.child(mode="slow", wait=False)
         path, f, end = self.d / ".orderfield/live/a.json", core.Field(self.d / ".orderfield"), run.end
 
-        def later(known, sig):  # the next child starts while `of stop` ends the processes of the first
-            end(known, sig)
+        def later(known, sig, **kw):  # the next child starts while `of stop` ends the processes of the first
+            end(known, sig, **kw)
             path.write_text(json.dumps({**json.loads(path.read_text()), "t0": 1, "state": "running"}))
         with mock.patch.object(core.Field, "find", lambda: f), mock.patch.object(run, "end", later), mock.patch.object(core, "table"):
             run.stop(type("O", (), {"name": "a"}))
@@ -699,6 +699,158 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 1, "outp
         rc, out = self.child("--with", "codex", "--effort", "high")
         self.assertEqual(rc, 0, out)
         self.assertEqual((self.d / "a.py").read_text(), "ok\n")
+
+    def test_amend_stops_running_child_early(self):
+        p = self.child(mode="slow", wait=False)
+        self.of("amend", "--changes", "L2", text="build a differently\n")
+        rc = p.wait(timeout=25)
+        self.assertEqual(rc, 1)
+        kid = json.loads((self.d / ".orderfield/live/a.json").read_text())
+        self.assertEqual(kid["state"], "amended")
+
+    def test_budget_warn_block_and_running_stop(self):
+        from direct import core
+        self.of("amend", "--budget-usd", "1.0", text="")
+        f = core.Field(self.d / ".orderfield")
+        with f.lock():
+            f.add("proof", lines=[1], cmd=TRUE, ok=True, usd=0.86)
+        rc, out = self.child()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("budget at 86%", out)
+        rc2, out2 = self.child(name="b", lines="L3", files="b.py")
+        self.assertEqual(rc2, 2, out2)
+        self.assertIn("budget exceeded", out2)
+        self.of("amend", "--budget-usd", "2.0", text="")
+        p = self.child(name="c", mode="slow", wait=False)
+        self.of("amend", "--budget-usd", "1.0", text="")
+        self.assertEqual(p.wait(timeout=25), 1)
+        kid = json.loads((self.d / ".orderfield/live/c.json").read_text())
+        self.assertEqual(kid["state"], "budget")
+
+    def test_protect_blocks_launch_allows_override_and_stops_advisory_write(self):
+        self.of("amend", "--protect", "migrations/", text="")
+        rc, out = self.child(files="migrations/001.sql")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("protected pattern migrations/", out)
+        fake = self.bin / "claude"
+        fake.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
+p = pathlib.Path("migrations/001.sql"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text("ok")
+print(json.dumps({{"type": "result", "is_error": False, "result": "done", "usage": {{}}}}), flush=True)
+""")
+        fake.chmod(0o755)
+        rc_ok, out_ok = self.child(files="migrations/001.sql", *("--allow-protected",))
+        self.assertEqual(rc_ok, 0, out_ok)
+        fake_g = self.bin / "grok"
+        fake_g.write_text(f"""#!{sys.executable}
+import json, sys, time
+if "--version" in sys.argv:
+    print("2.0.31"); raise SystemExit(0)
+print(json.dumps({{"type": "tool_call", "subtype": "started", "tool_call": {{"function": {{"name": "write", "arguments": json.dumps({{"file_path": "migrations/002.sql"}})}}}}}}), flush=True)
+time.sleep(5)
+""")
+        fake_g.chmod(0o755)
+        rc_g, out_g = self.child("--with", "grok", name="g", files="a.py")
+        self.assertEqual(rc_g, 1, out_g)
+        self.assertIn("protected pattern migrations/", out_g)
+
+    def test_live_warm_retries_claude_codex_cost_accumulation_and_nudge(self):
+        fake = self.bin / "claude"
+        fake.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
+turn = 0
+for raw in sys.stdin:
+    if not raw.strip():
+        continue
+    turn += 1
+    msg = json.loads(raw)["message"]["content"]
+    if turn == 1:
+        pathlib.Path("a.py").write_text("bad")
+        print(json.dumps({{"type": "result", "is_error": False, "result": "FACT: tried v1", "total_cost_usd": 0.1, "usage": {{"input_tokens": 10, "output_tokens": 5}}}}), flush=True)
+    else:
+        assert "Check failed" in msg, msg
+        pathlib.Path("a.py").write_text("good")
+        print(json.dumps({{"type": "result", "is_error": False, "result": "FACT: fixed v2", "total_cost_usd": 0.2, "usage": {{"input_tokens": 20, "output_tokens": 7}}}}), flush=True)
+        break
+""")
+        fake.chmod(0o755)
+        check = f'"{sys.executable}" -c "import pathlib,sys; sys.exit(0 if pathlib.Path(\'a.py\').read_text()==\'good\' else 1)"'
+        rc, out = self.child("--retries", "1", check=check)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("sending warm retry 1/1", out)
+        kid = json.loads((self.d / ".orderfield/live/a.json").read_text())
+        self.assertEqual((kid["tok_in"], kid["tok_out"], kid["usd"]), (30, 12, 0.3))
+        fake_cx = self.bin / "codex"
+        fake_cx.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("codex-cli 0.180.0"); raise SystemExit(0)
+turn = 0
+for raw in sys.stdin:
+    if not raw.strip():
+        continue
+    m = json.loads(raw)
+    if m.get("method") == "thread/start":
+        print(json.dumps({{"id": m["id"], "result": {{"thread": {{"id": "t-9"}}}}}}), flush=True)
+    elif m.get("method") == "turn/start":
+        turn += 1
+        pathlib.Path("b.py").write_text("bad" if turn == 1 else "good")
+        print(json.dumps({{"method": "item/completed", "params": {{"item": {{"type": "agentMessage", "text": "cx-" + str(turn)}}}}}}), flush=True)
+        print(json.dumps({{"method": "turn/completed", "params": {{"usage": {{"input_tokens": 5, "output_tokens": 2}}}}}}), flush=True)
+        if turn == 2:
+            break
+""")
+        fake_cx.chmod(0o755)
+        check_b = f'"{sys.executable}" -c "import pathlib,sys; sys.exit(0 if pathlib.Path(\'b.py\').read_text()==\'good\' else 1)"'
+        rc_cx, out_cx = self.child("--with", "codex", "--retries", "1", name="cx", lines="L3", files="b.py", check=check_b)
+        self.assertEqual(rc_cx, 0, out_cx)
+        self.assertIn("sending warm retry 1/1", out_cx)
+        fake.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
+first = json.loads(sys.stdin.readline())
+second = json.loads(sys.stdin.readline())["message"]["content"]
+assert "Nudge:" in second, second
+pathlib.Path("a.py").write_text("ok")
+print(json.dumps({{"type": "result", "is_error": False, "result": "nudged", "usage": {{"input_tokens": 1, "output_tokens": 1}}}}), flush=True)
+""")
+        fake.chmod(0o755)
+        rc_n, out_n = self.child("--retries", "1", "--nudge-after", "1", name="n1", check=TRUE)
+        self.assertEqual(rc_n, 0, out_n)
+        self.assertIn("sent silence nudge", out_n)
+
+    def test_child_notes_extracted_and_child_read_only_keep(self):
+        from direct import board, core
+        fake = self.bin / "claude"
+        fake.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if "--version" in sys.argv:
+    print("2.1.400"); raise SystemExit(0)
+pathlib.Path("a.py").write_text("ok")
+print(json.dumps({{"type": "result", "is_error": False, "result": "done\\nFACT: uses utf-8\\nFAIL: avoid glob *\\n", "usage": {{}}}}), flush=True)
+""")
+        fake.chmod(0o755)
+        rc, out = self.child()
+        self.assertEqual(rc, 0, out)
+        f = core.Field(self.d / ".orderfield")
+        self.assertEqual({r["kind"] for r in board.entries(f)}, {"FACT", "FAIL"})
+        detail = self.d / "det.txt"
+        detail.write_text("full trace\n", encoding="utf-8")
+        self.of("keep", "--fact", "has detail", "--detail", str(detail))
+        env = {**os.environ, "OF_CHILD": "kid"}
+        r_u = subprocess.run([sys.executable, OF, "keep", "--unfold", "G3"], cwd=self.d, env=env, capture_output=True, text=True)
+        self.assertEqual(r_u.returncode, 0, r_u.stderr)
+        self.assertIn("full trace", r_u.stdout)
+        r_g = subprocess.run([sys.executable, OF, "keep", "--grep", "utf-8"], cwd=self.d, env=env, capture_output=True, text=True)
+        self.assertEqual(r_g.returncode, 0, r_g.stderr)
+        self.assertIn("uses utf-8", r_g.stdout)
+        r_m = subprocess.run([sys.executable, OF, "keep", "--fact", "blocked"], cwd=self.d, env=env, capture_output=True, text=True)
+        self.assertEqual(r_m.returncode, 2)
 
 
 if __name__ == "__main__":

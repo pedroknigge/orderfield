@@ -1,6 +1,9 @@
 #!/bin/sh
 # Fast-path wrapper for Orderfield hooks: zero forks when no field exists.
-[ -n "${OF_CHILD:-}" ] && exit 0
+case "${1:-}" in
+  pre|post) ;;
+  *) [ -n "${OF_CHILD:-}" ] && exit 0 ;;
+esac
 case "${0:-}" in
   */*) script_dir=${0%/*} ;;
   *) script_dir=. ;;

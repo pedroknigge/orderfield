@@ -23,6 +23,9 @@ One term for one object, in documents and in the text that `of` prints.
 | pass | One round of reviewers |
 | harness | The agent CLI: Claude Code, Codex, Grok, agy, OpenCode, fx |
 | trail | The copies of the records of earlier sessions |
+| board | Typed entries (`FACT`, `OBSERVED`, `FAIL`, `CLAIM`, `SUGGESTION`, `UPDATE_SUMMARY`, `ONBOARD`, `RETIRE`) stored in `log.jsonl` and `notes/` |
+| claim | A board entry that marks files and work owned by one worker inside the shared workspace |
+| generation | One task-and-token cycle of an `of swarm` worker slot before `RETIRE` and `ONBOARD` |
 | version 1 | The kernel before 2.0, with `ORDER.json`, waves and packets |
 
 ## Avoid list

@@ -182,14 +182,14 @@ class Field:
         have = self.lines()
         return {i for i in ids if i in new or base(i) in new or i not in have}
 
-    def add(self, kind: str, **data) -> None:
-        if kind not in ("start", "amend", "join", "chat") and not (kind in ("closed", "loop") and "why" in data):
+    def add(self, _kind: str, **data) -> None:
+        if _kind not in ("start", "amend", "join", "chat") and not (_kind in ("closed", "loop") and "why" in data):
             self.going()  # the user can cancel the request while a command waits for the lock, or before its first look
         name, sid = session()
         who = {"sid": sid} if sid else {}
         if sid and not any(e.get("sid") == sid for e in self.events()):
             who.update(h=name, base=os.environ.get(SESSION[name][1], ""))
-        line = json.dumps({"t": round(time.time(), 3), "k": kind, **who, **data}, ensure_ascii=False)
+        line = json.dumps({"t": round(time.time(), 3), "k": _kind, **who, **data}, ensure_ascii=False)
         with open(self.log, "ab") as f:
             if f.tell() and not self.log.read_bytes().endswith(b"\n"):
                 f.write(b"\n")
@@ -425,13 +425,26 @@ class Field:
             raise Stop(f"the user cancelled this request: {why}. Only new words of the user open it again: of amend")
         return self
 
+    def policy(self) -> dict:
+        out: dict = {"base_sha": "", "budget_usd": 0.0, "budget_tokens": 0, "protect": []}
+        for e in self.events():
+            if e.get("base_sha") and not out["base_sha"]:
+                out["base_sha"] = str(e["base_sha"])
+            if e.get("budget_usd") is not None:
+                out["budget_usd"] = float(e["budget_usd"])
+            if e.get("budget_tokens") is not None:
+                out["budget_tokens"] = int(e["budget_tokens"])
+            if isinstance(e.get("protect"), list):
+                out["protect"] = [str(x) for x in e["protect"] if str(x).strip()]
+        return out
+
     def archive(self) -> None:
         """Keep a closed request in done/, so that its proofs do not run again for the next one."""
         done = (self.home if self.n == 1 else self.home.parents[1]) / "done"  # one place for all requests
         done.mkdir(exist_ok=True)
         to = done / str(max((int(p.name) for p in done.iterdir() if p.name.isdigit()), default=0) + 1)
         to.mkdir()
-        for p in (self.live, self.home / "cases", self.home / "trail", self.home / "sources", self.home / "REQUIREMENTS.md", self.log, self.order):  # a cut before the log leaves the old field
+        for p in (self.live, self.home / "cases", self.home / "notes", self.home / "trail", self.home / "sources", self.home / "REQUIREMENTS.md", self.log, self.order):  # a cut before the log leaves the old field
             if p.exists():
                 os.replace(p, to / p.name)
 
@@ -1045,6 +1058,17 @@ def message() -> str:
     return text + "\n"
 
 
+def _policy_kw(o) -> dict:
+    kw: dict = {}
+    if getattr(o, "budget_usd", None) is not None:
+        kw["budget_usd"] = float(o.budget_usd)
+    if getattr(o, "budget_tokens", None) is not None:
+        kw["budget_tokens"] = int(o.budget_tokens)
+    if getattr(o, "protect", None):
+        kw["protect"] = [g.strip() for item in o.protect for g in item.split(",") if g.strip()]
+    return kw
+
+
 def start(o) -> None:
     if o.migrate:
         from direct.migrate import migrate
@@ -1056,6 +1080,7 @@ def start(o) -> None:
     home.mkdir(mode=0o700, exist_ok=True)
     private(home)
     f, sid = Field(home), session()[1]
+    pol_kw = _policy_kw(o)
     with f.lock():  # one lock for the number of the request and its first event
         rows = Field.all(home)
         if any(x.events() for x in rows):
@@ -1085,12 +1110,17 @@ def start(o) -> None:
                 f.check()
                 if o.loop:
                     f.add("loop", loop=True)
+                if pol_kw:
+                    f.add("policy", **pol_kw)
                 print("a field exists here; nothing was replaced. New words from the user: of amend\n")
             else:
                 if not (home / ".gitignore").exists():
                     (home / ".gitignore").write_text("*\n", encoding="utf-8")
                 on = o.loop or (os.name == "posix" and not o.no_loop)
-                f.write_order(text, "start", v=VERSION, **({"loop": True} if on else {"loop": False} if o.no_loop else {}))
+                from direct import proc
+                sha0 = proc.base_sha(home.parent)
+                extra = {**pol_kw, **({"base_sha": sha0} if sha0 else {})}
+                f.write_order(text, "start", v=VERSION, **({"loop": True} if on else {"loop": False} if o.no_loop else {}), **extra)
     os.environ["OF_REQUEST"] = f"{f.n}@{home.resolve()}"
     if not (f.home / "sources/chat.md").exists():
         from direct import trail
@@ -1109,14 +1139,26 @@ def amend(o) -> None:
     if not told and len(rows := Field.all(f.root / DIR)) > 1:  # never the words of the user in the wrong request
         raise Stop("this harness gives no session id, and more than one request is here:\n" + "\n".join(x.title() for x in rows)
                    + "\nPut the number before the command: OF_REQUEST=N of amend ...", 3)
-    text = message()
+    pol_kw = _policy_kw(o)
+    if pol_kw and sys.stdin.isatty():
+        with f.lock():
+            f.check()
+            f.add("policy", **pol_kw)
+        return show(f)
+    raw = sys.stdin.buffer.read().decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n").strip("\n") if pol_kw else ""
+    if pol_kw and not raw.strip():
+        with f.lock():
+            f.check()
+            f.add("policy", **pol_kw)
+        return show(f)
+    text = (raw + "\n") if pol_kw else message()
     with f.lock():
         f.check()
         old = f.order.read_text(encoding="utf-8").rstrip("\n")
         last = next((e for e in reversed(f.events()) if "sha" in e), {})
         later = {e["k"] for e in f.events() if e["t"] > last.get("t", 0)}  # the same words after some work: the user says it again
         same_ = text == last.get("msg", last.get("text")) and (not o.changes or o.changes == last.get("asked"))
-        if same_ and not later - {"join", "chat"}:  # the same command, sent again
+        if same_ and not pol_kw and not later - {"join", "chat"}:  # the same command, sent again
             print("the order already holds this message; nothing was added\n")
         else:
             at = old.count("\n") + 3
@@ -1132,7 +1174,7 @@ def amend(o) -> None:
                         ends.add(i) if one else whole.add(base(i))
             gone = [i for i in f.lines() if i >= PART and base(i) in whole and "from" in parts[base(i)][order(i)[1] - 1]]
             f.write_order(f"{old}\n\n{text}", "amend", at=at, msg=text, asked=o.changes, changes=sorted(whole),
-                          ends=sorted(i for i in ends if base(i) not in whole))
+                          ends=sorted(i for i in ends if base(i) not in whole), **pol_kw)
             if gone:
                 print(f"{spans(gone)} are open again. If the new words end one of them: of need --drop {label(gone[0])} 'why'\n")
     show(f)
@@ -1224,7 +1266,12 @@ def plan(o) -> None:
 
 
 def keep(o) -> None:
-    f, text = Field.find(), " ".join(o.text.split())
+    f = Field.find()
+    if not o.drop:
+        from direct import board
+        if board.handle_keep(f, o):
+            return
+    text = " ".join((o.text or "").split())
     with f.lock():
         if o.drop:
             hit = [e["text"] for e in f.facts() if text and text in e["text"]]
@@ -1466,6 +1513,18 @@ def close(o) -> None:
 
 def watch(o) -> None:
     f = Field.find()
+    if o.json:
+        from direct import board, proc
+        code, _, _ = view(f)
+        b_state, b_msg = proc.budget_state(f)
+        rows = board.entries(f)
+        return print(json.dumps({
+            "root": str(f.root), "status": status_line(f),
+            "counts": {"done": sum(v in ("ok", "note") for v in code.values()), "total": len(code),
+                       "open": sum(v == "open" for v in code.values()), "fail": sum(v in ("fail", "gap") for v in code.values())},
+            "usage": usage(f), "budget": {"state": b_state, "message": b_msg, **f.policy()},
+            "children": f.children(), "board": [{"gid": r.get("gid", ""), "kind": r.get("kind", ""), "by": r.get("by", ""), "text": r.get("text", "")} for r in rows[-12:]],
+        }, ensure_ascii=False))
     if o.line:
         return print(status_line(f))
     last = None
@@ -1479,7 +1538,7 @@ def watch(o) -> None:
         time.sleep(1)
 
 
-MODULES = {"run": "run", "stop": "run", "team": "team", "loop": "loop", "hook": "hook", "issue": "issue"}
+MODULES = {"run": "run", "stop": "run", "wait": "proc", "swarm": "swarm", "team": "team", "loop": "loop", "hook": "hook", "issue": "issue"}
 
 
 def parser(first: str = "") -> argparse.ArgumentParser:
@@ -1494,19 +1553,27 @@ def parser(first: str = "") -> argparse.ArgumentParser:
         q.set_defaults(fn=fn)
         return q
 
+    def add_policy(q):
+        q.add_argument("--budget-usd", type=float, metavar="USD", help="cost limit in USD")
+        q.add_argument("--budget-tokens", type=int, metavar="N", help="input plus output token limit")
+        q.add_argument("--protect", action="append", metavar="GLOB", help="file globs blocked from edits")
+
     a = verb("start", start, "store the user's message from stdin; a closed request goes to .orderfield/done")
     g = a.add_mutually_exclusive_group()
     g.add_argument("--no-loop", action="store_true", help="only if the user does not want the loop: close needs no review pass")
     g.add_argument("--loop", action="store_true", help="turn the loop on (the default on POSIX; also turns it on again for an open request)")
     a.add_argument("--migrate", action="store_true", help="continue the open 1.x field that is here in this engine; reads no message")
     a.add_argument("--new", action="store_true", help="a different request, while another one is open here")
+    add_policy(a)
     a = verb("new", start, "the same as of start --new")
     g = a.add_mutually_exclusive_group()
     g.add_argument("--no-loop", action="store_true", help="as in of start")
     g.add_argument("--loop", action="store_true", help="as in of start")
+    add_policy(a)
     a.set_defaults(new=True, migrate=False)
     a = verb("amend", amend, "add a later message from stdin; it wins over earlier lines")
     a.add_argument("--changes", metavar="LINES", help="earlier lines that it changes, or all; they open again")
+    add_policy(a)
     a = verb("need", need, "store the requirements that a line of the user, or its source, demands; each needs a proof")
     a.add_argument("line"), a.add_argument("texts", nargs="+", metavar="REQUIREMENT")
     a.add_argument("--from", dest="source", help="where you found it: a URL, a file, a photo")
@@ -1514,9 +1581,16 @@ def parser(first: str = "") -> argparse.ArgumentParser:
     a = verb("plan", plan, "store plan files: each list item becomes a requirement; close refuses while a line was not read")
     a.add_argument("files", nargs="+", metavar="FILE", help="a file, or a directory of .md files")
     a.add_argument("--line", help="the line of the user that asks for this plan")
-    a = verb("keep", keep, "store a decision or a finding that the next agent and the children need")
-    a.add_argument("text"), a.add_argument("--from", dest="source")
+    a = verb("keep", keep, "store a decision or typed board entry for the team")
+    a.add_argument("text", nargs="?", default=""), a.add_argument("--from", dest="source")
     a.add_argument("--drop", action="store_true", help="remove the decision that has these words, because it is wrong or changed")
+    for flag in ("fail", "fact", "observed", "suggest", "summary", "claim"):
+        a.add_argument(f"--{flag}", action="store_true", help=f"store as {flag.upper()} board entry")
+    a.add_argument("--files", metavar="A,B", help="files linked to this board entry")
+    a.add_argument("--work", metavar="LABEL", help="work label linking summary and failures")
+    a.add_argument("--detail", metavar="FILE", help="store full detail under G-label")
+    a.add_argument("--unfold", metavar="LABELS", help="print stored detail for G-labels")
+    a.add_argument("--grep", metavar="EXPR", help="search board history with boolean & | ()")
     a = verb("split", split, "give each rule or step of one line its own proof; the user's words stay")
     a.add_argument("line"), a.add_argument("parts", nargs="+", metavar="PART")
     for name in ("resume", "status"):
@@ -1536,6 +1610,7 @@ def parser(first: str = "") -> argparse.ArgumentParser:
     a.add_argument("--abandon", metavar="WHY", help="only if the user cancels the request: close it with no proof, and keep its records")
     a = verb("watch", watch, "live view for the user")
     a.add_argument("--line", action="store_true", help="one line, for a status line")
+    a.add_argument("--json", action="store_true", help="print one JSON snapshot")
     core = first in s.choices
     for name in dict.fromkeys([MODULES[first]] if first in MODULES else [] if core else MODULES.values()):
         importlib.import_module(f"direct.{name}").register(verb)
@@ -1552,14 +1627,14 @@ def main(argv=None) -> None:
     if bad := next((a for a in argv[:argv.index("--") if "--" in argv else None] if re.match(r"-h.*\s", a) or argv[0] == "need" and re.match(r"--(from|drop)=.*\s", a)), None):
         raise Stop(f"{bad!r} looks like an option. Put -- before a text that starts with a hyphen, and write --from SOURCE as two words before it")
     o = parser(argv[0] if argv else "").parse_args(argv)
-    if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook"):
+    if (child := os.environ.get("OF_CHILD")) and o.verb not in ("resume", "status", "watch", "hook") and not (o.verb == "keep" and (o.unfold or o.grep is not None)):
         raise Stop(f"{child} is a child, and only the leader changes the field or posts. Put it in your report")
 
     try:
         for s in (getattr(signal, x) for x in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, x)):
             if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps its meaning
                 signal.signal(s, interrupt)
-        if o.verb in ("need", "plan", "split", "keep", "prove", "note", "run") or o.verb == "close" and o.abandon is None or o.verb == "loop" and o.off is None:
+        if o.verb in ("need", "plan", "split", "keep", "prove", "note", "run", "swarm") or o.verb == "close" and o.abandon is None or o.verb == "loop" and o.off is None:
             Field.find().going()
         o.fn(o)
     except KeyboardInterrupt:

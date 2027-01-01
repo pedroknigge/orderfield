@@ -42,7 +42,7 @@ class Install(unittest.TestCase):
         self.assertEqual({p.split("/")[0] for p in got}, {"SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1", "of", "scripts", "hooks", ".claude-plugin"})
         self.assertEqual({p for p in got if p.startswith("scripts/")},
                          {"scripts/of.py", *(f"scripts/direct/{p.name}" for p in (ROOT / "scripts/direct").glob("*.py"))})
-        self.assertLess(sum((self.skill / p).stat().st_size for p in got), 300_000)
+        self.assertLess(sum((self.skill / p).stat().st_size for p in got), 400_000)
         self.assertEqual((self.home / ".agents/skills/of/SKILL.md").read_bytes(), (ROOT / "of/SKILL.md").read_bytes())
         out = subprocess.run([self.home / ".local/bin/of", "--version"], capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), VERSION, out.stderr)

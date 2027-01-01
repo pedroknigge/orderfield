@@ -58,6 +58,10 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `still runs` at `of close` | A child works, or its launcher died and the child did not. Wait, or `of stop NAME` |
 | `lost` | The launcher died. `of stop NAME` ends the child, and then start it again |
 | `Codex sandbox` | A child has no network there. Use a native sub-agent, or run the command with escalation |
+| `budget exceeded` | Spending or tokens reached `--budget-usd` or `--budget-tokens`. Raise limits with `of amend` |
+| `protected pattern` | `--files` or a write matched `--protect`. Adjust the path, or pass `--allow-protected` to `of run` |
+| `amended` | `of amend` changed the child's lines mid-run. Start again with the new request |
+| `of wait` exits `3`, `4`, or `5` | `3`: timeout, `4`: all children quiet past `--idle`, `5`: failure, hang, stop, or check failure |
 
 The raw output of a child is in `.orderfield/live/NAME.out`.
 

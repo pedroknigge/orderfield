@@ -2,6 +2,16 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.10
+
+Adds single-workspace self-organization across three Haken-aligned waves with zero git worktrees, keeping the Python standard-library engine and no daemons.
+
+- **Wave 1 (process safety, policy, and guards):** `proc.py` adds Linux subreaper setup, `/proc` scanning with `OF_WORKER_TAG`, wake-schedule ramps (`OF_WAKE_SCHEDULE`), and `of wait` (exit codes `0`, `3`, `4`, `5`). `of start` and `of amend` add `--budget-usd`, `--budget-tokens`, `--protect`, and `base_sha` capture. `of run` stops early on `of amend` or budget limits, warns at 85% budget, enforces `--protect` (unless `--allow-protected`), and sets Codex workspace trust. `of hook pre` enforces child file scope, protected globs, sibling files, board claims, `old_path`/`new_path`/`previous_filename`, and blocks recursive `Agent`/`Skill` calls.
+- **Wave 2 (epistemic board, live retries, and loop racers):** `board.py` adds typed `of keep` entries (`--fail`, `--fact`, `--observed`, `--suggest`, `--summary`, `--claim`, `--files`, `--work`, `--detail` under `.orderfield/notes/`, `--unfold`, `--grep` boolean queries). `of hook post` delivers unread board notices and `[AMEND]` alerts mid-turn via atomic cursors; `of keep --unfold` and `--grep` are read-only inside `OF_CHILD`. `of run` adds live warm `--retries` for Claude, Codex (`app-server`), and Agy with accumulated multi-turn cost, `--nudge-after`, concurrent-sibling check retry, and automatic extraction of child `FAIL:`/`FACT:` notes. `of loop` adds `--racers` (1-4), `--budget`, diff tags (`[changed]`/`[pre-existing]`), defect deduplication, and a detail compression ladder. `of watch --json` feeds `.claude-plugin/band.tsx`.
+- **Wave 3 (self-organizing swarm):** `of swarm` runs in one shared workspace with no worktrees. Workers dynamically post `CLAIM` entries, contract on overlap or `RETIRE: more_work=no`, rotate generations on task or token limits outside the final 15 minutes, run read-only continuous `of loop` passes on proved lines, and re-run open loop cases when a worker passes its check.
+- **Guardrails:** Raises `scripts/validate-skill.sh` engine total cap from 4650 to 6450 (per-file caps unchanged) and `tests/test_packaging.py` installed payload cap from 300,000 to 400,000 bytes.
+- **Proof:** `tests/test_direct_proc.py`, `tests/test_direct_board.py`, `tests/test_direct_swarm.py`, `tests/test_direct_hook.py`, `tests/test_direct_harness.py`, `tests/test_direct_run.py`, `tests/test_direct_loop.py`, `tests/test_direct_core.py`, `tests/test_packaging.py`, `tests/test_site.py`.
+
 ## 2.0.9
 
 fx is a child harness in advisory mode. Stable fx has no pre-write hooks.

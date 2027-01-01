@@ -1,5 +1,6 @@
 {"version": 1, "hooks": {
   "sessionStart": [{"command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" start"}],
   "preToolUse": [{"command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" pre"}],
+  "postToolUse": [{"command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" post"}],
   "stop": [{"command": "sh \"${HOME}/.agents/skills/orderfield/hooks/run.sh\" stop"}]
 }}

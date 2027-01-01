@@ -1,8 +1,9 @@
-"""Hooks for a harness that supports them. Each hook is silent without a field, and in a child.
+"""Hooks for a harness that supports them.
 
-start: put the open lines in the context at the start of a session and after compaction.
+start: put open lines in context at session start and after compaction.
 precompact: keep open lines, decisions, and active children before compaction.
-pre: block edits to ORDER.md, log.jsonl and files that a running child writes.
+pre: block edits to core files, protected globs, sibling files, and recursive skills.
+post: deliver unread typed board notices and amend alerts mid-turn.
 task: block task completion while this session has unproved lines or no close.
 orca: show the status line on the workspace card of Orca.
 stop: one time in each turn, tell a session that worked on the field which lines are open.
@@ -40,7 +41,7 @@ def orca() -> None:
 
 
 def hook(o) -> None:
-    if os.environ.get("OF_CHILD"):
+    if os.environ.get("OF_CHILD") and o.event not in ("pre", "post"):
         return
     if o.event == "orca":
         return orca()
@@ -61,7 +62,12 @@ def hook(o) -> None:
     if not home or not of.has_direct(home):
         return
     try:
-        pre(home, data) if o.event == "pre" else tell(o.event, home, data)
+        if o.event == "pre":
+            pre(home, data)
+        elif o.event == "post":
+            post(home, data)
+        else:
+            tell(o.event, home, data)
     except of.Stop:  # it printed its reason; a code that is not 0 is an error in each turn
         return
     except Exception as e:  # a damaged field must not stop a session or a turn
@@ -69,43 +75,141 @@ def hook(o) -> None:
             print(f"The Orderfield field in {home} cannot be read: {type(e).__name__} {e}")
 
 
+def _deny(reason: str) -> None:
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+
+
+def _is_forked_skill(skill: str, cwd: of.Path) -> bool:
+    name = skill.split(":")[-1].strip()
+    if not name:
+        return False
+    roots = [cwd, of.Path(os.environ.get("CLAUDE_CONFIG_DIR") or of.Path.home() / ".claude")]
+    for root in roots:
+        for base in (root / "skills", root / ".claude/skills", root / ".agents/skills"):
+            if not base.is_dir():
+                continue
+            for md in (base / name / "SKILL.md", base / f"{name}.md"):
+                if not md.is_file():
+                    continue
+                with contextlib.suppress(OSError):
+                    head = re.match(r"---\n(.*?)\n---", md.read_text(encoding="utf-8", errors="replace"), re.S)
+                    if head and re.search(r"(?m)^context:\s*fork\s*$", head[1], re.I):
+                        return True
+    return False
+
+
+def _child_skill_guard(data: dict) -> bool:
+    tool = str(data.get("tool_name") or "")
+    inp = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    if tool == "Agent":
+        _deny("Child agents cannot start Orderfield or forked skills.")
+        return True
+    if tool == "Skill":
+        skill = str(inp.get("skill") or "").split(":")[-1].strip().lower()
+        if skill in ("orderfield", "of") or _is_forked_skill(skill, of.Path.cwd()):
+            _deny("Child agents cannot start Orderfield or forked skills.")
+            return True
+    return False
+
+
+def _target_paths(inp: dict) -> list[str]:
+    keys = ("file_path", "filePath", "path", "notebook_path", "target_file", "TargetFile",
+            "old_path", "new_path", "previous_filename")
+    return [str(inp[k]) for k in keys if isinstance(inp.get(k), str) and inp[k].strip()]
+
+
 def pre(home: of.Path, data: dict) -> None:
+    child_name = os.environ.get("OF_CHILD", "")
+    if child_name and _child_skill_guard(data):
+        return
     tool = str(data.get("tool_name") or "")
     inp = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else data
     if not isinstance(inp, dict) or (tool and not re.search(r"edit|write|create|patch|replace", tool, re.I)):
         return
-    raw = next((str(inp[k]) for k in ("file_path", "filePath", "path", "notebook_path", "target_file", "TargetFile")
-                if isinstance(inp.get(k), str) and inp[k].strip()), "")
-    if not raw:
+    raws = _target_paths(inp)
+    if not raws:
         return
     root = home.parent
     top = of.Path(os.path.realpath(root))
-    full = of.Path(os.path.realpath(of.Path.cwd() / raw))
-    if not full.is_relative_to(top):
-        return
-    parts = full.relative_to(top).parts
-    rel = full.relative_to(top).as_posix()
-
-    def deny(reason: str) -> None:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
-
-    if parts and parts[0] == of.DIR and full.name.casefold() in ("order.md", "log.jsonl") and (
-            len(parts) == 2 or (len(parts) == 4 and parts[1] == "requests")):
-        return deny("Orderfield owns ORDER.md and log.jsonl. Use of amend for new words of the user.")
-    for x in of.Field.all(home):
-        for c in x.children():
-            if c["state"] not in ("running", "lost"):
-                continue
-            if c["state"] == "lost":
-                import importlib
-                if not importlib.import_module("direct.run").orphan(c):
+    fields = of.Field.all(home)
+    from direct import board
+    for raw in raws:
+        full = of.Path(os.path.realpath(of.Path.cwd() / raw))
+        if not full.is_relative_to(top):
+            continue
+        parts = full.relative_to(top).parts
+        rel = full.relative_to(top).as_posix()
+        if parts and parts[0] == of.DIR and full.name.casefold() in ("order.md", "log.jsonl") and (
+                len(parts) == 2 or (len(parts) == 4 and parts[1] == "requests")):
+            return _deny("Orderfield owns ORDER.md and log.jsonl. Use of amend for new words of the user.")
+        if not (parts and parts[0] == of.DIR):
+            from direct import proc
+            for x in fields:
+                if hit := proc.match_glob(rel, x.policy().get("protect") or ()):
+                    return _deny(f"Orderfield: {rel} matches protected pattern {hit}.")
+        mine = None
+        if child_name:
+            for x in fields:
+                for c in x.children():
+                    if c["name"] == child_name and c["state"] == "running":
+                        mine = c
+                        break
+            if mine and mine.get("files"):
+                allowed = False
+                for b in mine["files"]:
+                    b_path = of.Path(os.path.realpath(root / b))
+                    b_rel = b_path.relative_to(top).as_posix() if b_path.is_relative_to(top) else b
+                    if of.overlap(rel, b) or of.overlap(rel, b_rel):
+                        allowed = True
+                        break
+                if not allowed:
+                    return _deny(f"Orderfield: {child_name} may write only {', '.join(mine['files'])}.")
+        for x in fields:
+            for c in x.children():
+                if child_name and c["name"] == child_name:
                     continue
-            for b in c.get("files") or ():
-                b_path = of.Path(os.path.realpath(root / b))
-                b_rel = b_path.relative_to(top).as_posix() if b_path.is_relative_to(top) else b
-                if of.overlap(rel, b) or of.overlap(rel, b_rel):
-                    return deny(f"Orderfield: {c['name']} writes {b} now. Wait for it, or run `of stop {c['name']}`.")
+                if c["state"] not in ("running", "lost"):
+                    continue
+                if c["state"] == "lost":
+                    import importlib
+                    if not importlib.import_module("direct.run").orphan(c):
+                        continue
+                for b in c.get("files") or ():
+                    b_path = of.Path(os.path.realpath(root / b))
+                    b_rel = b_path.relative_to(top).as_posix() if b_path.is_relative_to(top) else b
+                    if of.overlap(rel, b) or of.overlap(rel, b_rel):
+                        return _deny(f"Orderfield: {c['name']} writes {b} now. Wait for it, or run `of stop {c['name']}`.")
+            if not (parts and parts[0] == of.DIR):
+                owner = child_name or "leader"
+                for claim in board.active_claims(x):
+                    if claim.get("by") == owner:
+                        continue
+                    for b in claim.get("files") or ():
+                        b_path = of.Path(os.path.realpath(root / b))
+                        b_rel = b_path.relative_to(top).as_posix() if b_path.is_relative_to(top) else b
+                        if of.overlap(rel, b) or of.overlap(rel, b_rel):
+                            return _deny(f"Orderfield: {claim.get('by') or 'worker'} claimed {b} ({claim.get('gid', '')}).")
+
+
+def post(home: of.Path, data: dict) -> None:
+    sid = data.get("session_id") or data.get("conversation_id") or ""
+    f = of.Field.select(home, sid)
+    if not f or f.closed():
+        return
+    child_name = os.environ.get("OF_CHILD", "")
+    reader_id = child_name or sid or "leader"
+    owned_files: list[str] = []
+    owned_lines: list[int] = []
+    if child_name:
+        kid = next((c for c in f.children() if c["name"] == child_name), None)
+        if kid:
+            owned_files = list(kid.get("files") or ())
+            owned_lines = list(kid.get("lines") or ())
+    from direct import board
+    text = board.drain_notices(f, reader_id, owned_files, owned_lines)
+    if text:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
 
 
 def tell(event: str, home: of.Path, data: dict) -> None:
@@ -163,4 +267,4 @@ def tell(event: str, home: of.Path, data: dict) -> None:
 
 def register(verb) -> None:
     a = verb("hook", hook, "for the harness: lifecycle hooks, JSON on stdin")
-    a.add_argument("event", choices=("start", "stop", "pre", "precompact", "task", "orca"))
+    a.add_argument("event", choices=("start", "stop", "pre", "post", "precompact", "task", "orca"))

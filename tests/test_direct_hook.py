@@ -121,7 +121,8 @@ class Hook(Base):
     def test_pre_silent_without_field_in_child_and_for_read(self):
         self.assertEqual(self.pre_hook("Edit", "src/a.py"), "")
         self.as_session("start", text="a\n")
-        self.assertEqual(self.pre_hook("Edit", ".orderfield/ORDER.md", OF_CHILD="x"), "")
+        denied = json.loads(self.pre_hook("Edit", ".orderfield/ORDER.md", OF_CHILD="x"))["hookSpecificOutput"]
+        self.assertEqual(denied["permissionDecision"], "deny")
         self.assertEqual(self.pre_hook("Read", ".orderfield/ORDER.md"), "")
 
     def test_pre_denies_core_files_and_allows_checks(self):
@@ -271,6 +272,102 @@ class Hook(Base):
         self.assertEqual(r2.returncode, 0, r2.stderr)
         self.assertTrue(marker.exists())
         self.assertIn("fast hook", r2.stdout)
+
+    def test_child_pre_blocks_protected_out_of_scope_sibling_claim_and_recursion(self):
+        self.as_session("start", "--no-loop", "--protect", "migrations/", text="alpha\n")
+        (self.d / "src").mkdir()
+        (self.d / "src/a.py").write_text("1\n")
+        (self.d / "src/b.py").write_text("2\n")
+        (self.d / "migrations").mkdir()
+        (self.d / "migrations/001.sql").write_text("select 1;\n")
+        live = self.d / ".orderfield/live"
+        live.mkdir(exist_ok=True)
+        from direct import core
+        born = core.born(os.getpid())
+        now = time.time()
+        (live / "w1.json").write_text(json.dumps({
+            "name": "w1", "state": "running", "launcher": os.getpid(), "launcher_born": born,
+            "files": ["src/a.py"], "lines": [1], "t0": now, "seen": now, "last": "edit"}))
+        (live / "w2.json").write_text(json.dumps({
+            "name": "w2", "state": "running", "launcher": os.getpid(), "launcher_born": born,
+            "files": ["src/b.py"], "lines": [1], "t0": now, "seen": now, "last": "edit"}))
+        self.as_session("keep", "--claim", "lock schema.sql", "--files", "schema.sql")
+        self.assertEqual(self.pre_hook("Edit", "src/a.py", OF_CHILD="w1"), "")
+        for bad in ("migrations/001.sql", "src/b.py", "src/other.py", "schema.sql"):
+            out = json.loads(self.pre_hook("Edit", bad, OF_CHILD="w1"))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny", bad)
+        if os.name != "nt":
+            (self.d / "real_dir").mkdir()
+            (self.d / "real_dir/secret.py").write_text("1\n")
+            (self.d / "claim_alias").symlink_to("real_dir", target_is_directory=True)
+            self.as_session("keep", "--claim", "lock alias", "--files", "claim_alias/secret.py")
+            out_sym = json.loads(self.pre_hook("Edit", "real_dir/secret.py", OF_CHILD="w1"))["hookSpecificOutput"]
+            self.assertEqual(out_sym["permissionDecision"], "deny")
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        for key in ("old_path", "new_path", "previous_filename"):
+            payload = {"cwd": str(self.d), "session_id": "s1", "tool_name": "Edit", "tool_input": {key: "migrations/001.sql"}}
+            r = subprocess.run([sys.executable, OF, "hook", "pre"], cwd=self.d.parent, text=True, capture_output=True,
+                               env={**clean, "OF_CHILD": "w1"}, input=json.dumps(payload))
+            self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", key)
+        fork_dir = self.d / ".claude/skills/myfork"
+        fork_dir.mkdir(parents=True)
+        (fork_dir / "SKILL.md").write_text("---\nname: myfork\ncontext: fork\n---\nbody\n", encoding="utf-8")
+        for tool, inp in (("Agent", {"prompt": "hi"}), ("Skill", {"skill": "orderfield"}), ("Skill", {"skill": "myfork"})):
+            payload = {"cwd": str(self.d), "session_id": "s1", "tool_name": tool, "tool_input": inp}
+            r = subprocess.run([sys.executable, OF, "hook", "pre"], cwd=self.d.parent, text=True, capture_output=True,
+                               env={**clean, "OF_CHILD": "w1"}, input=json.dumps(payload))
+            self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", (tool, inp))
+
+    def test_post_hook_delivers_mid_turn_notices_and_amends(self):
+        self.as_session("start", "--no-loop", text="alpha\nbeta\n")
+        live = self.d / ".orderfield/live"
+        live.mkdir(exist_ok=True)
+        (live / "w1.json").write_text(json.dumps({
+            "name": "w1", "state": "running", "launcher": os.getpid(),
+            "files": ["src/a.py"], "lines": [1], "t0": time.time(), "seen": time.time(), "last": "work"}))
+        from direct import board, core
+        f = core.Field(self.d / ".orderfield")
+        board.post(f, "FAIL", "avoid yaml load", by="w2")
+        board.post(f, "FACT", "own note ignored", by="w1")
+        board.post(f, "SUGGESTION", "change=x | evidence=other.py:1", by="w2", files=["other.py"])
+        board.post(f, "SUGGESTION", "change=y | evidence=a.py:2", by="w2", files=["src/a.py"])
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CODEX", "OF_"))}
+        payload = json.dumps({"cwd": str(self.d), "session_id": "s1"})
+        r1 = subprocess.run([sys.executable, OF, "hook", "post"], cwd=self.d.parent, text=True, capture_output=True,
+                            env={**clean, "OF_CHILD": "w1"}, input=payload)
+        self.assertEqual((r1.returncode, r1.stderr), (0, ""))
+        ctx = json.loads(r1.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("avoid yaml load", ctx)
+        self.assertIn("change=y", ctx)
+        self.assertNotIn("own note ignored", ctx)
+        self.assertNotIn("change=x", ctx)
+        r2 = subprocess.run([sys.executable, OF, "hook", "post"], cwd=self.d.parent, text=True, capture_output=True,
+                            env={**clean, "OF_CHILD": "w1"}, input=payload)
+        self.assertEqual(r2.stdout, "")
+        self.as_session("amend", "--changes", "L1", text="alpha v2\n")
+        r3 = subprocess.run([sys.executable, OF, "hook", "post"], cwd=self.d.parent, text=True, capture_output=True,
+                            env={**clean, "OF_CHILD": "w1"}, input=payload)
+        self.assertIn("[AMEND]", json.loads(r3.stdout)["hookSpecificOutput"]["additionalContext"])
+
+    @unittest.skipIf(os.name == "nt", "run.sh needs a POSIX shell")
+    def test_run_sh_allows_pre_and_post_in_child_but_skips_start_and_stop(self):
+        run_sh = os.path.join(os.path.dirname(os.path.dirname(OF)), "hooks", "run.sh")
+        fake_bin = self.d / "fakebin2"
+        fake_bin.mkdir()
+        marker = self.d / "py-called2"
+        (fake_bin / "python3").write_text(f"#!/bin/sh\ntouch '{marker}'\nexec '{sys.executable}' \"$@\"\n")
+        (fake_bin / "python3").chmod(0o755)
+        self.as_session("start", "--no-loop", text="alpha\n")
+        env = {"PATH": f"{fake_bin}:/usr/bin:/bin", "HOME": str(self.d), "OF_CHILD": "kid"}
+        payload = json.dumps({"cwd": str(self.d), "session_id": "s1", "tool_name": "Edit", "tool_input": {"file_path": ".orderfield/ORDER.md"}})
+        for ev in ("start", "stop"):
+            r = subprocess.run(["sh", run_sh, ev], cwd=self.d, env=env, input=payload, capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout, marker.exists()), (0, "", False), ev)
+        for ev in ("pre", "post"):
+            if marker.exists():
+                marker.unlink()
+            r = subprocess.run(["sh", run_sh, ev], cwd=self.d, env=env, input=payload, capture_output=True, text=True)
+            self.assertEqual((r.returncode, marker.exists()), (0, True), ev)
 
 
 if __name__ == "__main__":

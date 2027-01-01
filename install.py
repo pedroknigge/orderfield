@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 NAME = "orderfield"
-DEFAULT_VERSION = "2.0.9"
+DEFAULT_VERSION = "2.0.10"
 REPO = os.environ.get("ORDERFIELD_REPO", "https://github.com/pedroknigge/orderfield.git")
 HARNESSES = ("claude", "codex", "cursor", "opencode", "orca", "grok", "qwen", "fx")
 SURFACE_FILES = ("SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1")

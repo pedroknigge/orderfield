@@ -23,9 +23,10 @@ import threading
 import time
 from pathlib import Path
 
+from direct import board, proc, team
 from direct import core as of
-from direct import team
 from direct.harness import HARNESS, detect
+from direct.proc import end, family, group, orphan, tree
 
 QUIET_LIMIT_S = 900
 LINGER_S = 120  # after the final message, for a harness that ends by itself
@@ -33,7 +34,6 @@ BUSY_S = 30  # a silent child is at work if it used 5% of one processor in this 
 GRACE_S = 1
 DRAIN_S = 0.5  # after process exit, let the reader thread drain buffered output
 STOP_S = 30  # for the launcher to end its child
-STAGGER_S = 5.0  # hold matching siblings briefly so the first warms the prompt cache
 DENY_LIMIT = 5
 REPEAT_LIMIT = 6
 HOST_ENV = ("ORCA_PANE", "ORCA_AGENT", "ORCA_TAB")  # a child must not change the state of the leader's pane
@@ -45,20 +45,23 @@ def prompt(f: of.Field, o, ids: list[int], prior: str = "") -> str:
     mine = "\n".join(f">> {'- ' if i >= of.PART else ''}{s}" for i, s, _ in f.rows() if i in ids)
     head = ("The user's request follows. Lines with >> are yours. The other lines are context: "
             "obey the general rules in them, and do not do their work.")
+    shared = board.render(f, for_files=o.files)
+    board_txt = f"\n\nShared board:\n{shared}" if shared else ""
     tail = f"\n\nPrior failed run of {o.name}:\n{prior}" if prior else ""
     return (
         f"{head} The request wins over any other document. A later line wins over an earlier one.\n\n{all_rows}\n\n"
         + facts(f)
         + "Read and write files with your file tools; a new directory needs no command. "
         "The request above is complete; do not read .orderfield/. Nobody can answer questions. Compare each of your lines with the code before you finish. "
-        "Your final message is your report, in at most 10 lines: what is done, what is not done, decisions.\n\n"
+        "Your final message is your report, in at most 10 lines: what is done, what is not done, decisions. "
+        "Prefix reusable findings with FAIL:, FACT:, OBSERVED:, or SUGGESTION: change=... | evidence=....\n\n"
         f"Your lines:\n{mine}\n\nTask: {o.task}\nWrite only: {', '.join(o.files)}. Other agents can work in this directory at the same time.\n"
-        f"The shell runs only this command, unchanged: {o.command}{tail}"
+        f"The shell runs only this command, unchanged: {o.command}{board_txt}{tail}"
     )
 
 
 def facts(f: of.Field) -> str:
-    rows = "\n".join(f"- {e['text']}" for e in f.facts())
+    rows = "\n".join(f"- {e['text']}" for e in f.facts() if not e.get("kind"))
     return f"Decisions and findings of this work:\n{rows}\n\n" if rows else ""
 
 
@@ -67,34 +70,31 @@ def review(f: of.Field, o, ids: list[int]) -> str:
     mine = "\n".join(f">> {of.label(i)} {s}" for i, s, _ in f.rows() if i in ids)
     known = "\n".join(f"- {of.label(i)}: {e['rule']}" for i, e in f.cases()) or "- none"
     lost = "\n".join(f"- {e['rule']}: {e['why']}" for e in f.events() if e["k"] == "reject")
+    angle = f"\nAngle: {o.angle}\n" if getattr(o, "angle", "") else ""
+    from direct import loop
+    changed = sorted(loop.changed_since_base(f))
+    chg_txt = f"\nFiles changed since base commit: {', '.join(changed[:40])}\n" if changed else ""
     d = o.files[0]
+    shell_txt = ("Then shell commands. They run from the project root with cmd.exe. " if os.name == "nt"
+                 else "Then shell commands. They run from the project root with sh, and can use a here-document for the language of the project. ")
     return (
         "You did not write this project. Find where it does NOT do what the user asked. Try to break it.\n\n"
         f"The user's request follows. Your lines have >>. A later line wins over an earlier one.\n\n{all_rows}\n\n"
         "Other reviewers have the other lines. Read only the code that your lines need. For each of your lines, take each rule and think of the inputs, states and limits that a "
         "first implementation gets wrong. Take the words of the request literally. General rules also apply to the code of your lines.\n\n"
-        "Start each case file with:\n"
-        "# LINE: L5\n# RULE: words copied exactly from that line\n# WHY: input, wanted result, actual result\n"
-        + (
-            "Then shell commands. They run from the project root with cmd.exe. "
-            if os.name == "nt"
-            else "Then shell commands. They run from the project root with sh, and can use a here-document for the language of the project. "
-        )
+        f"{angle}{chg_txt}"
+        "Start each case file with:\n# LINE: L5\n# RULE: words copied exactly from that line\n# WHY: input, wanted result, actual result\n"
+        + shell_txt
         + "Exit 0: the project obeys the rule. Exit 1: it does not. A case is complete in its file, needs no network, ends in 30 s, "
         "and writes only in a temporary directory outside the project.\n"
-        "Write one case for a line, with many inputs. Add a second case only for a defect with a different cause. "
-        "Write all the files in one step, and then run them.\n"
+        "Write one case for a line, with many inputs. Add a second case only for a defect with a different cause. Write all the files in one step, and then run them.\n"
         "A case must fail because of the project, not because of the case: a syntax error or a wrong import is your error. "
         "Test only what the request says. Style, taste, and rules that are not in the request do not count. "
-        "Each of your lines needs one case or more, also if the project obeys it. If no test is possible for a line, "
-        "put this in your report: L5: not testable: why.\n"
+        "Each of your lines needs one case or more, also if the project obeys it. If no test is possible for a line, put this in your report: L5: not testable: why.\n"
         f"These defects are known and have a case. Look for others:\n{known}\n"
         + (f"These readings of the request were rejected:\n{lost}\n" if lost else "")
-        + "Do not change the project and do not read .orderfield/. Nobody can answer questions. "
-        "Your final message is your report, in at most 10 lines.\n\n"
-        f"Your lines:\n{mine}\n\n"
-        f"Write each test as one file {d}/case-1.sh, {d}/case-2.sh, …\n"
-        f"Write only in {d}.\n"
+        + "Do not change the project and do not read .orderfield/. Nobody can answer questions. Your final message is your report, in at most 10 lines.\n\n"
+        f"Your lines:\n{mine}\n\nWrite each test as one file {d}/case-1.sh, {d}/case-2.sh, …\nWrite only in {d}.\n"
         f"The shell runs only this command, unchanged: {o.command}\nIt runs all your cases and prints each result."
     )
 
@@ -118,11 +118,7 @@ def prior_note(f: of.Field, name: str) -> str:
 
 def stagger(f: of.Field, o, name: str, c: dict, hits: list) -> None:
     """Wait briefly for an older cold sibling with the same harness, model, and effort to warm the prompt cache."""
-    raw = os.environ.get("OF_PREFIX_STAGGER_S", "")
-    try:
-        wait_s = max(0.0, float(raw)) if raw != "" else STAGGER_S
-    except ValueError:
-        wait_s = STAGGER_S
+    wait_s = proc.wake_delay(max(0.0, time.time() - c["t0"]))
     if not wait_s:
         return
     me = (c["t0"], c["name"])
@@ -179,79 +175,6 @@ def simple(f: of.Field, o) -> str:
     return f"sh {path.relative_to(f.root)}"
 
 
-def seconds(t: str) -> float:
-    """The CPU time that ps prints: 1-02:03:04, 02:03:04 or 3:04.05"""
-    day, _, rest = t.rpartition("-")
-    out = 0.0
-    for part in rest.split(":"):
-        out = out * 60 + float(part)
-    return out + int(day or 0) * 86400
-
-
-def ticks(pid: int, t: float) -> float:
-    """The CPU time of a process on Linux, where ps cuts it to full seconds: a short process has 0 there."""
-    try:
-        rest = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
-        return (int(rest[11]) + int(rest[12])) / os.sysconf("SC_CLK_TCK")
-    except (OSError, ValueError, IndexError):
-        return t
-
-
-def tree(known: dict[int, str]) -> dict[int, float]:
-    """The processes of a child that live now, with their CPU time. `known` is {process: start time}, and this updates it.
-
-    Harnesses start tools in other process groups, and a tool can live longer than its parent. A process counts if it is
-    known, if a known process started it, or if it is in a group that a known process made.
-    """
-    try:
-        out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat=,time=,lstart="], capture_output=True, text=True, check=True,
-                             env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout
-        rows = [(int(a), int(b), int(g), seconds(t), " ".join(when)) for a, b, g, stat, t, *when in map(str.split, out.splitlines())
-                if when and not stat.startswith("Z")]
-    except (OSError, ValueError, subprocess.CalledProcessError):
-        rows = []
-    if not rows:  # no ps, or one with other options (BusyBox): only the process of the harness and its group
-        return {a: 0.0 for a, when in known.items() if of.same(a, when) or not of.alive(a) and group(a, 0)}
-    born = {a: when for a, _, _, _, when in rows}
-    ours = {a for a, when in known.items() if of.near(born.get(a, when), when)}  # this number was not given to a new process
-    family = [a for a, _, g, _, _ in rows if a in ours or g in ours]
-    for parent in family:  # grows while it runs
-        family += [a for a, b, _, _, _ in rows if b == parent and a not in family]
-    live = set(family)
-    groups = {g for a, _, g, _, _ in rows if a in live}
-    for a in [a for a in known if a not in live and a not in groups]:
-        del known[a]
-    known.update({a: born[a] for a in family})
-    return {a: ticks(a, t) for a, _, _, t, _ in rows if a in live}
-
-
-def group(a: int, sig: int) -> bool:
-    """Send a signal to the group that this process made. False: it made none, or the group is empty."""
-    try:
-        os.killpg(a, sig)
-    except (OSError, AttributeError):  # Windows has no groups
-        return False
-    return True
-
-
-def end(known: dict[int, str], sig) -> None:
-    """Send a signal to all processes of a child. They stop first: a process that runs can start a tool after the look, and nobody would find it."""
-    def send(a: int, s: int) -> None:
-        group(a, s)
-        with contextlib.suppress(OSError):
-            os.kill(a, s)
-
-    found: set[int] = set()
-    while new := set(tree(known)) - found:
-        found |= new
-        for a in new if os.name == "posix" else ():
-            send(a, signal.SIGSTOP)
-    for a in found:
-        send(a, sig)
-        if os.name == "posix":
-            send(a, signal.SIGCONT)
-
-
 def save(path: Path, c: dict) -> None:
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
@@ -260,14 +183,14 @@ def save(path: Path, c: dict) -> None:
 
 def claim(f: of.Field, o, ids: list[int], name: str, places: int, before: tuple) -> dict | None:
     """Refuse a second writer before a process starts. None: no free place now."""
-    with of.Field(f.root / of.DIR).lock(), f.lock() if f.n > 1 else contextlib.nullcontext():  # one lock for all requests, because they share the files
+    with of.Field(f.root / of.DIR).lock(), f.lock() if f.n > 1 else contextlib.nullcontext():
         if late := f.moved(before, ids):
             raise of.Stop(f"{o.name} did not start: " + ("the request ended" if f.ended(before) else f"{of.spans(late)} changed. Read it again"))
         f.live.mkdir(exist_ok=True)
-        for x, c in [(x, c) for x in of.Field.all(f.root / of.DIR) for c in x.children()]:  # also those of other sessions
+        for x, c in [(x, c) for x in of.Field.all(f.root / of.DIR) for c in x.children()]:
             if c["state"] not in ("running", "lost") or (c["state"] == "lost" and not orphan(c)):
                 continue
-            if c["name"].casefold() == o.name.casefold() and x.n == f.n:  # one state file, if the disk ignores the case
+            if c["name"].casefold() == o.name.casefold() and x.n == f.n:
                 raise of.Stop(f"{o.name} is still running")
             for a in o.files:
                 for b in c["files"]:
@@ -276,15 +199,16 @@ def claim(f: of.Field, o, ids: list[int], name: str, places: int, before: tuple)
         if sum(c["state"] == "running" for x in of.Field.all(f.root / of.DIR) for c in x.children()) >= places:
             return None
         now = time.time()
+        tag = f"{o.name}:{os.getpid()}"
         c = dict(name=o.name, state="running", harness=name, model=o.model or "", effort=o.effort or "", warm=False,
-                 lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()),
+                 lines=ids, files=o.files, launcher=os.getpid(), launcher_born=of.born(os.getpid()), tag=tag,
                  review=o.review, pid=0, born="", t0=now, seen=now, last="starting", denied=0)
         save(f.live / f"{o.name}.json", c)
     return c
 
 
 def wait_claim(f: of.Field, o, ids: list[int], name: str, before: tuple) -> dict:
-    """A place is free when another launcher ends. That process is not a child of this one, so its state file is read."""
+    """A place is free when another launcher ends."""
     places, told = team.limit(), False
     while not (c := claim(f, o, ids, name, places, before)):
         if not told:
@@ -294,12 +218,42 @@ def wait_claim(f: of.Field, o, ids: list[int], name: str, before: tuple) -> dict
     return c
 
 
-def family(c: dict) -> dict[int, str]:
-    return {int(a): when for a, when in (c.get("known") or {c.get("pid", 0): c.get("born", "")}).items() if int(a)}
+def _protected_or_claimed(f: of.Field, me: str, rel: str, pol_protect: list[str]) -> str:
+    if hit := proc.match_glob(rel, pol_protect):
+        return f"protected pattern {hit}"
+    for x in of.Field.all(f.root / of.DIR):
+        for sib in x.children():
+            if sib["name"] != me and sib["state"] == "running" and any(of.overlap(rel, b) for b in sib.get("files") or ()):
+                return f"sibling {sib['name']} file"
+        for cl in board.active_claims(x):
+            if cl.get("by") != me and any(of.overlap(rel, b) for b in cl.get("files") or ()):
+                return f"claim {cl.get('gid', '')}"
+    return ""
 
 
-def orphan(c: dict) -> bool:
-    return bool(tree(family(c)))
+def _run_check(f: of.Field, o, started) -> tuple[bool, str]:
+    others = any(c["state"] == "running" and c["name"] != o.name for c in f.children())
+    chk_before = snapshot(f.root) if others else None
+    loans = of.borrowed(o.check, f)
+    ok, out = of.shell(o.check, f.root, started)
+    if not ok and chk_before is not None and (chk_after := snapshot(f.root)) is not None:
+        moved_other = [p for p in chk_before.keys() | chk_after.keys()
+                       if chk_before.get(p) != chk_after.get(p) and not any(of.overlap(p, y) for y in o.files)]
+        if moved_other:
+            print(f"{o.name}: sibling edited files during check; retrying once", flush=True)
+            time.sleep(0.5)
+            ok, out = of.shell(o.check, f.root, started)
+    if ok and (why := of.lent(loans)):
+        ok, out = False, f"{out}\n{why}"
+    return ok, out
+
+
+def _retry_msg(f: of.Field, o, check_out: str, attempt: int, total: int) -> str:
+    notices = board.drain_notices(f, o.name, o.files, [])
+    extra = f"\n\nNew board notices:\n{notices}" if notices else ""
+    return (f"Check failed (attempt {attempt}/{total}): {o.command}\n"
+            f"Output:\n{check_out[-2000:]}{extra}\n"
+            f"Fix only {', '.join(o.files)} and finish with your report.")
 
 
 def run(o) -> None:
@@ -309,7 +263,6 @@ def run(o) -> None:
     o.files = [os.path.normpath(x.strip()) for x in o.files if x.strip()]
     if not o.files:
         raise of.Stop("--files names no file")
-    # A file behind a link has two names. The harness and the other children can use each of them.
     o.files = list(dict.fromkeys(o.files + [os.path.relpath(os.path.realpath(f.root / x), os.path.realpath(f.root)) for x in o.files]))
     for x in o.files:
         if os.path.isabs(x) or x.startswith("..") or x.split(os.sep)[0] == of.DIR:
@@ -327,9 +280,20 @@ def run(o) -> None:
         raise of.Stop(f"no headless harness {name!r}; use --with {'|'.join(HARNESS)}")
     if name == "fx" and sys.platform == "win32":
         raise of.Stop("fx has no native Windows build")
+    pol_protect = list(f.policy().get("protect") or ())
+    if not o.review:
+        b_state, b_msg = proc.budget_state(f)
+        if b_state == "exceeded":
+            raise of.Stop(f"{b_msg}. Raise limits with of amend")
+        if b_state == "warn":
+            print(f"of: {b_msg}", flush=True)
+        if not getattr(o, "allow_protected", False):
+            for x in o.files:
+                if hit := proc.match_glob(x, pol_protect):
+                    raise of.Stop(f"--files {x} matches protected pattern {hit}. Use --allow-protected to override")
     h = HARNESS[name]
     model, effort = team.current(name) if name == detect() else ("", "")
-    if not o.model:  # an effort belongs to its model
+    if not o.model:
         o.model, o.effort = model or h.model, o.effort or (effort if model else h.effort)
     if why := team.refuse(name, o.model, bool(o.harness), f.live):
         raise of.Stop(why)
@@ -340,24 +304,40 @@ def run(o) -> None:
         raise of.Stop(f"{h.binary} is not on PATH; do the slice yourself or use --with")
     if why := h.too_old(exe):
         raise of.Stop(why)
+    retries = max(0, int(getattr(o, "retries", 0) or 0))
+    nudge_after = max(0, int(getattr(o, "nudge_after", 0) or 0))
+    live_mode = bool(retries > 0 and h.live_capable and not o.review)
+    cold_retries = retries if (retries > 0 and not live_mode and not o.review) else 0
     prior = "" if o.review else prior_note(f, o.name)
+    for outer in range(cold_retries + 1):
+        rc = _run_once(f, o, ids, name, type(HARNESS[name])(), exe, before, pol_protect, prior, live_mode, retries, nudge_after)
+        if rc == 0 or outer >= cold_retries:
+            raise SystemExit(rc)
+        kid = next((x for x in f.children() if x["name"] == o.name), {})
+        if kid.get("state") != "reported":
+            raise SystemExit(rc)
+        prior = prior_note(f, o.name)
+
+
+def _run_once(f, o, ids, name, h, exe, before, pol_protect, prior, live_mode, retries, nudge_after) -> int:
     c = wait_claim(f, o, ids, name, before)
-    path, t0 = f.live / f"{o.name}.json", c["t0"]
+    path, t0, tag = f.live / f"{o.name}.json", c["t0"], c["tag"]
 
     def say(text: str) -> None:
         print(f"[{time.time() - t0:4.0f}s] {o.name}: {text}", flush=True)
 
-    state, report, cost, p, silent = "failed", "", {}, None, False
+    state, report, cost, acc_cost, p, silent = "failed", "", {}, {}, None, False
     outside: set[str] = set()
     had = [x for x in o.files if (f.root / x).exists()]
     top = os.path.realpath(f.root)
     raw = open(f.live / f"{o.name}.out", "w", encoding="utf-8")
     known: dict[int, str] = {}
     before_snap = None
+    ok, out = False, ""
+    checked = False
     signals = [getattr(signal, s) for s in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, s)]
-    signals = [s for s in signals if signal.getsignal(s) != signal.SIG_IGN]  # nohup and & keep their meaning
-
-    hold, hits = [True], []  # a signal waits while a process starts, and while the cleanup runs
+    signals = [s for s in signals if signal.getsignal(s) != signal.SIG_IGN]
+    hold, hits = [True], []
 
     def interrupt(*_) -> None:
         hits.append(1)
@@ -369,8 +349,17 @@ def run(o) -> None:
         if hits:
             raise KeyboardInterrupt
 
+    def send_live(text: str) -> bool:
+        try:
+            p.stdin.write(h.live_turn(text))
+            p.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
     old = {s: signal.signal(s, interrupt) for s in signals}
     try:
+        proc.enable_subreaper()
         o.command = simple(f, o)
         if o.review and o.task == "plan":
             from direct import loop
@@ -382,8 +371,8 @@ def run(o) -> None:
             raise KeyboardInterrupt
         before_snap = snapshot(f.root)
         env = {k: v for k, v in os.environ.items() if k not in h.drop_env and not k.startswith(HOST_ENV)}
-        env.update(h.env(o, f.root), OF_CHILD=o.name, PWD=str(f.root))  # not a link to it: a permission rule has the real path
-        argv = h.argv(exe, o, f.root, text)
+        env.update(h.env(o, f.root), OF_CHILD=o.name, PWD=str(f.root), **{proc.TAG_ENV: tag})
+        argv = h.live_argv(exe, o, f.root) if live_mode else h.argv(exe, o, f.root, text)
         p = subprocess.Popen(argv, cwd=f.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                              start_new_session=os.name == "posix")
@@ -400,8 +389,10 @@ def run(o) -> None:
 
         def feed() -> None:
             try:
-                p.stdin.write(h.feed(text))
-                p.stdin.close()
+                p.stdin.write(h.live_first(text, f.root) if live_mode else h.feed(text))
+                p.stdin.flush()
+                if not live_mode:
+                    p.stdin.close()
             except OSError:
                 pass
 
@@ -413,6 +404,7 @@ def run(o) -> None:
         used, cpu = 0.0, {}
         same_step, same_count, snap_touched = "", 0, False
         limit = o.quiet_limit or math.inf
+        turn_idx, nudged = 0, False
         while True:
             try:
                 line = q.get(timeout=.5)
@@ -428,25 +420,45 @@ def run(o) -> None:
             if hits:
                 raise KeyboardInterrupt
             now = time.time()
-            if now - tick > 10:  # the machine slept; the child did not work in that time
+            if now - tick > 10:
                 c["seen"] += now - tick
                 busy += now - tick
             tick = now
             if line is None:
                 break
+            if not o.review and (moved := f.moved(before, ids)):
+                if live_mode and not f.ended(before):
+                    say(f"{of.spans(moved)} amended; sending updated lines")
+                    if cancel_msg := h.live_cancel():
+                        with contextlib.suppress(OSError, ValueError):
+                            p.stdin.write(cancel_msg)
+                            p.stdin.flush()
+                    before = f.mark()
+                    if send_live(prompt(f, o, ids, "User amended the request; obey the new words.")):
+                        state = "running"
+                        c["seen"] = now
+                        nudged = False
+                        continue
+                state, report = "amended", f"Stopped early: {of.spans(moved)} changed by of amend."
+                say(report)
+                break
             if line:
                 raw.write(line)
                 raw.flush()
                 ev = h.read(line)
+                if live_mode and ev.get("reply"):
+                    with contextlib.suppress(OSError, ValueError):
+                        p.stdin.write(ev["reply"]); p.stdin.flush()
                 if not ev.get("idle") and not ev.get("denied") and '"keep_alive"' not in line[:200]:
                     c["seen"] = now
+                    nudged = False
                     if not c.get("warm"):
                         c["warm"] = True
                         saved = 0
                 if ev.get("limit") and ev["limit"].get("status") == "rejected":
                     team.note_limit(f.live, name, ev["limit"].get("resets_at") or 0.0, "rate limit rejected")
-                if ev.get("step") and now - saved >= 0.5:  # a tool can end before the next look
-                    tree(known)
+                if ev.get("step") and now - saved >= 0.5:
+                    tree(known, tag=tag)
                 if ev.get("step"):
                     if ev["step"] != c["last"]:
                         c["last"], shown = ev["step"], now
@@ -466,6 +478,12 @@ def run(o) -> None:
                     if not scratch(full, top, h.own) and rel not in outside and not any(of.overlap(rel, os.path.relpath(os.path.realpath(f.root / y), top)) for y in o.files):
                         outside.add(rel)
                         say(f"WROTE OUTSIDE ITS FILES: {rel}")
+                        if not o.review and (why_bad := _protected_or_claimed(f, o.name, rel, pol_protect)):
+                            state, report = "failed", f"Stopped: wrote {rel} ({why_bad})."
+                            say(report)
+                            break
+                if state == "failed" and report.startswith("Stopped: wrote "):
+                    break
                 if ev.get("denied"):
                     c["denied"] += 1
                     say(f"PERMISSION DENIED: {ev['denied']}")
@@ -477,6 +495,19 @@ def run(o) -> None:
                 cost.update(ev.get("cost") or {})
                 if "report" in ev:
                     report, state = ev["report"], "failed" if ev.get("error") else "reported"
+                    if state == "reported" and live_mode and turn_idx < retries and not o.review:
+                        ok, out = _run_check(f, o, lambda pid: None)
+                        checked = True
+                        if ok:
+                            break
+                        turn_idx += 1
+                        say(f"check FAILED; sending warm retry {turn_idx}/{retries}")
+                        if send_live(_retry_msg(f, o, out, turn_idx, retries)):
+                            for k, v in cost.items():
+                                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                                    acc_cost[k] = round(acc_cost.get(k, 0) + v, 6) if k == "usd" else int(acc_cost.get(k, 0) + v)
+                            cost, state, checked, c["seen"] = {}, "running", False, time.time()
+                            continue
                     if ev.get("last"):
                         break
             if now - shown >= 15:
@@ -488,13 +519,21 @@ def run(o) -> None:
                 of.tell_host(f)
             if now - saved >= 2:
                 saved = now
-                was, cpu = cpu, tree(known)
-                used += sum(max(0, t - was.get(a, 0)) for a, t in cpu.items())  # not a sum of all: processes end
+                was, cpu = cpu, tree(known, tag=tag)
+                used += sum(max(0, t - was.get(a, 0)) for a, t in cpu.items())
                 if now - busy >= min(BUSY_S, limit / 2):
-                    if used >= (now - busy) * 0.05 and state != "reported":  # a server that stays is not the work of the child
+                    if used >= (now - busy) * 0.05 and state != "reported":
                         c["seen"] = now
                     used, busy = 0.0, now
+                if not o.review and (b_res := proc.budget_state(f))[0] == "exceeded":
+                    state, report = "budget", b_res[1]
+                    say(report)
+                    break
                 save(path, c)
+            if live_mode and nudge_after and not nudged and state != "reported" and now - c["seen"] >= nudge_after and now - c["seen"] < limit:
+                nudged = True
+                say("sent silence nudge")
+                send_live("Nudge: workspace files are intact. Finish your task or report blockers.")
             if state == "reported" and now - c["seen"] >= min(LINGER_S, limit):
                 break
             if now - c["seen"] >= limit:
@@ -507,32 +546,35 @@ def run(o) -> None:
     except KeyboardInterrupt:
         state = "stopped"
     except BaseException:
-        o.review = True  # an error of `of`: no check after it
+        o.review = True
         raise
     finally:
         hold[0] = True
         if p is not None:
-            if p.poll() is None:  # this launcher started it, so its number is its own
+            if p.stdin and not p.stdin.closed:
+                with contextlib.suppress(OSError):
+                    p.stdin.close()
+            if p.poll() is None:
                 known[p.pid] = of.born(p.pid)
-            elif p.pid not in known and not of.alive(p.pid):  # exited, but its group can still hold children
+            elif p.pid not in known and not of.alive(p.pid):
                 known[p.pid] = c["born"]
-            tree(known)
-            if state in ("reported", "failed"):  # let the harness flush, then end what stays
+            tree(known, tag=tag)
+            if state in ("reported", "failed"):
                 try:
                     p.wait(timeout=GRACE_S)
                 except subprocess.TimeoutExpired:
                     pass
-            ended = p.poll()  # None: the child did not end by itself
+            ended = p.poll()
             if silent:
                 how = f"signal {signal.Signals(-ended).name}" if ended and ended < 0 else f"exit {ended}"
                 report = f"The harness ended with no final message ({how}). Last output:\n{report}"
-            end(known, signal.SIGTERM)
+            end(known, signal.SIGTERM, tag=tag)
             try:
                 p.wait(timeout=h.close_s)
             except subprocess.TimeoutExpired:
                 pass
-            end(known, getattr(signal, "SIGKILL", signal.SIGTERM))
-            if p.poll() is None:  # no ps
+            end(known, getattr(signal, "SIGKILL", signal.SIGTERM), tag=tag)
+            if p.poll() is None:
                 p.kill()
             p.wait()
             if os.name == "posix" and not of.alive(p.pid):
@@ -556,44 +598,45 @@ def run(o) -> None:
                     if real_rel not in outside:
                         outside.add(real_rel)
                         say(f"WROTE OUTSIDE ITS FILES: {real_rel}")
-        final = dict(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], report=report[:6000], **cost)
+        total_cost = {k: (round((acc_cost.get(k) or 0) + (cost.get(k) or 0), 6) if k == "usd" else int((acc_cost.get(k) or 0) + (cost.get(k) or 0)))
+                      for k in acc_cost.keys() | cost.keys() if isinstance(acc_cost.get(k) if k in acc_cost else cost.get(k), (int, float)) and not isinstance(acc_cost.get(k) if k in acc_cost else cost.get(k), bool)}
+        final = dict(state=state, t1=time.time(), last=(report.strip().splitlines() or ["no report"])[0][:200], report=report[:6000], **total_cost)
         if outside:
             final["outside"] = sorted(outside)
-        check = state != "stopped" and not o.review
-        # During the check the child still has its lines and its files, and `of stop` can end it.
-        c.update({"last": f"check: {o.check}"[:200], "seen": time.time()} if check else final)
+        do_check = state not in ("stopped", "amended", "budget") and not o.review and not checked
+        c.update({"last": f"check: {o.check}"[:200], "seen": time.time()} if do_check else final)
         save(path, c)
-    if state == "stopped":
-        say("stopped")
-        raise SystemExit(130)
-    if o.review:  # `of loop` reads the cases; the word of a reviewer is no proof
+    if state in ("stopped", "amended", "budget"):
+        say(state)
+        return 130 if state == "stopped" else 1
+    if o.review:
         say(f"{state.upper()}" + (f": {c['last']}" if state != "reported" else ""))
-        raise SystemExit(0 if state == "reported" else 1)
+        return 0 if state == "reported" else 1
 
-    def started(pid: int) -> None:  # if this launcher dies, `of stop` finds the check
+    def started(pid: int) -> None:
         c.update(pid=pid, born=of.born(pid))
         c["known"] = {pid: c["born"]}
         save(path, c)
 
-    try:
-        release()
-        loans = of.borrowed(o.check, f)
-        ok, out = of.shell(o.check, f.root, started)
-        if ok and (why := of.lent(loans)):
-            ok, out = False, f"{out}\n{why}"
-        hold[0] = True
-    except KeyboardInterrupt:
-        c.update(final, state="stopped")
-        save(path, c)
-        say("stopped during its check")
-        raise SystemExit(130)
+    if not checked:
+        try:
+            release()
+            ok, out = _run_check(f, o, started)
+            hold[0] = True
+        except KeyboardInterrupt:
+            c.update(final, state="stopped")
+            save(path, c)
+            say("stopped during its check")
+            return 130
+    final["check_ok"] = ok
     if not ok and out.strip():
         final["check_out"] = out[-600:]
     late = []
-    if state == "reported" or not ok:  # a check that passes before the work proves nothing
-        late = f.record(before, ids, cmd=o.check, ok=ok, **of.made(loans), by=o.name, files=o.files, harness=name, child=state, s=round(final["t1"] - t0, 1), **cost)
+    if state == "reported" or not ok:
+        late = f.record(before, ids, cmd=o.check, ok=ok, by=o.name, files=o.files, harness=name, child=state, s=round(final["t1"] - t0, 1), **total_cost)
     c.update(final)
     save(path, c)
+    board.record_child_notes(f, o.name, o.files, report, ok, out)
     for s, handler in old.items():
         signal.signal(s, handler)
     of.tell_host(f)
@@ -611,19 +654,18 @@ def run(o) -> None:
         print(f"The check passes, but {o.name} did not finish, so {of.spans(ids)} has no proof. Read its files, then: of prove {of.spans(ids)} {shlex.quote(o.check)}")
     if late:
         raise of.Stop(f"{of.spans(late)} changed while {o.name} worked, so it has no proof. Read it again", 1)
-    raise SystemExit(0 if ok and state == "reported" else 1)
+    return 0 if ok and state == "reported" else 1
 
 
 def touched(root: Path, files: list[str], since: float) -> bool:
     for x in (root / y for y in files):
-        for p in (x, *(Path(d) / n for d, _, names in os.walk(x) for n in ("", *names))):  # a removed file changes only its directory
+        for p in (x, *(Path(d) / n for d, _, names in os.walk(x) for n in ("", *names))):
             if p.exists() and p.stat().st_mtime >= since - 1:
                 return True
     return False
 
 
 def scratch(path: str, top: str, own: tuple) -> bool:
-    """A temporary file, or one of the work files of the harness. Its settings are not one of them."""
     here = lambda d: Path(path).is_relative_to(os.path.realpath(d)) and not Path(top).is_relative_to(os.path.realpath(d))  # noqa: E731
     return any(here(d) for d in (tempfile.gettempdir(), "/tmp", *(Path.home() / x for x in own)))
 
@@ -638,7 +680,7 @@ def stop(o) -> None:
     if c["state"] == "running":
         os.kill(c["launcher"], signal.SIGTERM)
         for _ in range(STOP_S * 10):
-            if (new := now())["t0"] != t0:  # the child ended, and another one took its name
+            if (new := now())["t0"] != t0:
                 break
             c = new
             if c["state"] != "running" or not of.same(c["launcher"], c.get("launcher_born", "")):
@@ -648,16 +690,17 @@ def stop(o) -> None:
             raise of.Stop(f"{o.name} did not end in {STOP_S} s", 1)
         if c["state"] not in ("running", "stopped"):
             return print(f"{o.name} ended before the stop: {c['state']}. `of resume` prints its result")
-    known = family(c)
-    end(known, signal.SIGTERM)
+    known, tag, sid = family(c), c.get("tag", ""), int(c.get("sid") or 0)
+    end(known, signal.SIGTERM, tag=tag, sid=sid)
     for _ in range(30):
-        if not tree(known):
+        if not tree(known, tag=tag, sid=sid):
             break
         time.sleep(0.1)
-    end(known, getattr(signal, "SIGKILL", signal.SIGTERM))
+    end(known, getattr(signal, "SIGKILL", signal.SIGTERM), tag=tag, sid=sid)
     with f.lock():
         if now()["t0"] == t0:
             save(path, {**c, "state": "stopped", "t1": time.time()})
+    board.release_claims(f, o.name)
     of.table(f)
     print(f"stopped {o.name}")
 
@@ -697,7 +740,11 @@ def register(verb) -> None:
     a.add_argument("--with", dest="harness", metavar="HARNESS", help=f"{', '.join(HARNESS)}; default: this one, with its model")
     a.add_argument("--model")
     a.add_argument("--effort")
-    a.add_argument("--review", action="store_true", help=argparse.SUPPRESS)  # only for `of loop`
+    a.add_argument("--retries", type=int, default=0, metavar="N", help="retry failed checks inside the same session")
+    a.add_argument("--nudge-after", type=int, default=0, metavar="S", help="send one nudge after S silent seconds")
+    a.add_argument("--allow-protected", action="store_true", help="allow writing files matching --protect globs")
+    a.add_argument("--angle", default="", help=argparse.SUPPRESS)
+    a.add_argument("--review", action="store_true", help=argparse.SUPPRESS)
     a.add_argument("--quiet-limit", type=int, default=QUIET_LIMIT_S, metavar="S", help="stop a child with no output for S seconds; 0: never")
     a = verb("stop", stop, "stop one child")
     a.add_argument("name")
