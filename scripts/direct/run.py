@@ -17,6 +17,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -324,6 +325,8 @@ def run(o) -> None:
         raise of.Stop(f"this harness is not known. Ask the user which one the children can use, because it is a different account: --with {'|'.join(HARNESS)}")
     if name not in HARNESS:
         raise of.Stop(f"no headless harness {name!r}; use --with {'|'.join(HARNESS)}")
+    if name == "fx" and sys.platform == "win32":
+        raise of.Stop("fx has no native Windows build")
     h = HARNESS[name]
     model, effort = team.current(name) if name == detect() else ("", "")
     if not o.model:  # an effort belongs to its model
@@ -670,7 +673,7 @@ RULES = """rules of a swarm:
 - A child sees the complete request, its lines, and its files. It has none of your context, so put a decision that it needs in the task.
 - --files must not overlap; `of` refuses a second writer. Give each child its requirements: of run living L1.4-L1.19 ...
   Many children can also have the same line: then write in the task which part is for each one.
-- Only Claude and OpenCode stop a write outside --files. For codex, grok and agy, `of` prints WROTE OUTSIDE ITS FILES after an edit tool did it.
+- Only Claude and OpenCode stop a write outside --files. For codex, grok, agy and fx, `of` prints WROTE OUTSIDE ITS FILES after an edit tool did it.
   It does not see a write from a shell command.
 - Look one time, 10 seconds after the start, that no child was refused. Then do not poll.
 - Each child ends with its report, and `of` runs the check and records the proof. The word of a child is no proof.

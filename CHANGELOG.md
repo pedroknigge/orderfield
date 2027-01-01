@@ -2,6 +2,18 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.9
+
+fx is a child harness in advisory mode. Stable fx has no pre-write hooks.
+
+- **fx children:** `of run --with fx` starts `fx ask --stream-events --auto`. It passes `--model` and `--effort` when they are set. It sends the prompt on stdin. It never uses `--full-access`. The stream reader records tool starts, denials, and `final_output`.
+- **Advisory writes:** fx cannot limit a child to `--files`. After an edit tool writes outside that list, `of` prints `WROTE OUTSIDE ITS FILES`. This is not hard enforcement.
+- **Install:** the installer writes `~/.agents/skills/orderfield`. It does not write `~/.fx/skills/orderfield`, because two skills with the same name make fx load neither. fx reads the generic copy.
+- **Detect:** `AI_AGENT=fx` selects fx. The installer treats `fx` on PATH, or a `.fx` directory, as present.
+- **Windows:** a native Windows child for fx stops with `fx has no native Windows build`.
+- **Minimum:** fx 0.0.21. Orderfield supports a harness CLI for 30 days.
+- **Proof:** `tests/test_direct_harness.py`, `tests/test_direct_run.py`, `tests/test_direct_team.py`, `tests/test_packaging.py`, `tests/test_windows.py`, `tests/test_site.py`.
+
 ## 2.0.8
 
 `of close` lists repaired loop defects, and the repository documents how to measure prompt, skill, and rule changes.

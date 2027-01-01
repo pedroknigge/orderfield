@@ -334,13 +334,39 @@ class Agy(Harness):
         return {"step": what, "wrote": wrote(x.get("tool_name", ""), info.get("parameters"))} if x.get("state") == "ACTIVE" else {}
 
 
-HARNESS: dict[str, Harness] = {"claude": Claude(), "codex": Codex(), "grok": Grok(), "agy": Agy(), "opencode": OpenCode()}
+class Fx(Harness):
+    """Advisory: `fx ask` has no per-run file allowlist."""
+    binary, min_version = "fx", "0.0.21"
+
+    def argv(self, exe, o, root, text):
+        return [exe, "ask", "--stream-events", "--auto", *(["--model", o.model] if o.model else []),
+                *(["--effort", o.effort] if o.effort else [])]
+
+    def read(self, line):
+        j = load(line)
+        args = j.get("arguments") if isinstance(j.get("arguments"), dict) else {}
+        data = {**args, **({"path": j["target"]} if j.get("target") else {})}
+        if j.get("type") == "tool_start":
+            return {"step": step(j.get("name", "tool"), data), "wrote": wrote(j.get("name", ""), data)}
+        if j.get("type") == "tool_end" and j.get("status") == "denied":
+            return {"denied": step(j.get("name", "tool"), data)}
+        if j.get("type") != "result":
+            return {}
+        u = j.get("usage") if isinstance(j.get("usage"), dict) else {}
+        text = str(j.get("final_output") or j.get("output") or j.get("error") or "")
+        return {"report": text or "The run ended with no report.", "error": bool(j.get("exit_code")) or not text,
+                "last": True, "cost": {"tok_in": u.get("input_tokens"), "tok_out": u.get("output_tokens")}}
+
+
+HARNESS: dict[str, Harness] = {"claude": Claude(), "codex": Codex(), "grok": Grok(), "agy": Agy(), "opencode": OpenCode(), "fx": Fx()}
 
 
 def detect() -> str:
     """The harness that runs this command. Empty: not known, and another one uses a different account of the user."""
     if os.environ.get("OF_HARNESS"):
         return os.environ["OF_HARNESS"]
+    if os.environ.get("AI_AGENT") == "fx":
+        return "fx"
     for name, key in (("opencode", "OPENCODE"), ("grok", "GROK_AGENT"), ("agy", "ANTIGRAVITY_AGENT"),
                       ("codex", "CODEX_THREAD_ID"), ("claude", "CLAUDECODE")):
         if os.environ.get(key):

@@ -136,6 +136,7 @@ class Team(Base):
     def test_the_harness_is_the_one_that_runs_the_command(self):
         for name, key in (("grok", "GROK_AGENT"), ("agy", "ANTIGRAVITY_AGENT"), ("opencode", "OPENCODE"), ("claude", "CLAUDECODE")):
             self.assertIn(f"here      {name} ", self.call("team", OF_HARNESS="", **{key: "1"})[1])
+        self.assertIn("here      fx ", self.call("team", OF_HARNESS="", AI_AGENT="fx")[1])
 
     def test_team_all_mentions_cross_model_review_when_another_harness_exists(self):
         rc, out = self.call("team", "--all")

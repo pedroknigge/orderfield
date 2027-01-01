@@ -21,7 +21,7 @@ One term for one object, in documents and in the text that `of` prints.
 | reviewer | A child of `of loop` that tries to break the work |
 | case | A command of a reviewer that fails because of a defect |
 | pass | One round of reviewers |
-| harness | The agent CLI: Claude Code, Codex, Grok, agy, OpenCode |
+| harness | The agent CLI: Claude Code, Codex, Grok, agy, OpenCode, fx |
 | trail | The copies of the records of earlier sessions |
 | version 1 | The kernel before 2.0, with `ORDER.json`, waves and packets |
 

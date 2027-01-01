@@ -3,12 +3,12 @@
 Your request stays on disk, word for word. Each part of it needs a proof before the work can close.
 
 <p align="center">
-  <strong>v2.0.8</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
+  <strong>v2.0.9</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
 </p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/install-one%20line-111827?style=for-the-badge" alt="Install with one line" /></a>
-  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.8-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
+  <a href="./SKILL.md"><img src="https://img.shields.io/badge/skill-2.0.9-0ea5e9?style=for-the-badge" alt="Skill version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=for-the-badge" alt="License" /></a>
 </p>
 
@@ -17,7 +17,7 @@ In your agent, write `/of` and your goal. The agent runs the commands, and asks 
 | Problem | What Orderfield does |
 |---|---|
 | The chat is compacted, or the session dies | `of resume` prints the request, each proof, the decisions, and what the earlier sessions found |
-| You change the agent or the model | The same files work in Claude Code, Codex, Grok, Antigravity (agy) and OpenCode |
+| You change the agent or the model | The same files work in Claude Code, Codex, Grok, Antigravity (agy), OpenCode and fx |
 | A short request hides 80 details | Each detail gets its own row, with its source and its evidence |
 | The agent says "done" and it is not | `of close` runs each proof again, and refuses while one row is open |
 | Two agents write the same file | The second one does not start; a PreToolUse hook also blocks leader edits to a child's files |
@@ -27,7 +27,7 @@ Do not use it for a change of one or two files, or for work that one session can
 
 ## Install
 
-Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode:
+Paste this in Claude Code, Codex, Grok, Antigravity, OpenCode, or fx:
 
 ```
 Install Orderfield globally.
@@ -68,7 +68,7 @@ The same lines and the same prompt are on the [site](https://pedroknigge.github.
 This path is optional. Download the installer and the sums of one release. Check the installer hash. Then run the installer.
 
 ```bash
-release_tag=v2.0.8
+release_tag=v2.0.9
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -

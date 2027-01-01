@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import signal
@@ -91,6 +92,49 @@ class Run(Base):
             self.fail("the child did not start")
         out = p.communicate(timeout=90)[0]
         return p.returncode, out
+
+    def test_fx_child_reads_stream_events_and_never_uses_full_access(self):
+        fake = self.bin / "fx"
+        fake.write_text(f"""#!{sys.executable}
+import json, sys
+if "--version" in sys.argv:
+    print("fx 0.0.21"); raise SystemExit(0)
+open("argv.txt", "w").write(" ".join(sys.argv[1:]))
+text = sys.stdin.read()
+open("prompt.txt", "w").write(text)
+say = lambda **k: print(json.dumps(k), flush=True)
+say(type="tool_start", name="write_file", target="a.py", arguments={{"path": "a.py"}})
+open("a.py", "w").write("x = 1")
+say(type="tool_end", name="write_file", status="completed")
+say(type="result", final_output="fx done", exit_code=0, usage={{"input_tokens": 3, "output_tokens": 1}})
+""")
+        fake.chmod(0o755)
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith("ORCA")}, PATH=f"{self.bin}:/usr/bin:/bin", OF_HARNESS="fx")
+        r = subprocess.run([sys.executable, OF, "run", "a", "L2", "do it", "--files", "a.py", "--check", TRUE, "--with", "fx", "--model", "m", "--effort", "low"],
+                           cwd=self.d, env=env, capture_output=True, text=True, timeout=90)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        argv = (self.d / "argv.txt").read_text()
+        self.assertIn("ask --stream-events --auto", argv)
+        self.assertIn("--model m", argv)
+        self.assertIn("--effort low", argv)
+        self.assertNotIn("full-access", argv)
+        self.assertIn("do it", (self.d / "prompt.txt").read_text())
+
+    def test_fx_on_native_windows_stops_with_a_clear_message(self):
+        import io
+        from unittest.mock import patch
+        import direct.run as runmod
+        err = io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.d)
+        try:
+            with patch.object(runmod.sys, "platform", "win32"), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                runmod.run(type("O", (), {"files": ["a.py"], "check": TRUE, "harness": "fx", "lines": "L2",
+                                          "name": "a", "task": "do it", "model": "", "effort": "", "review": False,
+                                          "quiet_limit": 0})())
+        finally:
+            os.chdir(here)
+        self.assertIn("fx has no native Windows build", err.getvalue())
 
     def test_ends_at_the_report_and_proves_the_lines(self):
         t = time.time()

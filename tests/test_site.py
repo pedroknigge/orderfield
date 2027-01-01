@@ -74,7 +74,7 @@ class Site(unittest.TestCase):
             "powershell -NoProfile -ExecutionPolicy Bypass -Command "
             "\"irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex\""
         )
-        prompt = "Paste this in Claude Code, Codex, Grok, Antigravity, or OpenCode"
+        prompt = "Paste this in Claude Code, Codex, Grok, Antigravity, OpenCode, or fx"
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         publish = (ROOT / "PUBLISH.md").read_text(encoding="utf-8")
         for name, text in (
@@ -97,6 +97,7 @@ class Site(unittest.TestCase):
         self.assertLess(start.find("Install by hand"), start.find("install-more"))
         readme_install = readme.split("## Install", 1)[1].split("## Commands", 1)[0]
         self.assertLess(readme_install.find("Paste this in Claude Code"), readme_install.find("Install by hand"))
+        self.assertIn("fx", prompt)
         self.assertNotIn("SHA-256 pin", readme)
 
     def test_install_button_switches_platforms_and_agent_prompt(self) -> None:

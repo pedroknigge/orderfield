@@ -48,12 +48,14 @@ class Install(unittest.TestCase):
         self.assertEqual(out.stdout.strip(), VERSION, out.stderr)
 
     def test_each_agent_that_is_here_gets_it(self):
-        for d in (".claude", ".codex", ".grok", ".opencode", ".cursor", ".gemini"):
+        for d in (".claude", ".codex", ".grok", ".opencode", ".cursor", ".gemini", ".fx"):
             (self.home / d).mkdir()
         self.sh("--global")
         for d in (".claude/skills", ".codex/skills", ".grok/skills", ".opencode/skills", ".cursor/skills", ".gemini/skills"):
             self.assertTrue((self.home / d / "orderfield/scripts/of.py").is_file(), d)
             self.assertTrue((self.home / d / "of/SKILL.md").is_file(), d)
+        self.assertTrue((self.home / ".agents/skills/orderfield/scripts/of.py").is_file())
+        self.assertFalse((self.home / ".fx/skills/orderfield").exists())
         self.assertFalse((self.home / ".qwen").exists())
         self.assertIn("/of", (self.home / ".codex/AGENTS.md").read_text())
 

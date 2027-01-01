@@ -144,6 +144,7 @@ class InstallPy(unittest.TestCase):
             self.assertIn("user PATH", r.stdout)
         kernel = home / ".agents/skills/orderfield/scripts/of.py"
         self.assertTrue(kernel.is_file())
+        self.assertFalse((home / ".fx/skills/orderfield").exists())
         launcher = home / ".local/bin" / ("of.cmd" if os.name == "nt" else "of")
         self.assertTrue(launcher.exists())
         run = [str(launcher), "--version"] if os.name == "nt" else [str(launcher), "--version"]
@@ -316,6 +317,22 @@ class WindowsPowerShell(unittest.TestCase):
             env=merged, capture_output=True, text=True,
         )
         self.assertEqual(fresh.stdout.strip(), VERSION, fresh.stdout + fresh.stderr)
+
+
+@unittest.skipUnless(os.name == "nt", "native Windows has no fx build")
+class WindowsFx(unittest.TestCase):
+    def test_fx_child_stops_with_a_clear_message(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="of-win-fx-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OF_")}
+        start = subprocess.run([sys.executable, ROOT / "scripts/of.py", "start", "--no-loop"],
+                               cwd=tmp, env=env, input="build a\n", capture_output=True, text=True)
+        self.assertEqual(start.returncode, 0, start.stdout + start.stderr)
+        r = subprocess.run([sys.executable, ROOT / "scripts/of.py", "run", "a", "L1", "do it",
+                            "--files", "a.py", "--check", TRUE, "--with", "fx"],
+                           cwd=tmp, env=env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("fx has no native Windows build", r.stdout + r.stderr)
 
 
 if __name__ == "__main__":
