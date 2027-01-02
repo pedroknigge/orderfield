@@ -1,24 +1,38 @@
 #!/usr/bin/env bash
 # Install orderfield into Agent Skills directories.
-# Always lands in .agents/skills (generic). Also copies into known harnesses.
+# Always lands in .agents/skills. Claude Code gets one adapter symlink.
 set -euo pipefail
 
 NAME="orderfield"
 REPO_URL="${ORDERFIELD_REPO:-https://github.com/pedroknigge/orderfield.git}"
 # INSTALL-001: remote fetch pins this release; keep in lockstep with VERSION.
 DEFAULT_VERSION="2.0.10"
-KNOWN_HARNESSES=(claude codex cursor opencode orca grok qwen fx)
-# fx reads ~/.agents/skills. A second copy in ~/.fx/skills makes $orderfield load neither.
-# agy is not a KNOWN_HARNESSES entry; dests are under .gemini/ (see agy_dests).
 BEGIN_MARKER="<!-- BEGIN orderfield skill -->"
 END_MARKER="<!-- END orderfield skill -->"
+LEGACY_ROOTS=(
+  .claude/skills .codex/skills .grok/skills .cursor/skills .fx/skills
+  .opencode/skills .config/opencode/skills .qwen/skills .orca/skills
+  .gemini/skills .gemini/config/skills .gemini/antigravity-cli/skills
+  .gemini/antigravity/skills .copilot/skills .config/devin/skills
+  .codeium/windsurf/skills .github/skills .windsurf/skills .devin/skills
+  .agent/skills
+)
 
 MODE="auto"
 UNINSTALL=0
 GENERIC_ONLY=0
 FROM_RELEASE=0
 LINK=0
+DOCTOR=0
+FIX=0
+JSON=0
 base=""
+ORIG_ARGS=("$@")
+
+if [[ "${1:-}" == "doctor" ]]; then
+  DOCTOR=1
+  shift
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -28,6 +42,8 @@ while [[ $# -gt 0 ]]; do
     --from-release) FROM_RELEASE=1; shift ;;
     --link) LINK=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --fix) FIX=1; shift ;;
+    --json) JSON=1; shift ;;
     --root)
       MODE="project"
       base="${2:?--root needs a path}"
@@ -36,14 +52,16 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       cat <<'EOF'
 Usage: install.sh [--global|--project|--generic] [--from-release] [--link] [--uninstall] [--root PATH]
+       install.sh doctor [--global|--project|--root PATH] [--json] [--fix]
 
   --global        install under $HOME (default when no path is given)
   --project       install under the current directory
   --generic       only the portable path: .agents/skills/orderfield
   --from-release  ignore a local checkout; fetch tag-pinned archive + SHA-256
-  --link          symlink harness copies to the generic copy (one source)
+  --link          accepted; the default install already keeps one real copy
   --root PATH     project-style install under PATH
   --uninstall     remove copies this script manages
+  doctor          list duplicate copies; --fix moves owned leftovers to trash
 
   After install, creates an `of` symlink to the installed skill copy of
   scripts/of.py (not the checkout used as the install source):
@@ -79,6 +97,18 @@ EOF
   esac
 done
 
+python_ok() {
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
+}
+
+delegate_python() {
+  local py="$1"
+  shift
+  "$py" "$@"
+  exit $?
+}
+
 if [[ -z "$base" ]]; then
   if [[ "$MODE" == "project" ]]; then
     base="."
@@ -90,9 +120,11 @@ fi
 
 if [[ -d "$base" ]]; then
   base="$(cd "$base" && pwd -P)"
-elif [[ "$UNINSTALL" -eq 1 ]]; then
-  echo "removed from 0 location(s)"
-  exit 0
+elif [[ "$UNINSTALL" -eq 1 || "$DOCTOR" -eq 1 ]]; then
+  if [[ "$UNINSTALL" -eq 1 ]]; then
+    echo "removed from 0 location(s)"
+    exit 0
+  fi
 else
   mkdir -p "$base"
   base="$(cd "$base" && pwd -P)"
@@ -251,17 +283,36 @@ fetch_pinned_source() {
 
 # Uninstall only deletes dests; no fetch required.
 # --from-release ignores a checkout next to this script (consent update).
-if [[ "$UNINSTALL" -eq 0 ]] && { [[ "$FROM_RELEASE" -eq 1 ]] || ! have_local; }; then
+if [[ "$DOCTOR" -eq 0 && "$UNINSTALL" -eq 0 ]] && { [[ "$FROM_RELEASE" -eq 1 ]] || ! have_local; }; then
   SRC="$(mktemp -d "${TMPDIR:-/tmp}/orderfield-install.XXXXXX")"
   cleanup_src="$SRC"
   fetch_pinned_source "$SRC"
   SRC="$(pinned_source_root "$SRC")"
 fi
 
+if python_ok; then
+  if [[ -f "${SRC}/install.py" && -f "${SRC}/scripts/skill_place.py" ]]; then
+    args=()
+    for a in "${ORIG_ARGS[@]}"; do
+      [[ "$a" == "--from-release" && "$FROM_RELEASE" -eq 1 && -n "$cleanup_src" ]] && continue
+      args+=("$a")
+    done
+    delegate_python python3 "${SRC}/install.py" "${args[@]}"
+  fi
+  if [[ "$DOCTOR" -eq 1 && -f "$HOME/.agents/skills/orderfield/install.py" ]]; then
+    delegate_python python3 "$HOME/.agents/skills/orderfield/install.py" "${ORIG_ARGS[@]}"
+  fi
+fi
+
+if [[ "$DOCTOR" -eq 1 ]]; then
+  echo "install.sh: doctor needs Python 3.11+" >&2
+  exit 2
+fi
+
 # Only what the skill needs to run, not the git tree.
 SKILL_SURFACE_FILES=(SKILL.md VERSION LICENSE SECURITY.md install.sh install.py install.ps1)
 SKILL_SURFACE_TREES=(of scripts/direct hooks .claude-plugin)
-SKILL_SURFACE_SCRIPTS=(scripts/of.py)
+SKILL_SURFACE_SCRIPTS=(scripts/of.py scripts/skill_place.py)
 
 copy_skill_surface() {
   local dest="$1" rel
@@ -304,10 +355,31 @@ alias_skill_md() {
   cat "$SRC/of/SKILL.md"
 }
 
+owned_skill() {
+  local dest="$1" name="$2" skill fm
+  skill="$dest/SKILL.md"
+  [[ -f "$skill" ]] || return 1
+  fm="$(awk 'BEGIN{p=0} /^---$/{p++; next} p==1{print} p==2{exit}' "$skill")"
+  printf '%s\n' "$fm" | grep -q "^name: ${name}$" || return 1
+  if [[ "$name" == "of" ]]; then
+    printf '%s\n' "$fm" | grep -q "alias-of: orderfield" || return 1
+  fi
+  return 0
+}
+
 write_alias_for() {
   local skill_dest="$1" alias_dest
   alias_dest="$(dirname "$skill_dest")/of"
-  rm -rf "$alias_dest"
+  if [[ -e "$alias_dest" || -L "$alias_dest" ]]; then
+    if [[ -L "$alias_dest" ]]; then
+      rm -f "$alias_dest"
+    elif ! owned_skill "$alias_dest" of; then
+      echo "left foreign $alias_dest"
+      return 0
+    else
+      rm -rf "$alias_dest"
+    fi
+  fi
   mkdir -p "$alias_dest"
   alias_skill_md > "$alias_dest/SKILL.md"
   echo "installed $alias_dest (alias /of)"
@@ -346,15 +418,23 @@ install_one() {
 }
 
 remove_one() {
-  local dest="$1" alias_dest hit=1
-  if [[ -d "$dest" || -L "$dest" ]]; then  # after --link the generic copy goes first, so the link points to nothing
+  local dest="$1" alias_dest hit=1 name
+  name="$(basename "$dest")"
+  if [[ -L "$dest" ]]; then
+    rm -f "$dest"
+    echo "removed $dest"
+    hit=0
+  elif [[ -d "$dest" ]] && owned_skill "$dest" "$name"; then
     rm -rf "$dest"
     echo "removed $dest"
     hit=0
   fi
-  if [[ "$hit" -eq 0 && "$(basename "$dest")" == "$NAME" ]]; then  # another `of` skill is not ours
+  if [[ "$hit" -eq 0 && "$name" == "$NAME" ]]; then
     alias_dest="$(dirname "$dest")/of"
-    if [[ -d "$alias_dest" || -L "$alias_dest" ]]; then
+    if [[ -L "$alias_dest" ]]; then
+      rm -f "$alias_dest"
+      echo "removed $alias_dest"
+    elif [[ -d "$alias_dest" ]] && owned_skill "$alias_dest" of; then
       rm -rf "$alias_dest"
       echo "removed $alias_dest"
     fi
@@ -613,12 +693,17 @@ EOF
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
   uninstall_generic
-  for h in "${KNOWN_HARNESSES[@]}"; do
-    if remove_one "$base/.$h/skills/$NAME"; then
+  for root in "${LEGACY_ROOTS[@]}"; do
+    if [[ "$root" == ".claude/skills" && -L "$base/.claude/skills" ]]; then
+      resolved="$(cd "$base/.claude/skills" && pwd -P)"
+      if [[ -d "$base/.agents/skills" && "$resolved" == "$(cd "$base/.agents/skills" && pwd -P)" ]]; then
+        continue
+      fi
+    fi
+    if remove_one "$base/$root/$NAME"; then
       removed=$((removed + 1))
     fi
   done
-  uninstall_agy_dests
   uninstall_of_path
   sync_hooks_json remove "$base/.codex/hooks.json" "" ""
   sync_hooks_json remove "$base/.cursor/hooks.json" "" ""
@@ -630,26 +715,81 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   exit 0
 fi
 
-# Generic first: unknown agents and Codex both read ~/.agents/skills.
+# Canonical copy first. Other harnesses read ~/.agents/skills.
 install_generic
+copied=1
 
-if [[ "$GENERIC_ONLY" -eq 0 ]]; then
-  for h in "${KNOWN_HARNESSES[@]}"; do
-    [[ "$h" == "fx" ]] && continue  # generic .agents/skills is the fx copy
-    if [[ "$MODE" == "project" ]]; then
-      if [[ -d "$base/.$h" ]]; then
-        install_one "$base/.$h/skills/$NAME"
-        copied=$((copied + 1))
+move_owned() {
+  local dest="$1" name="$2" stamp trash
+  if [[ -L "$dest" ]]; then
+    owned_link=0
+    target="$(readlink "$dest" || true)"
+    [[ "$target" == *".agents/skills/${name}" ]] && owned_link=1
+    [[ "$owned_link" -eq 1 ]] || return 0
+  elif [[ -d "$dest" ]]; then
+    owned_skill "$dest" "$name" || return 0
+  else
+    return 0
+  fi
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  trash="$base/.agents/.skill-trash/$stamp/${dest#"$base"/}"
+  mkdir -p "$(dirname "$trash")"
+  mv "$dest" "$trash"
+  echo "moved $dest -> $trash"
+}
+
+cleanup_legacy_bash() {
+  local name root dest
+  for name in "$NAME" of; do
+    for root in "${LEGACY_ROOTS[@]}"; do
+      dest="$base/$root/$name"
+      [[ -e "$dest" || -L "$dest" ]] || continue
+      if [[ "$root" == ".claude/skills" && -L "$dest" ]]; then
+        continue
       fi
-    else
-      if harness_present "$h"; then
-        install_one "$base/.$h/skills/$NAME"
-        copied=$((copied + 1))
+      move_owned "$dest" "$name"
+    done
+  done
+}
+
+claude_adapter_bash() {
+  local name dest target
+  [[ "$GENERIC_ONLY" -eq 1 ]] && return 0
+  if [[ -L "$base/.claude/skills" ]]; then
+    local resolved
+    resolved="$(cd "$base/.claude/skills" && pwd -P)"
+    if [[ "$resolved" == "$(cd "$base/.agents/skills" && pwd -P)" ]]; then
+      echo "skip Claude adapter: .claude/skills resolves to .agents/skills"
+      return 0
+    fi
+  fi
+  if [[ ! -d "$base/.claude" && ! -d "$base/.claude/skills" ]] && ! command -v claude >/dev/null 2>&1; then
+    return 0
+  fi
+  mkdir -p "$base/.claude/skills"
+  for name in "$NAME" of; do
+    dest="$base/.claude/skills/$name"
+    target="../../.agents/skills/$name"
+    if [[ -L "$dest" && "$(readlink "$dest")" == "$target" ]]; then
+      continue
+    fi
+    if [[ -e "$dest" || -L "$dest" ]]; then
+      if [[ -L "$dest" ]]; then
+        rm -f "$dest"
+      elif owned_skill "$dest" "$name"; then
+        move_owned "$dest" "$name"
+      else
+        echo "left foreign $dest"
+        continue
       fi
     fi
+    ln -s "$target" "$dest"
+    echo "adapter $dest -> $target"
   done
-  install_agy_dests
-fi
+}
+
+cleanup_legacy_bash
+claude_adapter_bash
 
 if [[ "$MODE" == "global" && -d "$base/.codex" ]]; then
   write_codex_pointer "$base/.codex/AGENTS.md"

@@ -14,7 +14,7 @@ Do not use it for a change of one or two files, or for work that one session can
 
 ## Install
 
-A person decides to install. The installer adds the skill for each supported agent in the home directory.
+A person decides to install. The installer writes one real copy in `~/.agents/skills`. Claude Code gets one adapter symlink.
 
 Paste this in Claude Code, Codex, Grok, Antigravity, OpenCode, or fx:
 
@@ -42,6 +42,8 @@ Install by hand on Windows PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
 of --version
 ```
+
+`install.sh doctor` lists leftover copies. `install.sh doctor --fix` moves owned leftovers to `~/.agents/.skill-trash/`.
 
 ## If you lead the work
 

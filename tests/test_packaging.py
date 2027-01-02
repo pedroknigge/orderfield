@@ -41,7 +41,7 @@ class Install(unittest.TestCase):
         got = self.files(self.skill)
         self.assertEqual({p.split("/")[0] for p in got}, {"SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1", "of", "scripts", "hooks", ".claude-plugin"})
         self.assertEqual({p for p in got if p.startswith("scripts/")},
-                         {"scripts/of.py", *(f"scripts/direct/{p.name}" for p in (ROOT / "scripts/direct").glob("*.py"))})
+                         {"scripts/of.py", "scripts/skill_place.py", *(f"scripts/direct/{p.name}" for p in (ROOT / "scripts/direct").glob("*.py"))})
         self.assertLess(sum((self.skill / p).stat().st_size for p in got), 400_000)
         self.assertEqual((self.home / ".agents/skills/of/SKILL.md").read_bytes(), (ROOT / "of/SKILL.md").read_bytes())
         out = subprocess.run([self.home / ".local/bin/of", "--version"], capture_output=True, text=True)
@@ -51,16 +51,19 @@ class Install(unittest.TestCase):
         for d in (".claude", ".codex", ".grok", ".opencode", ".cursor", ".gemini", ".fx"):
             (self.home / d).mkdir()
         self.sh("--global")
-        for d in (".claude/skills", ".codex/skills", ".grok/skills", ".opencode/skills", ".cursor/skills", ".gemini/skills"):
-            self.assertTrue((self.home / d / "orderfield/scripts/of.py").is_file(), d)
-            self.assertTrue((self.home / d / "of/SKILL.md").is_file(), d)
         self.assertTrue((self.home / ".agents/skills/orderfield/scripts/of.py").is_file())
-        self.assertFalse((self.home / ".fx/skills/orderfield").exists())
+        self.assertTrue((self.home / ".agents/skills/of/SKILL.md").is_file())
+        self.assertTrue((self.home / ".claude/skills/orderfield").is_symlink())
+        self.assertEqual((self.home / ".claude/skills/orderfield").resolve(), self.skill.resolve())
+        for d in (".codex/skills", ".grok/skills", ".opencode/skills", ".cursor/skills", ".gemini/skills", ".fx/skills"):
+            self.assertFalse((self.home / d / "orderfield").exists(), d)
+            self.assertFalse((self.home / d / "of").exists(), d)
         self.assertFalse((self.home / ".qwen").exists())
         self.assertIn("/of", (self.home / ".codex/AGENTS.md").read_text())
 
     def test_an_update_removes_the_files_of_version_1(self):
         (self.skill / "scripts/of").mkdir(parents=True)
+        (self.skill / "SKILL.md").write_text("---\nname: orderfield\ndescription: \"old\"\n---\n")
         (self.skill / "scripts/of/cli.py").write_text("old")
         (self.skill / "CHILD.md").write_text("old")
         self.sh("--global")
@@ -72,7 +75,7 @@ class Install(unittest.TestCase):
         (self.home / ".codex/AGENTS.md").write_text("my own rules\n")
         for flags in ((), ("--link",)):
             self.sh("--global", *flags)
-            self.assertEqual((self.home / ".claude/skills/orderfield").is_symlink(), bool(flags))
+            self.assertTrue((self.home / ".claude/skills/orderfield").is_symlink())
             self.sh("--global", "--uninstall")
             left = [str(p) for p in self.home.rglob("*") if (p.is_file() or p.is_symlink()) and p.name != "AGENTS.md"]
             self.assertEqual(left, [])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -15,14 +16,15 @@ import urllib.request
 from pathlib import Path
 
 NAME = "orderfield"
+ALIAS = "of"
 DEFAULT_VERSION = "2.0.10"
 REPO = os.environ.get("ORDERFIELD_REPO", "https://github.com/pedroknigge/orderfield.git")
-HARNESSES = ("claude", "codex", "cursor", "opencode", "orca", "grok", "qwen", "fx")
 SURFACE_FILES = ("SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1")
 SURFACE_TREES = ("of", "scripts/direct", "hooks", ".claude-plugin")
-SURFACE_SCRIPTS = ("scripts/of.py",)
+SURFACE_SCRIPTS = ("scripts/of.py", "scripts/skill_place.py")
 BEGIN, END = "<!-- BEGIN orderfield skill -->", "<!-- END orderfield skill -->"
 HOOK_MARK = "/orderfield/hooks/run.sh"
+ALIAS_OF = "orderfield"
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -131,55 +133,39 @@ def alias_text(src: Path) -> str:
     return (src / "of" / "SKILL.md").read_text(encoding="utf-8")
 
 
-def install_one(src: Path, dest: Path, link: bool, generic: Path) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists() or dest.is_symlink():
-        if dest.is_dir() and not dest.is_symlink():
-            shutil.rmtree(dest)
-        else:
-            dest.unlink()
-    if link and dest.parent.resolve() != generic.parent.resolve():
-        dest.symlink_to(generic, target_is_directory=True)
-        print(f"linked {dest} -> {generic}")
-    else:
-        dest.mkdir(parents=True)
-        copy_surface(src, dest)
-        print(f"installed {dest}")
-    if dest.name == NAME:
-        alias = dest.parent / "of"
-        if alias.exists() or alias.is_symlink():
-            if alias.is_dir() and not alias.is_symlink():
-                shutil.rmtree(alias)
-            else:
-                alias.unlink()
-        alias.mkdir(parents=True)
-        (alias / "SKILL.md").write_text(alias_text(src), encoding="utf-8")
-        print(f"installed {alias} (alias /of)")
+def load_place(root: Path):
+    path = root / "scripts" / "skill_place.py"
+    if not path.is_file():
+        die(f"missing {path}")
+    spec = importlib.util.spec_from_file_location("skill_place", path)
+    if spec is None or spec.loader is None:
+        die(f"cannot load {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def remove_one(dest: Path) -> bool:
-    hit = dest.exists() or dest.is_symlink()
-    if hit:
-        if dest.is_dir() and not dest.is_symlink():
-            shutil.rmtree(dest)
-        else:
-            dest.unlink()
-        print(f"removed {dest}")
-        if dest.name == NAME:
-            alias = dest.parent / "of"
-            if alias.exists() or alias.is_symlink():
-                if alias.is_dir() and not alias.is_symlink():
-                    shutil.rmtree(alias)
-                else:
-                    alias.unlink()
-                print(f"removed {alias}")
-    return hit
+def find_place_root(here: Path) -> Path | None:
+    for root in (here, Path.home() / ".agents/skills/orderfield"):
+        if (root / "scripts/skill_place.py").is_file():
+            return root
+    return None
 
 
-def harness_present(base: Path, name: str) -> bool:
-    if (base / f".{name}").is_dir():
-        return True
-    return shutil.which(name) is not None or (name == "cursor" and any(shutil.which(x) for x in ("agent", "cursor-agent")))
+def owned_skill(place, path: Path, name: str) -> bool:
+    if name == ALIAS:
+        return place.default_owned(path, name, ALIAS_OF)
+    return place.default_owned(path, name)
+
+
+def make_placer(place, base: Path, scope: str):
+    return place.Place(
+        base,
+        scope,
+        [NAME, ALIAS],
+        owned=lambda path, name: owned_skill(place, path, name),
+        alias_rules={ALIAS: ALIAS_OF},
+    )
 
 
 def _norm_path(entry: str) -> str:
@@ -232,6 +218,46 @@ def of_launcher(bindir: Path, kernel: Path) -> None:
         print(f"of: {link} -> {kernel}")
 
 
+def launcher_file(bindir: Path) -> Path:
+    return bindir / ("of.cmd" if os.name == "nt" else "of")
+
+
+def launcher_points_at(path: Path) -> str:
+    if not path.exists() and not path.is_symlink():
+        return ""
+    if path.is_symlink():
+        try:
+            return str(path.readlink())
+        except OSError:
+            return ""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for token in text.replace('"', " ").split():
+        if token.endswith("of.py") or token.endswith("of.py\r"):
+            return token.strip()
+    return text.strip()
+
+
+def launcher_findings(bindir: Path, kernel: Path) -> list[dict[str, str]]:
+    path = launcher_file(bindir)
+    if not path.exists() and not path.is_symlink():
+        return []
+    pointed = launcher_points_at(path).replace("\\", "/")
+    want = str(kernel).replace("\\", "/")
+    if pointed and Path(pointed).exists() and Path(pointed).resolve() == kernel.resolve():
+        return []
+    if want in pointed.replace("\\", "/") and kernel.is_file():
+        return []
+    return [{
+        "kind": "launcher",
+        "name": NAME,
+        "path": str(path),
+        "detail": f"launcher points at {pointed or 'nothing'}, not {kernel}",
+    }]
+
+
 def strip_block(path: Path) -> None:
     if not path.is_file():
         return
@@ -264,6 +290,49 @@ def write_codex_pointer(path: Path) -> None:
     print(f"pointer {path}")
 
 
+def hook_commands(entry: object) -> list[str]:
+    found: list[str] = []
+    if isinstance(entry, dict):
+        cmd = entry.get("command")
+        if isinstance(cmd, str):
+            found.append(cmd)
+        nested = entry.get("hooks")
+        if isinstance(nested, list):
+            for item in nested:
+                found.extend(hook_commands(item))
+    return found
+
+
+def ours_hook(entry: object) -> bool:
+    return any(HOOK_MARK.replace("/", os.sep) in cmd.replace("/", os.sep) for cmd in hook_commands(entry))
+
+
+def hook_findings(target: Path, canonical_run: str) -> list[dict[str, str]]:
+    if not target.is_file():
+        return []
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(hooks, dict):
+        return []
+    rows: list[dict[str, str]] = []
+    want = canonical_run.replace("\\", "/")
+    for ev, entries in hooks.items():
+        if not isinstance(entries, list):
+            continue
+        ours = [e for e in entries if ours_hook(e)]
+        if len(ours) > 1:
+            rows.append({"kind": "hooks", "name": NAME, "path": str(target), "detail": f"repeat {ev}"})
+        for entry in ours:
+            for cmd in hook_commands(entry):
+                got = cmd.replace("\\", "/")
+                if HOOK_MARK in got and want not in got and "${HOME}/.agents/skills/orderfield/hooks/run.sh" not in got:
+                    rows.append({"kind": "hooks", "name": NAME, "path": str(target), "detail": f"legacy path in {ev}"})
+    return rows
+
+
 def sync_hooks(mode: str, target: Path, template: Path | None, run_sh: str) -> None:
     data: dict = {}
     old = None
@@ -279,17 +348,14 @@ def sync_hooks(mode: str, target: Path, template: Path | None, run_sh: str) -> N
     elif mode == "remove":
         return
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
-
-    def ours(entry: object) -> bool:
-        if not isinstance(entry, dict):
-            return False
-        cmd = entry.get("command")
-        if isinstance(cmd, str) and HOOK_MARK.replace("/", os.sep) in cmd.replace("/", os.sep):
-            return True
-        nested = entry.get("hooks")
-        return isinstance(nested, list) and bool(nested) and all(ours(x) for x in nested)
-
-    cleaned = {ev: [e for e in entries if not ours(e)] if isinstance(entries, list) else entries for ev, entries in hooks.items()}
+    cleaned = {}
+    for ev, entries in hooks.items():
+        if isinstance(entries, list):
+            kept = [e for e in entries if not ours_hook(e)]
+            if kept:
+                cleaned[ev] = kept
+        else:
+            cleaned[ev] = entries
     if mode == "remove":
         data["hooks"] = cleaned
         if old == data:
@@ -302,7 +368,8 @@ def sync_hooks(mode: str, target: Path, template: Path | None, run_sh: str) -> N
         print(f"stripped hooks from {target}")
         return
     if template and template.is_file():
-        tmpl = json.loads(template.read_text(encoding="utf-8").replace("${HOME}/.agents/skills/orderfield/hooks/run.sh", run_sh))
+        escaped = json.dumps(run_sh)[1:-1]
+        tmpl = json.loads(template.read_text(encoding="utf-8").replace("${HOME}/.agents/skills/orderfield/hooks/run.sh", escaped))
         if "version" in tmpl and "version" not in data:
             data["version"] = tmpl["version"]
         for ev, entries in tmpl.get("hooks", {}).items():
@@ -317,15 +384,76 @@ def sync_hooks(mode: str, target: Path, template: Path | None, run_sh: str) -> N
     print(f"hooks {target}")
 
 
-def agy_dests(base: Path) -> list[Path]:
-    return [
-        base / ".gemini/antigravity-cli/skills" / NAME,
-        base / ".gemini/skills" / NAME,
-        base / ".gemini/config/skills" / NAME,
-    ]
+def scope_base(args: argparse.Namespace) -> tuple[str, Path]:
+    mode = "project" if args.project or args.root else "global"
+    base = Path(args.root or ("." if mode == "project" else Path.home())).expanduser().resolve()
+    return mode, base
+
+
+def bindir_for(mode: str, base: Path) -> Path:
+    return (base / ".local/bin") if mode != "global" else (Path.home() / ".local/bin")
+
+
+def doctor_main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="install.py doctor", description="List duplicate skill copies")
+    p.add_argument("--global", dest="global_", action="store_true")
+    p.add_argument("--project", action="store_true")
+    p.add_argument("--root")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--fix", action="store_true")
+    try:
+        args = p.parse_args(argv)
+    except SystemExit as exc:
+        return 2 if exc.code else 0
+    if sys.version_info < (3, 11):
+        die(f"Orderfield needs Python 3.11+ (found {sys.version_info.major}.{sys.version_info.minor})", 2)
+    here = Path(__file__).resolve().parent
+    root = find_place_root(here)
+    if root is None:
+        die("doctor needs scripts/skill_place.py", 2)
+    place = load_place(root)
+    mode, base = scope_base(args)
+    placer = make_placer(place, base, mode)
+    bindir = bindir_for(mode, base)
+    kernel = base / ".agents/skills" / NAME / "scripts/of.py"
+    hook = str(base / ".agents/skills" / NAME / "hooks/run.sh")
+
+    def extra() -> list[dict[str, str]]:
+        rows = launcher_findings(bindir, kernel)
+        rows.extend(hook_findings(base / ".codex/hooks.json", hook))
+        rows.extend(hook_findings(base / ".cursor/hooks.json", hook))
+        return rows
+
+    if args.fix:
+        placer.cleanup_legacy()
+        placer.ensure_adapters(generic=False)
+        if launcher_findings(bindir, kernel) and kernel.is_file():
+            of_launcher(bindir, kernel)
+        src_hooks = root / "hooks"
+        if (base / ".codex/hooks.json").is_file() or (base / ".codex").is_dir():
+            if hook_findings(base / ".codex/hooks.json", hook):
+                sync_hooks("install", base / ".codex/hooks.json", src_hooks / "codex-hooks.json", hook)
+        if (base / ".cursor/hooks.json").is_file() or (base / ".cursor").is_dir():
+            if hook_findings(base / ".cursor/hooks.json", hook):
+                sync_hooks("install", base / ".cursor/hooks.json", src_hooks / "cursor-hooks.json", hook)
+    rows = placer.findings() + extra()
+    findings = [r for r in rows if r["kind"] in place.FINDING_KINDS]
+    if args.json:
+        print(json.dumps({"contract": place.CONTRACT, "findings": rows, "moved": placer.moved}, indent=2))
+    else:
+        if not rows:
+            print("doctor: clean")
+        for row in rows:
+            print(f"{row['kind']}: {row['name']} {row['path']} ({row['detail']})")
+        if args.fix:
+            print(f"moved {len(placer.moved)} path(s)")
+    return 1 if findings else 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "doctor":
+        return doctor_main(argv[1:])
     p = argparse.ArgumentParser(description="Install Orderfield")
     p.add_argument("--global", dest="global_", action="store_true")
     p.add_argument("--project", action="store_true")
@@ -337,8 +465,9 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if sys.version_info < (3, 11):
         die(f"Orderfield needs Python 3.11+ (found {sys.version_info.major}.{sys.version_info.minor})")
-    mode = "project" if args.project or args.root else "global"
-    base = Path(args.root or ("." if mode == "project" else Path.home())).expanduser().resolve()
+    if args.link:
+        print("install.py: --link is a no-op; the default install keeps one real copy")
+    mode, base = scope_base(args)
     if not base.exists():
         if args.uninstall:
             print("removed from 0 location(s)")
@@ -352,14 +481,15 @@ def main(argv: list[str] | None = None) -> int:
         cleanup = Path(tempfile.mkdtemp(prefix="orderfield-install."))
         src = fetch_pinned(cleanup)
     try:
+        place_root = src if (src / "scripts/skill_place.py").is_file() else find_place_root(here)
+        if place_root is None:
+            die("missing scripts/skill_place.py")
+        place = load_place(place_root)
+        placer = make_placer(place, base, mode)
         generic = base / ".agents/skills" / NAME
-        bindir = (base / ".local/bin") if mode != "global" else (Path.home() / ".local/bin")
+        bindir = bindir_for(mode, base)
         if args.uninstall:
-            n = int(remove_one(generic))
-            for h in HARNESSES:
-                n += int(remove_one(base / f".{h}/skills" / NAME))
-            for dest in agy_dests(base):
-                n += int(remove_one(dest))
+            n = placer.uninstall()
             for name in ("of", "of.cmd"):
                 link = bindir / name
                 if link.exists() or link.is_symlink():
@@ -375,26 +505,21 @@ def main(argv: list[str] | None = None) -> int:
             cleanup = Path(tempfile.mkdtemp(prefix="orderfield-install."))
             copy_surface(src, cleanup)
             src = cleanup
-        copied = 0
-        install_one(src, generic, False, generic)
-        copied += 1
-        if not args.generic:
-            for h in HARNESSES:
-                if h == "fx":
-                    continue  # fx reads .agents/skills; a second copy makes $orderfield load neither
-                if (mode == "project" and (base / f".{h}").is_dir()) or (mode == "global" and harness_present(base, h)):
-                    install_one(src, base / f".{h}/skills" / NAME, args.link, generic)
-                    copied += 1
-            agy = mode == "global" and shutil.which("agy")
-            for dest in agy_dests(base):
-                parent = dest.parent.parent
-                if dest.as_posix().endswith(".gemini/config/skills/" + NAME):
-                    if parent.is_dir():
-                        install_one(src, dest, args.link, generic)
-                        copied += 1
-                elif agy or parent.is_dir():
-                    install_one(src, dest, args.link, generic)
-                    copied += 1
+            if (src / "scripts/skill_place.py").is_file():
+                place = load_place(src)
+                placer = make_placer(place, base, mode)
+
+        def place_one(name: str, dest: Path) -> None:
+            if name == NAME:
+                if dest.exists():
+                    shutil.rmtree(dest)
+                dest.mkdir(parents=True)
+                copy_surface(src, dest)
+                return
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "SKILL.md").write_text(alias_text(src), encoding="utf-8")
+
+        placer.install(place_one, generic=args.generic)
         kernel = generic / "scripts/of.py"
         if mode == "global" and (base / ".codex").is_dir():
             write_codex_pointer(base / ".codex/AGENTS.md")
@@ -404,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
             hook = str(generic / "hooks/run.sh")
             sync_hooks("install", base / ".cursor/hooks.json", src / "hooks/cursor-hooks.json", hook)
         of_launcher(bindir, kernel)
-        print(f"copied to {copied} skill dir(s)")
+        print("copied to 1 skill dir(s)")
         print(f"generic: {generic}")
         print(f"check: of --version  # or: {sys.executable} {kernel} --version")
         return 0

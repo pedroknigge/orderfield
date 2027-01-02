@@ -58,7 +58,9 @@ The installer fetches the latest release archive. It checks the SHA-256 of that 
 
 A check of `install.sh` against `SHA256SUMS` from the same release adds no extra protection. Both files come from the same origin. `install.sh --from-release` already pins the archive and checks its hash.
 
-`--link` keeps one copy for all agents. `--uninstall` removes the copies that this installer manages.
+The default install writes one real copy in `~/.agents/skills`. Claude Code gets one adapter symlink. `--link` is accepted and does nothing. `--generic` writes only the canonical copy. `--uninstall` removes the copies that this installer manages.
+
+`install.sh doctor` lists leftover copies. It writes nothing. Exit 0 means clean. Exit 1 means findings. `install.sh doctor --fix` moves owned leftovers into `~/.agents/.skill-trash/<YYYYmmdd-HHMMSS>/`. Restore a moved copy by moving it back from that directory. A second `--fix` moves nothing.
 
 The same lines and the same prompt are on the [site](https://pedroknigge.github.io/orderfield/#start) and in [PUBLISH.md](PUBLISH.md).
 

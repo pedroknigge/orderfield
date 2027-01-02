@@ -25,7 +25,7 @@ The code uses the standard library only. `main` is protected, so each change goe
 | Defect reports via `of issue` | `scripts/direct/issue.py` |
 | Move from 1.x | `scripts/direct/migrate.py` |
 | What the agent must do | `SKILL.md` |
-| Installation | `install.sh`, `install.py`, `install.ps1` |
+| Installation | `install.sh`, `install.py`, `install.ps1`, `scripts/skill_place.py` |
 
 After a change in `harness.py`, run one real child in that CLI. The tests use a fake CLI, so they do not see a flag that a new version removed.
 
