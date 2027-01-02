@@ -47,7 +47,9 @@ git push origin "$release_tag"
 gh release create "$release_tag" --verify-tag --title "Orderfield $release_version" --notes-from-tag
 ```
 
-Publish the installer, the archive and their SHA-256 sums.
+Pushing a `v*.*.*` tag triggers `.github/workflows/release.yml` (`release-assets`). That workflow builds the tarball and `SHA256SUMS`, runs `scripts/check_release_assets.py`, and uploads all five release assets automatically. You can also run it via `workflow_dispatch` with `tag`.
+
+The commands below are the manual local fallback. Publish the installer, the archive and their SHA-256 sums.
 
 ```bash
 asset_dir="$(mktemp -d)"
@@ -82,7 +84,7 @@ gh release view "$release_tag" --json url,tagName,isDraft,isPrerelease,published
 test "$(gh release view "$release_tag" --json assets --jq '[.assets[].name] | sort | join(" ")')" = "SHA256SUMS install.ps1 install.py install.sh orderfield-${release_version}.tar.gz"
 ```
 
-`scripts/check_release_assets.py` is that assertion as a command. `validate-skill.sh` runs it, so dropping the three names from this page fails the pre-publish gate. `--assets` checks the directory you are about to upload. The `gh release view` line above is the remote half; run it after upload. Call the release complete only after both succeed.
+`scripts/check_release_assets.py` is that assertion as a command. `validate-skill.sh` runs it, so dropping any of the five names from this page fails the pre-publish gate. `--assets` checks the directory you are about to upload. The `gh release view` line above is the remote half; run it after upload. Call the release complete only after both succeed.
 
 ## Install from the release (after the upload)
 
