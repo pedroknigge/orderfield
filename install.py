@@ -17,7 +17,7 @@ from pathlib import Path
 
 NAME = "orderfield"
 ALIAS = "of"
-DEFAULT_VERSION = "2.0.10"
+DEFAULT_VERSION = "2.0.11"
 REPO = os.environ.get("ORDERFIELD_REPO", "https://github.com/pedroknigge/orderfield.git")
 SURFACE_FILES = ("SKILL.md", "VERSION", "LICENSE", "SECURITY.md", "install.sh", "install.py", "install.ps1")
 SURFACE_TREES = ("of", "scripts/direct", "hooks", ".claude-plugin")
