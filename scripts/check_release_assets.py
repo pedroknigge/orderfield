@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Release asset names. Stdlib only. Not a kernel verb.
 
-PUBLISH.md already states the three GitHub release assets. This script is
+PUBLISH.md already states the five GitHub release assets. This script is
 the check that statement is still there, and that a built asset directory
 contains exactly those files. validate-skill.sh runs the page check.
 ``--assets`` is the local half of the publish assertion (no network).
@@ -23,7 +23,7 @@ ASSET_ASSERTION = (
 
 
 class ReleaseAssets:
-    """The three publish assets, and nothing else."""
+    """The five publish assets, and nothing else."""
 
     PAGE = "scripts/check_release_assets.py"
 

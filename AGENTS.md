@@ -31,4 +31,5 @@ Input-language rule: answer in the language of the user. Spanish input gets a Sp
 - [docs/troubleshooting.md](docs/troubleshooting.md): messages and what to do
 - [docs/roadmap.md](docs/roadmap.md): work that is not done
 - [docs/design/measure-changes.md](docs/design/measure-changes.md): durable checks and A/B protocol for prompt and skill changes
+- [docs/audit/claims-matrix.md](docs/audit/claims-matrix.md): structural claims audit against code
 - [CONTRIBUTING.md](CONTRIBUTING.md), [PUBLISH.md](PUBLISH.md), [SECURITY.md](SECURITY.md), [DEPENDENCIES.md](DEPENDENCIES.md), [CHANGELOG.md](CHANGELOG.md)
