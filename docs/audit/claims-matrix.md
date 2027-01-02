@@ -45,7 +45,7 @@
 | Hooks & Claude plugin | `hooks/hooks.json`, `hooks/codex-hooks.json`, `hooks/cursor-hooks.json`, `hooks/run.sh`, `.claude-plugin/plugin.json`, `.claude-plugin/band.tsx` | PreToolUse, PostToolUse, session, and live status band |
 | Installers | `install.sh`, `install.py`, `install.ps1` | macOS/Linux and Windows release installers |
 | CI & release workflows | `.github/workflows/test.yml`, `.github/workflows/release.yml`, `.github/workflows/pages.yml` | Actions pinned to full commit SHAs |
-| Static site | `site/index.html`, `site/llms.txt` | Published by `pages.yml` |
+| Static site | `site/index.html`, `site/llms.txt`, `site/llms-full.txt`, `site/sitemap.xml`, `site/robots.txt` | Published by `pages.yml` |
 | Tests & gates | `scripts/run_tests.py`, `scripts/validate-skill.sh`, `tests/test_*.py` | Remeasure: `ls tests/test_*.py \| wc -l` |
 
 ## Claims matrix

@@ -94,6 +94,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule("site/index.html", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "site version", True),
     Rule("site/llms.txt", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "llms.txt version", True),
+    Rule("site/llms-full.txt", re.compile(r"(?<![\d.])(?P<v>\d+\.\d+\.\d+)(?!\.?\d)"), "llms-full.txt version", True),
 )
 
 

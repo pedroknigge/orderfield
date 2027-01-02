@@ -218,7 +218,7 @@ class Files(unittest.TestCase):
     def test_the_skill_names_only_verbs_and_flags_that_exist(self):
         import re
         helps = {}
-        for doc in ("SKILL.md", "README.md", "site/llms.txt", "docs/troubleshooting.md", "docs/architecture.md"):
+        for doc in ("SKILL.md", "README.md", "site/llms.txt", "site/llms-full.txt", "docs/troubleshooting.md", "docs/architecture.md"):
             text = (ROOT / doc).read_text(encoding="utf-8")
             for verb, rest in re.findall(r"(?:`|^|\s)of ([a-z]+)\b([^`\n]*)", "\n".join(re.findall(r"`of [^`]+`|^ *of .*$", text, re.M))):
                 if verb not in helps:

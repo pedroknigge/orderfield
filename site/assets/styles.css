@@ -609,9 +609,17 @@ code:not(pre code) {
   color: var(--text-2);
 }
 
+.hero__def {
+  max-width: 680px;
+  margin: 20px auto 0;
+  color: var(--text);
+  font-size: clamp(15px, 1.35vw, 17px);
+  line-height: 1.65;
+}
+
 .hero__lead {
   max-width: 700px;
-  margin: 24px auto 0;
+  margin: 16px auto 0;
   color: var(--text-2);
   font-size: clamp(15px, 1.35vw, 17px);
   line-height: 1.65;
@@ -628,6 +636,34 @@ code:not(pre code) {
 .hero__actions .btn--white {
   gap: 14px;
   padding: 0 16px;
+}
+
+.hero__cmd {
+  max-width: 760px;
+  margin: 20px auto 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: #060606;
+  overflow-x: auto;
+  text-align: left;
+}
+
+.hero__cmd code {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #d4d4d4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hero__repo {
+  margin: 12px auto 0;
+  font-size: 13px;
+}
+
+.hero__repo a {
+  color: var(--blue-3);
 }
 
 .hero__meta {
@@ -1261,7 +1297,7 @@ code:not(pre code) {
 
 .footer__cols {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: var(--pad);
 }
 
@@ -1327,8 +1363,11 @@ code:not(pre code) {
 
   .js .hero__inner > .pill,
   .js .hero__inner > .hero__title,
+  .js .hero__inner > .hero__def,
   .js .hero__inner > .hero__lead,
   .js .hero__inner > .hero__actions,
+  .js .hero__inner > .hero__cmd,
+  .js .hero__inner > .hero__repo,
   .js .hero__inner > .hero__meta {
     opacity: 0;
     transform: translateY(12px);
@@ -1343,12 +1382,21 @@ code:not(pre code) {
     animation-delay: 100ms;
   }
 
+  .js .hero__inner > .hero__def {
+    animation-delay: 140ms;
+  }
+
   .js .hero__inner > .hero__lead {
     animation-delay: 180ms;
   }
 
   .js .hero__inner > .hero__actions {
     animation-delay: 240ms;
+  }
+
+  .js .hero__inner > .hero__cmd,
+  .js .hero__inner > .hero__repo {
+    animation-delay: 280ms;
   }
 
   .js .hero__inner > .hero__meta {
@@ -2411,6 +2459,21 @@ code:not(pre code) {
 .terminal .run { color: var(--blue-3); }
 .section-note a { color: var(--blue-3); }
 .principle .step-command { margin-top: 16px; }
+.code-card,
+.install-more,
+.steps li,
+.steps li > div,
+.step-command {
+  min-width: 0;
+  max-width: 100%;
+}
+.code-card pre code,
+.install-more pre,
+.install-more code,
+.step-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .hero__meta { margin-inline: auto; }
 .cta-card p.cta-card__meta { font-size: 11px; color: var(--text-3); }
 .card-copy { margin-top: 8px; color: var(--text-2); font-size: 13px; line-height: 1.6; }

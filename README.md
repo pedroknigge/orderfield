@@ -2,6 +2,8 @@
 
 Your request stays on disk, word for word. Each part of it needs a proof before the work can close.
 
+The product page is [https://pedroknigge.github.io/orderfield/](https://pedroknigge.github.io/orderfield/).
+
 <p align="center">
   <strong>v2.0.11</strong> · MIT · Python 3.11+ standard library · <a href="https://agentskills.io">Agent Skill</a> and CLI
 </p>

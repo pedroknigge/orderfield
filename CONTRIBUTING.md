@@ -26,6 +26,7 @@ The code uses the standard library only. `main` is protected, so each change goe
 | Move from 1.x | `scripts/direct/migrate.py` |
 | What the agent must do | `SKILL.md` |
 | Installation | `install.sh`, `install.py`, `install.ps1`, `scripts/skill_place.py` |
+| Product page | `site/`, `tests/test_site.py` |
 
 After a change in `harness.py`, run one real child in that CLI. The tests use a fake CLI, so they do not see a flag that a new version removed.
 
