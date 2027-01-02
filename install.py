@@ -368,7 +368,8 @@ def sync_hooks(mode: str, target: Path, template: Path | None, run_sh: str) -> N
         print(f"stripped hooks from {target}")
         return
     if template and template.is_file():
-        tmpl = json.loads(template.read_text(encoding="utf-8").replace("${HOME}/.agents/skills/orderfield/hooks/run.sh", run_sh))
+        escaped = json.dumps(run_sh)[1:-1]
+        tmpl = json.loads(template.read_text(encoding="utf-8").replace("${HOME}/.agents/skills/orderfield/hooks/run.sh", escaped))
         if "version" in tmpl and "version" not in data:
             data["version"] = tmpl["version"]
         for ev, entries in tmpl.get("hooks", {}).items():

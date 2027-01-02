@@ -115,7 +115,17 @@ def is_adapter(path: Path) -> bool:
     if path.is_symlink():
         return True
     checker = getattr(path, "is_junction", None)
-    return bool(checker and checker())
+    if callable(checker):
+        try:
+            return bool(checker())
+        except OSError:
+            return False
+    if os.name != "nt":
+        return False
+    try:
+        return getattr(path.lstat(), "st_reparse_tag", 0) == 0xA0000003
+    except OSError:
+        return False
 
 
 class ContractE2E(unittest.TestCase):
@@ -203,7 +213,13 @@ class ContractE2E(unittest.TestCase):
         self.assertIn("broken-link", listed.stdout)
         self.doctor("--fix", rc=None)
         self.assertFalse(link.exists() or link.is_symlink())
-        trash_links = list((self.home / ".agents/.skill-trash").rglob(NAME))
+        trash = self.home / ".agents/.skill-trash"
+        trash_links = []
+        if trash.exists():
+            for dirpath, dirnames, filenames in os.walk(trash, followlinks=False):
+                for name in dirnames + filenames:
+                    if name == NAME:
+                        trash_links.append(Path(dirpath) / name)
         self.assertTrue(trash_links)
 
     def test_install_twice_identical(self) -> None:
@@ -342,7 +358,7 @@ class WindowsJunctions(unittest.TestCase):
         run_install(["--global"], home, tmp)
         adapter = home / ".claude/skills" / NAME
         canon = home / ".agents/skills" / NAME
-        self.assertTrue(adapter.is_junction() or adapter.is_symlink(), adapter)
+        self.assertTrue(is_adapter(adapter), adapter)
         self.assertTrue((canon / "SKILL.md").is_file())
         run_install(["doctor", "--global", "--fix"], home, tmp, rc=0)
         self.assertTrue((canon / "SKILL.md").is_file())
