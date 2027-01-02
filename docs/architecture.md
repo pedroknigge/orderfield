@@ -1,6 +1,6 @@
 # Architecture
 
-**Version:** `2.0.10` · Python 3.11+ standard library · no daemon, no database, no network of its own
+**Version:** `2.0.11` · Python 3.11+ standard library · no daemon, no database, no network of its own
 
 `of` stores the request of the user and events about it. It derives all other state from those two files each time that it runs.
 

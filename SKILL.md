@@ -1,11 +1,11 @@
 ---
 name: orderfield
-description: "v2.0.10. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
+description: "v2.0.11. Keeps the user's request on disk, with proof for each line, so that work survives a cut, a compaction, or a change of agent. Runs a swarm of child agents with one check each. Use for a request with many rules, work that can be interrupted, or work with independent parts. Use when .orderfield/ exists. /orderfield or /of."
 license: MIT
 compatibility: "Requires Python 3.11+. Children need one of these CLIs: claude 2.1.333+, codex 0.180.0+, grok 2.0.6+, agy 1.5.22+, opencode 2.4.4+, fx 0.0.21+. Stdlib only."
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/of.py" *)
 metadata:
-  version: "2.0.10"
+  version: "2.0.11"
   author: Soy Pei / orderfield
   principle: haken-slaving
 ---

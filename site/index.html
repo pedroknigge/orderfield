@@ -34,7 +34,7 @@
   "name": "Orderfield",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux, Windows",
-  "softwareVersion": "2.0.10",
+  "softwareVersion": "2.0.11",
   "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
   "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
   "license": "https://opensource.org/license/mit",
@@ -96,7 +96,7 @@
     <section class="hero" id="top">
       <div class="hero__bg" aria-hidden="true"><div class="hero__grid"></div><div class="hero__glow"></div></div>
       <div class="wrap hero__inner">
-        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v2.0.10"><span class="dot dot--blue"></span>Orderfield 2.0.10 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
+        <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v2.0.11"><span class="dot dot--blue"></span>Orderfield 2.0.11 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
@@ -197,7 +197,7 @@
           <div class="stat"><span class="stat__value">6</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">397</span><span class="stat__label">tests in 2.0.10</span></div>
+          <div class="stat"><span class="stat__value">397</span><span class="stat__label">tests in 2.0.11</span></div>
         </div>
       </div>
     </section>
@@ -417,7 +417,7 @@ If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and
         <details class="install-more">
           <summary>Verify install.sh by hand</summary>
           <p>This path is optional. A check of <code>install.sh</code> against <code>SHA256SUMS</code> from the same release adds no extra protection: both files come from the same origin. The installer already checks the archive hash.</p>
-          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.10
+          <pre tabindex="0" aria-label="Optional manual verification"><code>release_tag=v2.0.11
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/install.sh"
 curl -fsSLO "https://github.com/pedroknigge/orderfield/releases/download/${release_tag}/SHA256SUMS"
 grep ' install.sh$' SHA256SUMS | shasum -a 256 -c -
@@ -425,7 +425,7 @@ bash install.sh --global --from-release</code></pre>
           <p>On Linux, use <code>sha256sum -c -</code> in place of <code>shasum -a 256 -c -</code>.</p>
         </details>
         <div class="start-grid">
-          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command" data-install-step-cmd>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.10. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
+          <ol class="steps" data-reveal><li><span class="step__num">01</span><div><h3>Install.</h3><p>Paste the agent prompt, or run the line by hand.</p><div class="step-command" data-install-step-cmd>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</div></div></li><li><span class="step__num">02</span><div><h3>Check the machine.</h3><p>It must print 2.0.11. Put the local bin directory on your PATH.</p><div class="step-command">of --version</div></div></li><li><span class="step__num">03</span><div><h3>Give it a goal.</h3><p>In your agent, in the project that you want to change.</p><div class="step-command">/of build a booking page for my studio</div></div></li><li><span class="step__num">04</span><div><h3>Come back later.</h3><p>New chat, same mission. It reads the plan and continues.</p><div class="step-command">/of</div></div></li></ol>
         </div>
         <div class="human-grid">
           <div class="card human-card human-card--agent" data-reveal>
@@ -494,7 +494,7 @@ bash install.sh --global --from-release</code></pre>
               </div>
             </div>
           </div><a class="btn btn--outline btn--lg" href="https://github.com/pedroknigge/orderfield#readme">Read the docs <span aria-hidden="true">→</span></a></div>
-      <p class="cta-card__meta">2.0.10 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
+      <p class="cta-card__meta">2.0.11 <span>·</span> MIT licensed <span>·</span> SHA-256 checked</p>
     </div></div></section>
   </main>
 
@@ -509,7 +509,7 @@ bash install.sh --global --from-release</code></pre>
           <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
         </svg>
         <span class="brand__name">Orderfield</span>
-      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.10</span></div>
+      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.11</span></div>
       <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md">Principles</a><a href="https://github.com/pedroknigge/orderfield/blob/main/SKILL.md">Skill</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
     </div>
     <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. One shared workspace.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>

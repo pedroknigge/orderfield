@@ -2,6 +2,14 @@
 
 The first section is the current version. Old sections do not change.
 
+## 2.0.11
+
+The installer follows skill install contract v1. One real copy lives in `~/.agents/skills`. Claude Code gets one adapter symlink. Upgrade moves owned legacy copies to trash. `doctor` lists leftovers. `doctor --fix` cleans them.
+
+- **Install:** the default install writes `~/.agents/skills/orderfield` and `~/.agents/skills/of`. Other harness folders stay empty. `--link` is a no-op. `--generic` writes only the canonical copy.
+- **Doctor:** `install.sh doctor` lists leftover copies and writes nothing. `doctor --fix` moves owned leftovers to `~/.agents/.skill-trash/`. A foreign folder stays untouched.
+- **Proof:** `tests/test_skill_contract.py`, `tests/test_packaging.py`, `tests/test_windows.py`, `tests/test_site.py`.
+
 ## 2.0.10
 
 Adds single-workspace self-organization across three Haken-aligned waves with zero git worktrees, keeping the Python standard-library engine and no daemons.
