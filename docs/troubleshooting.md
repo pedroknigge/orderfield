@@ -10,6 +10,8 @@ Start with `of resume`. Its last lines say what to do next. Each refusal says ho
 | `Orderfield needs Python 3.11+` | Install a newer Python. macOS has an old one in `/usr/bin` |
 | `of --version` is not the version that you installed | `which -a of` shows a second copy. Install again with `--global` |
 | `SHA-256 mismatch` | Do not continue. Download the release again |
+| `doctor` lists a leftover copy | Run `install.sh doctor --fix` or `python3 install.py doctor --fix`. Restore a path from `~/.agents/.skill-trash/` if you still need it |
+| `doctor needs Python 3.11+` | Install Python 3.11 or newer, then run `doctor` again |
 
 ## The field
 

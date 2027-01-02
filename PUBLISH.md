@@ -174,6 +174,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/p
 
 `install.sh --from-release` and `install.py --from-release` download the tag-pinned archive of the baked-in version and check that archive against `SHA256SUMS`. A separate check of `install.sh` against the same `SHA256SUMS` file adds no extra protection: both files come from the same origin. The README and the site keep that manual check as an optional path.
 
+The default install writes `~/.agents/skills/orderfield` and `~/.agents/skills/of`. Claude Code gets adapter symlinks. `install.sh doctor` lists leftover copies. `install.sh doctor --fix` moves owned leftovers to `~/.agents/.skill-trash/`.
+
 The publisher still verifies the uploaded assets with the commands in **Install from the release** above.
 
 ## Limits of the install path

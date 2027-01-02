@@ -32,29 +32,38 @@ if ($MyInvocation.MyCommand.Path) { $here = Split-Path -Parent $MyInvocation.MyC
 $local = if ($here) { Join-Path $here "install.py" } else { "" }
 $tmp = $null
 if (-not ($local -and (Test-Path $local))) {
-    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("orderfield-install-" + [guid]::NewGuid().ToString("n"))
-    New-Item -ItemType Directory -Path $tmp | Out-Null
-    $local = Join-Path $tmp "install.py"
-    $base = if ($env:ORDERFIELD_RELEASE_BASE) { $env:ORDERFIELD_RELEASE_BASE.TrimEnd("/") } else { "https://github.com/pedroknigge/orderfield/releases/latest/download" }
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/install.py" -OutFile $local
-    $sums = Join-Path $tmp "SHA256SUMS"
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
-    $want = ""
-    foreach ($line in Get-Content $sums) {
-        $parts = ($line -split "\s+") | Where-Object { $_ }
-        if ($parts.Count -ge 2 -and $parts[-1].TrimStart("*") -eq "install.py") { $want = $parts[0].ToLower() }
+    $installed = Join-Path $env:USERPROFILE ".agents\skills\orderfield\install.py"
+    if (($args.Count -gt 0 -and $args[0] -eq "doctor") -and (Test-Path $installed)) {
+        $local = $installed
+    } else {
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("orderfield-install-" + [guid]::NewGuid().ToString("n"))
+        New-Item -ItemType Directory -Path $tmp | Out-Null
+        $local = Join-Path $tmp "install.py"
+        $base = if ($env:ORDERFIELD_RELEASE_BASE) { $env:ORDERFIELD_RELEASE_BASE.TrimEnd("/") } else { "https://github.com/pedroknigge/orderfield/releases/latest/download" }
+        Invoke-WebRequest -UseBasicParsing -Uri "$base/install.py" -OutFile $local
+        $sums = Join-Path $tmp "SHA256SUMS"
+        Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
+        $want = ""
+        foreach ($line in Get-Content $sums) {
+            $parts = ($line -split "\s+") | Where-Object { $_ }
+            if ($parts.Count -ge 2 -and $parts[-1].TrimStart("*") -eq "install.py") { $want = $parts[0].ToLower() }
+        }
+        if (-not $want) { throw "SHA256SUMS has no entry for install.py" }
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $got = ([BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($local)))).Replace("-", "").ToLower()
+        } finally {
+            $sha.Dispose()
+        }
+        if ($got -ne $want) { throw "SHA-256 mismatch for install.py" }
     }
-    if (-not $want) { throw "SHA256SUMS has no entry for install.py" }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $got = ([BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($local)))).Replace("-", "").ToLower()
-    } finally {
-        $sha.Dispose()
-    }
-    if ($got -ne $want) { throw "SHA-256 mismatch for install.py" }
 }
 try {
-    $more = @($local, "--global", "--from-release") + @($args)
+    $more = if ($args.Count -gt 0 -and $args[0] -eq "doctor") {
+        @($local) + @($args)
+    } else {
+        @($local, "--global", "--from-release") + @($args)
+    }
     Invoke-Python $py $more
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $bin = Join-Path $env:USERPROFILE ".local\bin"

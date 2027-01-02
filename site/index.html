@@ -197,7 +197,7 @@
           <div class="stat"><span class="stat__value">6</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">380</span><span class="stat__label">tests in 2.0.10</span></div>
+          <div class="stat"><span class="stat__value">397</span><span class="stat__label">tests in 2.0.10</span></div>
         </div>
       </div>
     </section>
@@ -387,7 +387,7 @@ hours    <span class="run">running</span>    12s  L1.3  read plan.md</code></pre
           <span class="eyebrow">Start</span>
           <div class="sec-head__row">
             <h2>Install once. Then just ask.</h2>
-            <div class="sec-head__lead"><p>The installer adds the skill to each supported agent and puts <code>of</code> on your PATH. After that, plain language is enough.</p></div>
+            <div class="sec-head__lead"><p>The installer writes one real copy and puts <code>of</code> on your PATH. After that, plain language is enough.</p></div>
           </div>
         </div>
         <div class="install-primary">
@@ -406,7 +406,7 @@ If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and
           <div class="card code-card" data-reveal style="--d:1">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">macOS and Linux</span></div>
             <pre tabindex="0" aria-label="Install command for macOS and Linux"><code id="unix-install-cmd">curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
-            <p class="card-note">The installer fetches the latest release archive and checks its SHA-256 before it copies files. Then run <code>of --version</code>.</p>
+            <p class="card-note">The installer fetches the latest release archive and checks its SHA-256 before it copies files. Then run <code>of --version</code>. <code>install.sh doctor</code> lists leftover copies. <code>install.sh doctor --fix</code> moves owned leftovers to <code>~/.agents/.skill-trash/</code>.</p>
           </div>
           <div class="card code-card" data-reveal style="--d:2">
             <div class="card-bar"><span class="card-bar__dot"></span><span class="card-bar__title">Install by hand</span><span class="tag">Windows</span></div>

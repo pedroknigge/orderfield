@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Tests that need no POSIX shell
-        run: python scripts/run_tests.py test_direct_text test_direct_harness test_direct_issue test_direct_migrate test_direct_hook test_windows
+        run: python scripts/run_tests.py test_direct_text test_direct_harness test_direct_issue test_direct_migrate test_direct_hook test_windows test_skill_contract
 
   unused-imports:
     runs-on: ubuntu-latest
