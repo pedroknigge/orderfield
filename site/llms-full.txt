@@ -1,0 +1,157 @@
+# Orderfield
+
+> Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again. It is for developers who run multi-agent coding work across sessions and agents.
+
+Canonical URL: https://pedroknigge.github.io/orderfield/
+Version: 2.0.11 (2027-01-02). License: MIT.
+
+## Definition
+
+Orderfield is multi-agent coding orchestration with proof of completion. The plan lives on disk. Children cannot rewrite the words of the user. Close is proof.
+
+Think bigger than one chat. Finish what you start.
+
+## Requirements
+
+- Python 3.11 or later
+- Standard library only; no pip packages
+- Platforms in CI: macOS, Ubuntu, and Windows
+- Children need one of these CLIs: Claude Code, Codex, Grok, Antigravity (agy), OpenCode, or fx
+- fx children are advisory. Native Windows has no fx build.
+
+## Installation
+
+A person decides to install. The installer writes one real copy in `~/.agents/skills`. Claude Code gets one adapter symlink.
+
+Paste this in Claude Code, Codex, Grok, Antigravity, OpenCode, or fx:
+
+```
+Install Orderfield globally.
+On macOS or Linux, run:
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+On Windows, run:
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+Then run of --version and report the version.
+If the shell cannot find of on macOS or Linux, put ~/.local/bin on PATH and run of --version again.
+If the shell cannot find of on Windows, put %USERPROFILE%\.local\bin on PATH and run of --version again.
+```
+
+Install by hand on macOS or Linux:
+
+```
+curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release
+```
+
+Install by hand on Windows PowerShell:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/pedroknigge/orderfield/releases/latest/download/install.ps1 | iex"
+```
+
+Then run `of --version`. It must print 2.0.11.
+
+The installer fetches the latest release archive and checks its SHA-256 before it copies files. `install.sh doctor` lists leftover copies. `install.sh doctor --fix` moves owned leftovers to `~/.agents/.skill-trash/`.
+
+## First use
+
+1. Install Orderfield.
+2. Run `of --version`.
+3. In the agent, in the project that you want to change, write `/of` and the goal.
+4. Come back later. A new chat continues the same work with `/of`.
+
+If `.orderfield/` exists, start with `of resume`. If not, `of start` stores the complete message of the user, verbatim.
+
+## Features
+
+- The request stays on disk, word for word. A cut, a compaction, or a change of agent loses nothing that the next step needs.
+- Each requirement gets a row, a source, and evidence. The work is not closed while one row is open.
+- Children work in one shared workspace, with no git worktrees. One writer owns each file.
+- `of close` runs each proof again. One failure refuses the close.
+- `of watch` shows proved requirements and live children.
+- Work can start in one agent and continue in another, because the request is plain files.
+
+## Limits
+
+- It is a cooperative contract between processes of the same user. It is not a sandbox.
+- It does not prove that code is correct. It proves that the selected commands pass at close. A weak command gives a weak proof.
+- It sums tokens, cache reads, and cost that a harness reports. It has no pricing table of its own.
+- The tests run on macOS, Ubuntu and Windows.
+- Do not use it for a change of one or two files, or for work that one session can finish.
+
+## Comparison
+
+A plan file versus Orderfield:
+
+| What you get | plan.md | Orderfield |
+|---|---|---|
+| Survives a compacted chat | yes | yes |
+| No agent can change your words | no | yes |
+| One writer for each file | no | yes |
+| Refuses a close without evidence | no | yes |
+| Runs the proof again at close | no | yes |
+| Finds what earlier sessions learned | by hand | yes |
+| Shared typed board and mid-turn notices | no | yes |
+| Budget and protected-path guards | no | yes |
+| Proves that the code is correct | no | no |
+
+A plan file keeps the text. It does not say what is missing, and it does not refuse a false “done”.
+
+## FAQ
+
+### What do I type?
+
+`/of` and your goal. The agent runs the commands. It asks you only when a decision is yours, for example when the quota is low.
+
+### What happens when the chat is compacted?
+
+The request, the requirements, the decisions and the evidence stay in `.orderfield/`. `of resume` also reads the records that Claude, Codex, Grok, agy and OpenCode keep on your machine. fx can lead the work. Its children are advisory. So a new session gets what the earlier ones found, also after a sudden cut.
+
+### What if I give it a plan, or we planned it in the chat?
+
+Each list item of a plan file becomes a requirement, word for word. The work does not close while a line of the plan was not read. The messages before your request are stored too, and your last answer wins.
+
+### Does it prove my code is correct?
+
+No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review.
+
+### Is it a sandbox?
+
+No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files.
+
+### Does it limit tokens or cost?
+
+Yes, using the usage each agent CLI reports. Set `--budget-usd` or `--budget-tokens` on `of start` or `of amend`: Orderfield warns at 85% and stops launching or running children at 100%. It has no pricing table of its own.
+
+### Can two agents write at the same time?
+
+Yes, in one shared workspace with no git worktrees. Each child declares `--files` (or claims work in `of swarm`), and overlapping writers are refused. In Claude Code, Codex, and Cursor, `PreToolUse` hooks also block leader and child edits to claimed, sibling, or `--protect` paths; other harnesses stay advisory.
+
+### What if a child stops responding?
+
+Use `--nudge-after` to send a silence nudge in live sessions. After 15 minutes with no output and no processor time (or your `--quiet-limit`), Orderfield stops the full process tree cleanly, including tagged detached descendants on Linux.
+
+### Which systems does it need?
+
+Python 3.11 or later. No pip packages. The test suite runs on macOS, Ubuntu and Windows.
+
+### I have an open mission from version 1. What do I do?
+
+Run `of start --migrate` in the project. The open requirements move to the new engine, and the old files stay in `.orderfield/1x/`. If a child still runs, it refuses to start. Let the child finish first.
+
+### When should I not use it?
+
+For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost.
+
+## Sources
+
+- [Product page](https://pedroknigge.github.io/orderfield/)
+- [README](https://github.com/pedroknigge/orderfield#readme)
+- [Leader skill](https://github.com/pedroknigge/orderfield/blob/main/SKILL.md)
+- [Architecture](https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md)
+- [Troubleshooting](https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md)
+- [Principles](https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md)
+- [Changelog](https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md)
+- [Releases](https://github.com/pedroknigge/orderfield/releases)
+- [License](https://github.com/pedroknigge/orderfield/blob/main/LICENSE)
+- [llms.txt](https://pedroknigge.github.io/orderfield/llms.txt)
+- [Source](https://github.com/pedroknigge/orderfield)

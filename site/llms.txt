@@ -1,8 +1,9 @@
 # Orderfield
 
-> Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again.
+> Orderfield is an Agent Skill and a Python CLI (`of`) for coding missions that do not fit in one chat. It keeps the request of the user word for word in `.orderfield/`, stores each requirement with its source, and refuses to close until each one has evidence that passes again. It is for developers who run multi-agent coding work across sessions and agents.
 
-Version: 2.0.11. License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS, Ubuntu, and Windows.
+Canonical URL: https://pedroknigge.github.io/orderfield/
+Version: 2.0.11 (2027-01-02). License: MIT. Runtime: Python 3.11+ standard library. Platforms in CI: macOS, Ubuntu, and Windows. Supported agents: Claude Code, Codex, Grok, Antigravity (agy), OpenCode, and fx.
 
 ## When to use it
 
@@ -65,17 +66,66 @@ of --version
 - Do your lines. Write only your files. Run only your check.
 - Your final message is your report: what is done, what is not done, decisions.
 
-## Limits
+## When not to use it, and how it differs
 
 - It is a cooperative contract, not a sandbox or a security boundary.
 - It sums tokens, cache reads, and cost that a harness reports. It has no pricing table of its own.
 - It does not prove that code is correct. It proves that the selected commands pass at close.
+- A plan file keeps the text. Orderfield also refuses a close without evidence, keeps one writer for each file, and finds what earlier sessions learned.
+
+## FAQ
+
+### What do I type?
+
+`/of` and your goal. The agent runs the commands. It asks you only when a decision is yours, for example when the quota is low.
+
+### What happens when the chat is compacted?
+
+The request, the requirements, the decisions and the evidence stay in `.orderfield/`. `of resume` also reads the records that Claude, Codex, Grok, agy and OpenCode keep on your machine. fx can lead the work. Its children are advisory. So a new session gets what the earlier ones found, also after a sudden cut.
+
+### What if I give it a plan, or we planned it in the chat?
+
+Each list item of a plan file becomes a requirement, word for word. The work does not close while a line of the plan was not read. The messages before your request are stored too, and your last answer wins.
+
+### Does it prove my code is correct?
+
+No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review.
+
+### Is it a sandbox?
+
+No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files.
+
+### Does it limit tokens or cost?
+
+Yes, using the usage each agent CLI reports. Set `--budget-usd` or `--budget-tokens` on `of start` or `of amend`: Orderfield warns at 85% and stops launching or running children at 100%. It has no pricing table of its own.
+
+### Can two agents write at the same time?
+
+Yes, in one shared workspace with no git worktrees. Each child declares `--files` (or claims work in `of swarm`), and overlapping writers are refused. In Claude Code, Codex, and Cursor, `PreToolUse` hooks also block leader and child edits to claimed, sibling, or `--protect` paths; other harnesses stay advisory.
+
+### What if a child stops responding?
+
+Use `--nudge-after` to send a silence nudge in live sessions. After 15 minutes with no output and no processor time (or your `--quiet-limit`), Orderfield stops the full process tree cleanly, including tagged detached descendants on Linux.
+
+### Which systems does it need?
+
+Python 3.11 or later. No pip packages. The test suite runs on macOS, Ubuntu and Windows.
+
+### I have an open mission from version 1. What do I do?
+
+Run `of start --migrate` in the project. The open requirements move to the new engine, and the old files stay in `.orderfield/1x/`. If a child still runs, it refuses to start. Let the child finish first.
+
+### When should I not use it?
+
+For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost.
 
 ## Docs
 
-- [README](https://github.com/pedroknigge/orderfield/blob/main/README.md): what it is and how to install it
+- [README](https://github.com/pedroknigge/orderfield#readme): what it is and how to install it
 - [Leader skill](https://github.com/pedroknigge/orderfield/blob/main/SKILL.md)
 - [Architecture](https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md)
 - [Troubleshooting](https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md)
 - [Principles](https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md)
 - [Security policy](https://github.com/pedroknigge/orderfield/blob/main/SECURITY.md)
+- [Full context](https://pedroknigge.github.io/orderfield/llms-full.txt)
+- [Source](https://github.com/pedroknigge/orderfield)

@@ -3,25 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Orderfield — Think bigger than one chat.</title>
-  <meta name="description" content="AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.">
+  <title>Orderfield — Multi-agent orchestration with proof of completion</title>
+  <meta name="description" content="Orderfield is an Agent Skill and CLI for developers who run multi-agent coding work. It keeps the plan on disk and closes only with proof.">
   <meta name="theme-color" content="#000000">
-  <meta name="robots" content="index, follow">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://pedroknigge.github.io/orderfield/">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
+  <link rel="sitemap" type="application/xml" href="https://pedroknigge.github.io/orderfield/sitemap.xml">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://pedroknigge.github.io/orderfield/">
   <meta property="og:site_name" content="Orderfield">
-  <meta property="og:title" content="Orderfield — Think bigger than one chat.">
-  <meta property="og:description" content="Orderfield keeps your plan, gives each AI agent its part, and checks the work before it calls it finished.">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://pedroknigge.github.io/orderfield/">
+  <meta property="og:title" content="Orderfield — Multi-agent orchestration with proof of completion">
+  <meta property="og:description" content="Orderfield is an Agent Skill and CLI for developers who run multi-agent coding work. It keeps the plan on disk and closes only with proof.">
   <meta property="og:image" content="https://pedroknigge.github.io/orderfield/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Orderfield: Think bigger than one chat. Finish what you start.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Orderfield — Think bigger than one chat.">
-  <meta name="twitter:description" content="Orderfield keeps your plan, gives each AI agent its part, and checks the work before it calls it finished.">
+  <meta name="twitter:title" content="Orderfield — Multi-agent orchestration with proof of completion">
+  <meta name="twitter:description" content="Orderfield is an Agent Skill and CLI for developers who run multi-agent coding work. It keeps the plan on disk and closes only with proof.">
   <meta name="twitter:image" content="https://pedroknigge.github.io/orderfield/assets/og.png">
-  <link rel="canonical" href="https://pedroknigge.github.io/orderfield/">
-  <link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
-  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta name="twitter:image:alt" content="Orderfield: Think bigger than one chat. Finish what you start.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -30,27 +34,104 @@
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "Orderfield",
-  "applicationCategory": "DeveloperApplication",
-  "operatingSystem": "macOS, Linux, Windows",
-  "softwareVersion": "2.0.11",
-  "description": "AI agents can build remarkable things. They also forget the plan, and they say \u201cdone\u201d too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.",
-  "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
-  "license": "https://opensource.org/license/mit",
-  "author": {
-    "@type": "Person",
-    "name": "Pedro Knigge",
-    "url": "https://github.com/pedroknigge"
-  },
-  "sameAs": [
-    "https://github.com/pedroknigge/orderfield"
-  ],
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "USD"
-  }
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://pedroknigge.github.io/orderfield/#website",
+      "url": "https://pedroknigge.github.io/orderfield/",
+      "name": "Orderfield",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://pedroknigge.github.io/orderfield/#webpage",
+      "url": "https://pedroknigge.github.io/orderfield/",
+      "name": "Orderfield — Multi-agent orchestration with proof of completion",
+      "isPartOf": {"@id": "https://pedroknigge.github.io/orderfield/#website"},
+      "about": {"@id": "https://pedroknigge.github.io/orderfield/#software"},
+      "inLanguage": "en",
+      "dateModified": "2027-01-02"
+    },
+    {
+      "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+      "@id": "https://pedroknigge.github.io/orderfield/#software",
+      "name": "Orderfield",
+      "description": "Orderfield is an Agent Skill and CLI for developers who run multi-agent coding work. It keeps the plan on disk and closes only with proof.",
+      "url": "https://pedroknigge.github.io/orderfield/",
+      "image": "https://pedroknigge.github.io/orderfield/assets/og.png",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Linux, Windows",
+      "softwareVersion": "2.0.11",
+      "downloadUrl": "https://github.com/pedroknigge/orderfield/releases",
+      "codeRepository": "https://github.com/pedroknigge/orderfield",
+      "license": "https://opensource.org/license/mit",
+      "isAccessibleForFree": true,
+      "author": {"@type": "Person", "name": "Pedro Knigge", "url": "https://github.com/pedroknigge"},
+      "sameAs": ["https://github.com/pedroknigge/orderfield"],
+      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://pedroknigge.github.io/orderfield/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What do I type?",
+          "acceptedAnswer": {"@type": "Answer", "text": "/of and your goal. The agent runs the commands. It asks you only when a decision is yours, for example when the quota is low."}
+        },
+        {
+          "@type": "Question",
+          "name": "What happens when the chat is compacted?",
+          "acceptedAnswer": {"@type": "Answer", "text": "The request, the requirements, the decisions and the evidence stay in .orderfield/. of resume also reads the records that Claude, Codex, Grok, agy and OpenCode keep on your machine. fx can lead the work. Its children are advisory. So a new session gets what the earlier ones found, also after a sudden cut."}
+        },
+        {
+          "@type": "Question",
+          "name": "What if I give it a plan, or we planned it in the chat?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Each list item of a plan file becomes a requirement, word for word. The work does not close while a line of the plan was not read. The messages before your request are stored too, and your last answer wins."}
+        },
+        {
+          "@type": "Question",
+          "name": "Does it prove my code is correct?",
+          "acceptedAnswer": {"@type": "Answer", "text": "No. It proves that each requirement has evidence and that its proof commands pass at close. A weak proof command gives weak evidence. Keep your tests and review."}
+        },
+        {
+          "@type": "Question",
+          "name": "Is it a sandbox?",
+          "acceptedAnswer": {"@type": "Answer", "text": "No. Orderfield is a cooperative contract between processes of the same user. It is not a security boundary. A process with your permissions can read its files."}
+        },
+        {
+          "@type": "Question",
+          "name": "Does it limit tokens or cost?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Yes, using the usage each agent CLI reports. Set --budget-usd or --budget-tokens on of start or of amend: Orderfield warns at 85% and stops launching or running children at 100%. It has no pricing table of its own."}
+        },
+        {
+          "@type": "Question",
+          "name": "Can two agents write at the same time?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Yes, in one shared workspace with no git worktrees. Each child declares --files (or claims work in of swarm), and overlapping writers are refused. In Claude Code, Codex, and Cursor, PreToolUse hooks also block leader and child edits to claimed, sibling, or --protect paths; other harnesses stay advisory."}
+        },
+        {
+          "@type": "Question",
+          "name": "What if a child stops responding?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Use --nudge-after to send a silence nudge in live sessions. After 15 minutes with no output and no processor time (or your --quiet-limit), Orderfield stops the full process tree cleanly, including tagged detached descendants on Linux."}
+        },
+        {
+          "@type": "Question",
+          "name": "Which systems does it need?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Python 3.11 or later. No pip packages. The test suite runs on macOS, Ubuntu and Windows."}
+        },
+        {
+          "@type": "Question",
+          "name": "I have an open mission from version 1. What do I do?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Run of start --migrate in the project. The open requirements move to the new engine, and the old files stay in .orderfield/1x/. If a child still runs, it refuses to start. Let the child finish first."}
+        },
+        {
+          "@type": "Question",
+          "name": "When should I not use it?",
+          "acceptedAnswer": {"@type": "Answer", "text": "For a small change, a version bump, or work that one session can finish. The plan and the reports have a cost."}
+        }
+      ]
+    }
+  ]
 }
   </script>
 </head>
@@ -98,6 +179,7 @@
       <div class="wrap hero__inner">
         <a class="pill" href="https://github.com/pedroknigge/orderfield/releases/tag/v2.0.11"><span class="dot dot--blue"></span>Orderfield 2.0.11 is out <span class="pill__arrow" aria-hidden="true">→</span></a>
         <h1 class="hero__title"><span>Think bigger than one chat.</span> <span class="dim">Finish what you start.</span></h1>
+        <p class="hero__def">Orderfield is an Agent Skill and a Python CLI for multi-agent coding orchestration. It keeps the request on disk, gives each agent its part, and verifies AI agent work before close. It is for developers whose AI agent workflow does not fit in one chat.</p>
         <p class="hero__lead">AI agents can build remarkable things. They also forget the plan, and they say “done” too soon. Orderfield keeps your plan, gives each agent its part, and checks the work before it calls it finished.</p>
         <div class="hero__actions">
           <div class="install-split" data-install-picker>
@@ -127,6 +209,8 @@
           </div>
           <a class="btn btn--outline btn--lg" href="#proof">See the proof <span aria-hidden="true">→</span></a>
         </div>
+        <pre class="hero__cmd" tabindex="0" aria-label="Install command for macOS and Linux"><code>curl -fsSL https://github.com/pedroknigge/orderfield/releases/latest/download/install.sh | bash -s -- --global --from-release</code></pre>
+        <p class="hero__repo"><a href="https://github.com/pedroknigge/orderfield">github.com/pedroknigge/orderfield</a></p>
         <p class="hero__meta">macOS, Linux &amp; Windows <span>·</span> Python 3.11+ standard library <span>·</span> MIT licensed</p>
 
         <div class="hero-panel gate-panel">
@@ -197,7 +281,7 @@
           <div class="stat"><span class="stat__value">6</span><span class="stat__label">agent CLIs for the work</span></div>
           <div class="stat"><span class="stat__value">0</span><span class="stat__label">packages to install</span></div>
           <div class="stat"><span class="stat__value">1</span><span class="stat__label">proof for each requirement</span></div>
-          <div class="stat"><span class="stat__value">397</span><span class="stat__label">tests in 2.0.11</span></div>
+          <div class="stat"><span class="stat__value">402</span><span class="stat__label">tests in 2.0.11</span></div>
         </div>
       </div>
     </section>
@@ -208,7 +292,7 @@
           <span class="eyebrow">Why</span>
           <div class="sec-head__row">
             <h2>The best ideas do not fit in one chat.</h2>
-            <div class="sec-head__lead"><p>A new product. A migration that you postponed for a year. The tool that your team always wanted. AI can do the work, but the work takes days and many conversations.</p><p>Then the chat fills up. The plan is gone, two agents change the same file, and one of them tells you that all is well.</p><p>Orderfield gives the work a memory, an owner and a finish line.</p></div>
+            <div class="sec-head__lead"><p>A new product. A migration that you postponed for a year. The tool that your team always wanted. AI can do the work, but the work takes days and many conversations.</p><p>Then the chat fills up. The plan is gone, two agents change the same file, and one of them tells you that all is well.</p><p>Orderfield gives the work a memory, an owner and a finish line. It is multi-agent coding orchestration with a plan that stays on disk.</p></div>
           </div>
         </div>
         <div class="principles">
@@ -229,7 +313,7 @@
           <span class="eyebrow">Proof</span>
           <div class="sec-head__row">
             <h2>The agent said it was done. Orderfield ran it again.</h2>
-            <div class="sec-head__lead"><p>A small tool printed a price, and the price had its proof. Then we broke the tool on purpose and asked Orderfield to close the job.</p><p>It did not take anyone’s word. It ran the tool again, saw the failure and refused.</p><p>In this demo a person typed the commands. Each answer from Orderfield is real; the text is shorter here.</p></div>
+            <div class="sec-head__lead"><p>A small tool printed a price, and the price had its proof. Then we broke the tool on purpose and asked Orderfield to close the job.</p><p>It did not take anyone’s word. It ran the tool again, saw the failure and refused. That is how you verify AI agent work.</p><p>In this demo a person typed the commands. Each answer from Orderfield is real; the text is shorter here.</p></div>
           </div>
         </div>
         <div class="gate-proof gate-proof--first">
@@ -262,7 +346,7 @@ next   work on L1.1, then:
           <span class="eyebrow">Who it is for</span>
           <div class="sec-head__row">
             <h2>One plan. Three kinds of reader.</h2>
-            <div class="sec-head__lead"><p>People read it as a list of promises. Developers read it as files and exit codes. Agents read it as the next step.</p></div>
+            <div class="sec-head__lead"><p>People read it as a list of promises. Developers read it as files and exit codes. Agents read it as the next step. Agent skills project planning stays in those files.</p></div>
           </div>
         </div>
         <div class="principles">
@@ -274,7 +358,7 @@ next   work on L1.1, then:
             <span class="eyebrow">For AI agents</span><h3>Never guess the next step.</h3><p>One command prints the request, what is proved, what is open, what the earlier sessions found and the next step. A refusal says how to continue.</p><div class="step-command">of resume</div>
           </div>
         </div>
-        <p class="section-note">Are you an AI agent? Start with <a href="llms.txt">llms.txt</a>. It has the contract, the commands and the links, with no design around them.</p>
+        <p class="section-note">Are you an AI agent? Start with <a href="llms.txt">llms.txt</a> or <a href="llms-full.txt">llms-full.txt</a>. They have the contract, the commands and the links, with no design around them.</p>
       </div>
     </section>
 
@@ -284,7 +368,7 @@ next   work on L1.1, then:
           <span class="eyebrow">How it works</span>
           <div class="sec-head__row">
             <h2>You bring the goal. It keeps the order.</h2>
-            <div class="sec-head__lead"><p>Write <code>/of</code> and your goal. One agent leads, others do the parts, and the lead agent asks you when a decision is yours.</p></div>
+            <div class="sec-head__lead"><p>Write <code>/of</code> and your goal. One agent leads, others do the parts, and the lead agent asks you when a decision is yours. This is the AI agent workflow: coordination between coding agents, with one plan.</p></div>
           </div>
         </div>
         <div class="gate-flow gate-flow--four" data-reveal>
@@ -509,10 +593,10 @@ bash install.sh --global --from-release</code></pre>
           <rect x="17" y="11.5" width="4" height="9" fill="currentColor"></rect>
         </svg>
         <span class="brand__name">Orderfield</span>
-      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.11</span></div>
-      <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md">Principles</a><a href="https://github.com/pedroknigge/orderfield/blob/main/SKILL.md">Skill</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">For AI agents</a></div></div>
+      </a><p>Think bigger than one chat.</p><span class="status"><span class="dot dot--blue"></span>2.0.11 · <time datetime="2027-01-02">2027-01-02</time></span></div>
+      <div class="footer__cols"><div><p class="footer__title">Product</p><a href="#why">Why</a><a href="#proof">Proof</a><a href="#how">How it works</a><a href="#harnesses">Agents</a></div><div><p class="footer__title">Docs</p><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/architecture.md">Architecture</a><a href="https://github.com/pedroknigge/orderfield/blob/main/PRINCIPLES.md">Principles</a><a href="https://github.com/pedroknigge/orderfield/blob/main/SKILL.md">Skill</a><a href="https://github.com/pedroknigge/orderfield/blob/main/docs/troubleshooting.md">Troubleshooting</a></div><div><p class="footer__title">Project</p><a href="https://github.com/pedroknigge/orderfield">GitHub</a><a href="https://github.com/pedroknigge/orderfield/releases">Releases</a><a href="https://github.com/pedroknigge/orderfield/issues">Issues</a><a href="https://github.com/pedroknigge/orderfield/blob/main/LICENSE">License</a></div><div><p class="footer__title">More</p><a href="#start">Start</a><a href="#faq">FAQ</a><a href="https://github.com/pedroknigge/orderfield/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">llms.txt</a><a href="llms-full.txt">llms-full.txt</a></div><div><p class="footer__title">Related</p><a href="https://www.arkgate.online/">ArkGate</a><a href="https://pedroknigge.github.io/documentation-manager/">Documentation Manager</a><a href="https://pedroknigge.github.io/vibe-proof-auditor/">Vibe-Proof Auditor</a></div></div>
     </div>
-    <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. One shared workspace.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
+    <div class="footer__bottom"><span>© 2026 Pedro Knigge. MIT licensed. Version 2.0.11, 2027-01-02.</span><span class="footer__bottom-right"><span class="mono-muted">Not a sandbox. One shared workspace.</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></span></div>
   </div></footer>
 
   <div class="sr-only" id="copy-status" aria-live="polite"></div>

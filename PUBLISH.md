@@ -178,6 +178,10 @@ The default install writes `~/.agents/skills/orderfield` and `~/.agents/skills/o
 
 The publisher still verifies the uploaded assets with the commands in **Install from the release** above.
 
+## Optional Vercel check
+
+GitHub Pages stays the host. If Pedro connects a Vercel project, Vercel can run the same site check as its `buildCommand`: `python3 -m unittest tests.test_site`. Set the output directory to `site`. Do not switch hosting, and do not remove GitHub Actions.
+
 ## Limits of the install path
 
 - `npx skills add pedroknigge/orderfield` has no version argument. The path with a pin is `install.sh` on macOS and Linux, and `install.ps1` on Windows.
