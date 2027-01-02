@@ -28,7 +28,15 @@ def hold_user_path():
     try:
         if os.name == "nt":
             import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            import time
+            for _ in range(60):
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(1)
+            else:
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
         saved = read_user_path() if os.name == "nt" else ("", 0)
         try:
             yield

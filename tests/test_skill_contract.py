@@ -296,7 +296,10 @@ class ContractE2E(unittest.TestCase):
         ours = [e for e in stop if NAME in json.dumps(e)]
         self.assertEqual(len(ours), 1, stop)
         self.assertTrue(any("echo user" in json.dumps(e) for e in stop))
-        self.assertIn(".agents/skills/orderfield/hooks/run.sh", json.dumps(ours[0]).replace("\\", "/"))
+        blob = json.dumps(ours[0]).replace("\\", "/")
+        while "//" in blob:
+            blob = blob.replace("//", "/")
+        self.assertIn(".agents/skills/orderfield/hooks/run.sh", blob)
 
     def test_generic_skips_adapter(self) -> None:
         self.install("--generic")
